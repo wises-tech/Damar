@@ -27,7 +27,9 @@ const MAX_WAV_BYTES = 6 * 1024 * 1024; // ~3 min of 16 kHz mono PCM16
 const MIN_DURATION_MS = 250;
 const MAX_DURATION_MS = 60000;
 const LANGUAGES = Object.freeze(['id', 'en', 'auto']);
-const MODEL_PREFERENCE = Object.freeze(['base', 'tiny']);
+const MODEL_PREFERENCE = Object.freeze(['small', 'base', 'tiny']);
+// Mirrors LISTENING_PROMPT in rust/crates/damar-core/src/wake_stt.rs: owner terms + place names only.
+const LISTENING_PROMPT = 'Damar, Mata Dewa, Semarang, Jakarta, globe, panggilan, cuaca, rapat, catatan, proyek.';
 
 function voiceError(code, status = 400) { const e = new Error(code); e.code = code; e.status = status; return e; }
 
@@ -255,9 +257,10 @@ function createVoiceStt({ engines, log = voiceLog, useWarmServer = process.env.D
     const run = async () => {
       const srv = await ensureWarmServer(model);
       if (!srv || !srv.port) return null;
-      // Scale Whisper encoder audio_ctx to actual utterance duration (floor 256 frames = 5.1s) while keeping temperature/entropy fallback enabled so noisy clips never spin 448-token repetition loops.
+      // Scale Whisper encoder audio_ctx to actual utterance duration (floor 384 frames = 7.68s; mirror of whisper_audio_ctx in wake_stt.rs).
+      // Floor 384 instead of 256 because ggml-small.bin repeated a whole utterance at 256 while 384+ decoded cleanly.
       // Use agent:false + Connection:close so cpp-httplib's 5-request keep-alive cap never throws ECONNRESET or kills warmProc.
-      const dynAudioCtx = Math.min(1500, Math.max(256, Math.ceil((((durationMs || 4000) / 20) + 64) / 64) * 64));
+      const dynAudioCtx = Math.min(1500, Math.max(384, Math.ceil((((durationMs || 4000) / 20) + 64) / 64) * 64));
       // Single-pass deterministic greedy decoding (temperature=0.0, temperature_inc=0.0) prevents multi-pass >5s socket timeouts and stochastic wake hallucinations; cleanWhisperTranscript collapses any decoder repetition in <0.1ms.
       const fields = {
         'response_format': 'verbose_json',
@@ -313,7 +316,7 @@ function createVoiceStt({ engines, log = voiceLog, useWarmServer = process.env.D
       if (info.durationMs < MIN_DURATION_MS) throw voiceError('VOICE_AUDIO_TOO_SHORT');
       if (info.durationMs > MAX_DURATION_MS) throw voiceError('VOICE_AUDIO_TOO_LONG', 413);
       const language = LANGUAGES.includes(input.language) ? input.language : 'id';
-      const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, 240) : undefined;
+      const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, 240) : LISTENING_PROMPT;
       let bin = null; try { bin = engines.whisperBin?.() || null; } catch {}
       if (!bin) { log('STT', { ok: false, error: 'VOICE_STT_ENGINE_MISSING' }); throw voiceError('VOICE_STT_ENGINE_MISSING', 503); }
       const model = pickModel();
@@ -423,6 +426,8 @@ module.exports = {
   resolveDamarSupertonicVoice,
   supertonicPresetShort,
   formatSupertonicIdentity,
+  LISTENING_PROMPT,
+  MODEL_PREFERENCE,
   MAX_WAV_BYTES,
   MIN_DURATION_MS,
   MAX_DURATION_MS,

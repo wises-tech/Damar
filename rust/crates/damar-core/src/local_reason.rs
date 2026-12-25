@@ -102,7 +102,7 @@ fn solve(text: &str) -> Result<String, ()> {
 
 pub(super) fn answer(text: &str) -> Option<Value> {
     let lower = text.trim().to_lowercase();
-    let answer=match lower.trim_end_matches('?'){
+    let answer=match lower.trim_end_matches(['?', '.']){
  "status lab desktop"|"bandingkan strategi desktop"|"status skill desktop"=>dnoi::learning::desktop_lab::report(&data_dir()),
  "status reasoning"|"status nalar"=>format!("Penalaran lokal aktif. Diagnosis desktop, suara, provider, DNOI, persepsi berkas, dan inferensi aturan tersedia tanpa LLM. {} skill waktu desktop aktif. Gunakan “lokal ” untuk melarang fallback ke provider atau “nalar lokal ” untuk premis terpisah titik koma.",dnoi::learning::desktop_lab::catalog(&data_dir()).len()),
  _=>solve(lower.strip_prefix("nalar lokal ")?).unwrap_or_else(|_|"Contoh: nalar lokal hujan; jika hujan maka basah; apakah basah?".into())
@@ -117,6 +117,7 @@ fn module(s: &str) -> Option<&'static str> {
         "desktop" | "computer-use" | "computer use" | "komputer" => "computer-use",
         "voice" | "suara" | "mikrofon" => "voice",
         "provider" | "model" => "provider",
+        "authority" | "otoritas" | "izin" => "authority",
         "evolusi" | "evolution" | "dnoi" => "dnoi",
         "skill" | "skills" => "skills",
         _ => return None,
@@ -124,7 +125,7 @@ fn module(s: &str) -> Option<&'static str> {
     .into()
 }
 pub(super) fn plan(text: &str, direct: Option<&Value>) -> Vec<Value> {
-    let lower = text.trim_end_matches('?').to_lowercase();
+    let lower = text.trim_end_matches(['?', '.']).to_lowercase();
     let t = lower
         .strip_prefix("tolong ")
         .or_else(|| lower.strip_prefix("coba "))
@@ -200,6 +201,7 @@ fn diagnose(id: &str, r: &Value) -> String {
  format!("Desktop — pencarian elemen {}. {} aksi tersedia. Sebelum input, periksa fokus, target unik, dan persetujuan.",f.verdict("pencarian elemen"),r["executable"].as_array().map_or(0,Vec::len))
  }
  "provider"=>if r["connected"]==true{"Provider terhubung. Pemeriksaan ini berjalan lokal.".into()}else{"Koneksi provider belum terkonfirmasi. Diagnosis lokal tetap tersedia.".into()},
+ "authority"=>format!("Mode Authority {}. Aturan: {}",r["mode"].as_str().unwrap_or("belum diketahui"),r["rules"].as_str().unwrap_or("belum tersedia")),
  "skills"=>format!("Skill terpasang {}. Skill hasil pembelajaran {}.",r["installed"],r["learned"].as_array().map_or(0,Vec::len)),
  "dnoi"|"evolution"=>format!("Pembelajaran DNOI {}. {} catatan kemampuan, {} skill hasil belajar. Gunakan “status lab desktop” untuk membandingkan strategi.",if r["learning"]==true{"aktif"}else{"nonaktif"},r["beliefs"],r["skills"].as_array().map_or(0,Vec::len)),
  "all"=>format!("Gue Damar dari Wises Technology. {} alat terdaftar. Modul yang bisa diperiksa meliputi {}.",r["tools"].as_array().map_or(0,Vec::len),r["modules"].as_str().unwrap_or("")),
@@ -285,6 +287,8 @@ mod tests {
     #[test]
     fn planning() {
         assert_eq!(plan("diagnosis suara dan desktop dan suara", None).len(), 2);
+        // STT menambahkan titik akhir; perintah lokal yang sama tetap dikenali.
+        assert_eq!(plan("diagnosis suara.", None).len(), 1);
         assert!(plan("diagnosis suara dan hapus", None).is_empty());
         assert!(plan("x", Some(&json!({"tool":"damar_control"}))).is_empty());
         assert!(diagnose(
@@ -292,6 +296,13 @@ mod tests {
             &json!({"micPresent":true,"micOptIn":false,"stt_ready":true,"tts_ready":true})
         )
         .contains("izin"));
+        assert_eq!(plan("diagnosis authority", None).len(), 1);
+        assert_eq!(plan("diagnosis otoritas", None)[0]["args"]["module"], "authority");
+        assert!(diagnose(
+            "authority",
+            &json!({"mode":"nonaktif","rules":"Langkah biasa berjalan tanpa kartu."})
+        )
+        .contains("Mode Authority nonaktif"));
     }
 }
 #[test]

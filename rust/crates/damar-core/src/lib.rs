@@ -36,6 +36,7 @@ mod evolution;
 mod finance;
 pub mod browser_panel;
 mod agent_reasoning;
+mod voice_provider;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -122,6 +123,9 @@ pub struct PresenceConfig {
     pub display_name: String,
     pub salutation: String,
     pub onboarding_completed: bool,
+    pub call_idle_prompt_sec: u32,
+    pub call_idle_reply_sec: u32,
+    pub call_idle_reminder_sec: u32,
 }
 
 #[derive(Serialize, Clone)]
@@ -1187,26 +1191,26 @@ fn wake_status_value() -> serde_json::Value {
         "sessionCaptureProven":false,"captureProven":false,"reason":reason,
         "phrases":["Dam","Damar","Halo Damar","Mar","tepuk 2x"]})
 }
+/// Control voice settings contract (mirrors apps/desktop/src/core-host/core-settings.cjs
+/// VOICE_RULES): every field must be known and valid, so a bad POST never
+/// persists and never reaches voice_settings_value().
+fn voice_int_in(v: &serde_json::Value, min: f64, max: f64) -> bool {
+    v.as_f64().is_some_and(|n| n.is_finite() && n.fract() == 0.0 && n >= min && n <= max)
+}
+fn voice_num_in(v: &serde_json::Value, min: f64, max: f64) -> bool {
+    v.as_f64().is_some_and(|n| n.is_finite() && n >= min && n <= max)
+}
+fn voice_half_step_in(v: &serde_json::Value, min: f64, max: f64) -> bool {
+    v.as_f64().is_some_and(|n| n.is_finite() && n >= min && n <= max && (n * 2.0 - (n * 2.0).round()).abs() < 1e-9)
+}
+fn voice_field_valid(key: &str, v: &serde_json::Value) -> bool {
+    voice_provider::voice_field_valid(key, v)
+}
+fn voice_settings_valid(obj: &serde_json::Map<String, serde_json::Value>) -> bool {
+    voice_provider::voice_settings_valid(obj)
+}
 fn voice_settings_value() -> serde_json::Value {
-    let stored = control_settings_snapshot();
-    let mut cfg = serde_json::json!({
-        "preset": "supertonic-M2", "mode": "local", "style": "normal",
-        "pitchSemitones": 0.0, "providerId": "",
-        "providerTtsModel": "tts-1", "providerTtsVoice": "alloy",
-        "providerSttModel": "whisper-1",
-        "jarvisPitchSemitones": -3.0, "jarvisRingModHz": 30.0,
-        "jarvisRingModDepth": 0.25, "jarvisReverbWet": 0.12,
-        "jarvisReverbDecayMs": 180.0, "jarvisEqLowDb": 0.0,
-        "jarvisEqPresenceDb": 0.0, "jarvisEqHighDb": 0.0,
-        "enabled": load_profile().voice_enabled
-    });
-    if let Some(dst) = cfg.as_object_mut() {
-        if let Some(src) = stored["voice"].as_object() {
-            for (k, v) in src { dst.insert(k.clone(), v.clone()); }
-        }
-    }
-    cfg["enabled"] = serde_json::json!(load_profile().voice_enabled);
-    cfg
+    voice_provider::voice_settings_value_internal()
 }
 
 /// Voice: TTS locked to local Supertonic M1-M5 (no OS voice fallback, owner
@@ -1232,23 +1236,57 @@ pub fn whisper_bin()->Option<PathBuf>{
  find_file(&repo_root().join("data/voice/bin/whisper"),name,4)}
 pub fn whisper_model()->Option<PathBuf>{
  if let Ok(v)=std::env::var("DAMAR_WHISPER_MODEL"){let p=PathBuf::from(v);if p.is_file(){return Some(p);}}
- for m in ["ggml-base.bin","ggml-tiny.bin"]{let p=repo_root().join("data/voice/models").join(m);if p.is_file(){return Some(p);}}
+ // Accuracy first: small > base > tiny. The chosen model is reported in every
+ // STT response (`model`) so logs never claim a model that did not run.
+ for m in ["ggml-small.bin","ggml-base.bin","ggml-tiny.bin"]{let p=repo_root().join("data/voice/models").join(m);if p.is_file(){return Some(p);}}
  None}
+/// Call-mode idle-confirmation durations (seconds) from Control settings `voice`,
+/// falling back to defaults when the field is absent or out of range.
+fn voice_call_idle_settings() -> (u32, u32, u32) {
+    let cfg = voice_settings_value();
+    let pick = |key: &str, default: u32, min: u64, max: u64| -> u32 {
+        cfg[key].as_u64().filter(|v| *v >= min && *v <= max).map(|v| v as u32).unwrap_or(default)
+    };
+    (pick("callIdlePromptSec", 45, 5, 600), pick("callIdleReplySec", 20, 5, 300), pick("callIdleReminderSec", 15, 5, 300))
+}
 /// Owner opt-in for microphone capture, same source as /api/voice
 /// `enabled`. The Tauri shell permission handler reads this per request.
 pub fn voice_enabled()->bool{load_profile().voice_enabled}
 pub fn voice_status()->serde_json::Value{let p=load_profile();let tts=tts_health();let stt=whisper_bin().is_some()&&whisper_model().is_some();
  let mic=microphone_status_cached();
  let cfg=voice_settings_value();
- serde_json::json!({"migrated":true,"enabled":p.voice_enabled,
+ let mut out=serde_json::json!({"migrated":true,"enabled":p.voice_enabled,
  "tts":if tts{"supertonic-3"}else{"supertonic-unreachable"},"tts_ready":tts,
  "preset":cfg["preset"],"mode":cfg["mode"],"style":cfg["style"],
  "pitchSemitones":cfg["pitchSemitones"],"presets":["M1","M2","M3","M4","M5"],
  "stt":if stt{"whisper.cpp"}else{"whisper-not-installed"},"stt_ready":stt,
  "microphone":mic,"micPresent":mic["present"],"micPresentMachine":mic["present"],
  "micSessionCaptureProven":false,"micOptIn":p.voice_enabled,
- "wake":wake_status_value()})}
-pub fn synthesize_voice(text:&str,voice:&str)->Result<(Vec<u8>,&'static str),String>{
+ "wake":wake_status_value()});
+ if let (Some(dst),Some(src))=(out.as_object_mut(),voice_provider::status_fields().as_object()){
+  for (k,v) in src{dst.insert(k.clone(),v.clone());}
+ }
+ out}
+pub struct VoiceSynthOutcome {
+    pub audio: Vec<u8>,
+    pub preset: &'static str,
+    pub synth_ms: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub fx_ms: Option<u64>,
+    pub steps: u8,
+}
+pub const VOICE_TTS_DEFAULT_STEPS: u8 = 5;
+pub const VOICE_TTS_MIN_STEPS: u8 = 1;
+pub const VOICE_TTS_MAX_STEPS: u8 = 12;
+/// Clamp the per-chunk diffusion steps requested by the renderer (Chunk 0 may
+/// ask for fewer steps to start speaking sooner); invalid/missing -> default.
+pub fn voice_tts_steps(requested: Option<i64>) -> u8 {
+    requested
+        .filter(|v| *v >= VOICE_TTS_MIN_STEPS as i64 && *v <= VOICE_TTS_MAX_STEPS as i64)
+        .map(|v| v as u8)
+        .unwrap_or(VOICE_TTS_DEFAULT_STEPS)
+}
+pub fn synthesize_voice_ex(text:&str,voice:&str,requested_steps:Option<i64>)->Result<VoiceSynthOutcome,String>{
  let text=text.trim();
  if text.is_empty(){return Err("EMPTY_TEXT".into());}
  if text.chars().count()>2000{return Err("TEXT_TOO_LONG".into());}
@@ -1261,7 +1299,8 @@ pub fn synthesize_voice(text:&str,voice:&str)->Result<(Vec<u8>,&'static str),Str
  }
  let pitch=cfg["pitchSemitones"].as_f64().unwrap_or(0.0).clamp(-12.0,12.0);
  let style=if cfg["style"].as_str()==Some("jarvis"){"jarvis"}else{"normal"};
- let mut body=serde_json::json!({"text":text,"voice":preset,"steps":5,"lang":"id",
+ let steps=voice_tts_steps(requested_steps);
+ let mut body=serde_json::json!({"text":text,"voice":preset,"steps":steps,"lang":"id",
    "pitch_semitones":pitch,"style":style});
  if style=="jarvis" {
    body["fx"]=serde_json::json!({
@@ -1274,10 +1313,18 @@ pub fn synthesize_voice(text:&str,voice:&str)->Result<(Vec<u8>,&'static str),Str
   .timeout(Duration::from_secs(120))
   .send_json(body);
  match resp{
-  Ok(r)=>{let mut buf=Vec::new();r.into_reader().take(16*1024*1024).read_to_end(&mut buf).map_err(|_|"TTS_READ_FAILED".to_string())?;
-   if buf.len()<44||&buf[0..4]!=b"RIFF"{return Err("TTS_BAD_AUDIO".into());}Ok((buf,preset))}
+  Ok(r)=>{
+    let synth_ms=r.header("X-Damar-Synth-Ms").and_then(|v|v.trim().parse::<u64>().ok());
+    let duration_ms=r.header("X-Damar-Duration-Ms").and_then(|v|v.trim().parse::<u64>().ok());
+    let fx_ms=r.header("X-Damar-Fx-Ms").and_then(|v|v.trim().parse::<u64>().ok());
+    let mut buf=Vec::new();r.into_reader().take(16*1024*1024).read_to_end(&mut buf).map_err(|_|"TTS_READ_FAILED".to_string())?;
+    if buf.len()<44||&buf[0..4]!=b"RIFF"{return Err("TTS_BAD_AUDIO".into());}
+    Ok(VoiceSynthOutcome{audio:buf,preset,synth_ms,duration_ms,fx_ms,steps})}
   Err(ureq::Error::Status(code,_))=>Err(format!("TTS_HTTP_{code}")),
   Err(_)=>Err("SUPERTONIC_UNREACHABLE".into())}}
+pub fn synthesize_voice(text:&str,voice:&str)->Result<(Vec<u8>,&'static str),String>{
+ synthesize_voice_ex(text,voice,None).map(|o|(o.audio,o.preset))
+}
 pub fn b64_decode(s:&str)->Option<Vec<u8>>{
  fn val(c:u8)->Option<u8>{match c{b'A'..=b'Z'=>Some(c-b'A'),b'a'..=b'z'=>Some(c-b'a'+26),b'0'..=b'9'=>Some(c-b'0'+52),b'+'=>Some(62),b'/'=>Some(63),_=>None}}
  let b:Vec<u8>=s.bytes().filter(|c|!c.is_ascii_whitespace()).collect();
@@ -1643,6 +1690,7 @@ fn presence_workers() -> Vec<serde_json::Value> {
 
 pub fn presence_message() -> PresenceMessage {
     let st = status();
+    let (call_idle_prompt_sec, call_idle_reply_sec, call_idle_reminder_sec) = voice_call_idle_settings();
     let mut issues = Vec::new();
     if !st.presence_assets {
         issues.push("presence-assets-missing");
@@ -1670,6 +1718,9 @@ pub fn presence_message() -> PresenceMessage {
             display_name: load_profile().display_name,
             salutation: load_profile().salutation,
             onboarding_completed: load_profile().onboarding_completed,
+            call_idle_prompt_sec,
+            call_idle_reply_sec,
+            call_idle_reminder_sec,
         },
         view: PresenceView {
             issues,
@@ -1695,7 +1746,7 @@ pub fn presence_message() -> PresenceMessage {
             },
             pc_activity: None,
             permission: pending_permission(),
-            approval_history: Vec::new(),
+            approval_history: approval_history_snapshot(),
             ui_action: pending_ui_action_value(),
         },
     }
@@ -2002,8 +2053,14 @@ window.damarDesktop = window.damarDesktop || (() => {
     synthesizeVoice: async arg => {
       const text = typeof arg === 'string' ? arg : (arg && arg.text) || '';
       const voice = (arg && arg.voice) || 'M2';
+      const opts = arg && typeof arg === 'object' ? arg : {};
+      const payload = { text, voice };
+      if (Number.isInteger(opts.steps)) payload.steps = opts.steps;
+      if (typeof opts.turnId === 'string' && opts.turnId) payload.turnId = opts.turnId;
+      if (Number.isInteger(opts.chunkIndex)) payload.chunkIndex = opts.chunkIndex;
+      if (typeof opts.surface === 'string' && opts.surface) payload.surface = opts.surface;
       const r = await authFetch('/api/voice/tts', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ text, voice }) });
+        body: JSON.stringify(payload) });
       const d = await r.json().catch(() => null);
       const data = (d && d.data) || d;
       if (data && !data.wavBase64 && data.audioBase64) data.wavBase64 = data.audioBase64;
@@ -2078,6 +2135,7 @@ fn serve_file(stream: &mut TcpStream, path: &Path, inject_presence: bool, head_o
                         "damar-notch-moci.js",
                         "damar-notch-video-character.js",
                         "presence-voice-capture.js",
+                        "presence-call-mode.js",
                         "presence-adapter.js",
                         "presence-onboarding.js",
                     ]
@@ -3585,6 +3643,17 @@ fn apply_settings(payload: &serde_json::Value) {
     if !item["values"].is_object() { item["values"] = serde_json::json!({}); }
     if let (Some(dst), Some(src)) = (item["values"].as_object_mut(), values.as_object()) {
         for (k, v) in src {
+            if k == "voice" {
+                // Voice settings merge flat + nested tts/stt with explicit
+                // precedence and mirroring; the result replaces the whole
+                // stored voice object instead of a shallow per-key merge.
+                if let Some(voice_input) = v.as_object() {
+                    let existing = dst.get("voice").and_then(|x| x.as_object()).cloned();
+                    let merged = voice_provider::merge_voice_settings(existing.as_ref(), voice_input);
+                    dst.insert(k.clone(), merged);
+                    continue;
+                }
+            }
             if let (Some(dst_obj), Some(src_obj)) = (dst.get_mut(k).and_then(|x| x.as_object_mut()), v.as_object()) {
                 for (nk, nv) in src_obj { dst_obj.insert(nk.clone(), nv.clone()); }
             } else {
@@ -4113,20 +4182,20 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
         if let Some(id) = rest.strip_suffix("/events") {
             if !id.is_empty() && !id.contains('/') {
                 return council_discussion_detail(id).map(|d| {
-                    serde_json::json!({"data": {"events": d["events"],
+                    serde_json::json!({"success": true, "data": {"events": d["events"],
                         "state": d["state"]}})
                 });
             }
         }
         if !rest.is_empty() && !rest.contains('/') {
             return council_discussion_detail(rest)
-                .map(|d| serde_json::json!({"data": d}));
+                .map(|d| serde_json::json!({"success": true, "data": d}));
         }
     }
     if let Some(id) = path.strip_prefix("/api/r9/sessions/") {
         if !id.is_empty() && !id.contains('/') {
             return session_detail(id)
-                .map(|d| serde_json::json!({"data": d}));
+                .map(|d| serde_json::json!({"success": true, "data": d}));
         }
     }
     if path == "/api/ui/presence/terminal-tail" || path == "/api/r9/terminal-tail" {
@@ -4201,7 +4270,7 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
                 dst.insert("onboardingCompleted".into(), serde_json::json!(p.onboarding_completed));
                 dst.insert("state".into(), serde_json::json!(notch_state()));
             }
-            serde_json::json!({"presence": presence})
+            serde_json::json!({"presence": presence, "voice": voice_settings_value()})
         }
         "/api/r9/cli/settings" => serde_json::json!({"cli": {
             "provider": ps.label, "model": ps.model, "autonomy": autonomy_value(),
@@ -4259,7 +4328,7 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
                 "normaActive": norma_list().as_array().map(|a| a.len()).unwrap_or(0)})
         }
         "/api/r9/activity" => serde_json::json!({
-            "events": logs_value(), "approvals": [], "approvalHistory": []}),
+            "events": logs_value(), "approvals": [], "approvalHistory": approval_history_snapshot()}),
         "/api/r9/logs" => {
             let logs = logs_value();
             serde_json::json!({"total": logs.len(), "logs": logs, "entries": logs})
@@ -4381,7 +4450,8 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
         "/api/r9/evolution" | "/api/r9/evolution/status" => dnoi::summary(&data_dir()),
         _ => return None,
     };
-    Some(serde_json::json!({"data": data}))
+    // Electron Presence (core-presence.cjs) checks body.success === true before reading body.data.
+    Some(serde_json::json!({"success": true, "data": data}))
 }
 
 
@@ -4822,9 +4892,24 @@ fn handle(mut stream: TcpStream, port: u16) {
         return;
     }
     if method == "GET" && path == "/api/r9/voice/status" {
-        let b = serde_json::to_vec(&serde_json::json!({"data": voice_status()}))
+        let b = serde_json::to_vec(&serde_json::json!({"success": true, "data": voice_status()}))
             .unwrap_or_default();
         respond(&mut stream, 200, "application/json", &b, head_only);
+        return;
+    }
+    if method == "GET" && (path == "/api/r9/voice/providers" || path == "/api/r9/voice/keys") {
+        let (status, body) = if path == "/api/r9/voice/providers" {
+            voice_provider::route_providers(raw_path)
+        } else {
+            let role = bearer_role(&headers);
+            voice_provider::route_key_status(role, raw_path)
+        };
+        let b = serde_json::to_vec(&body).unwrap_or_default();
+        respond(&mut stream, status, "application/json; charset=utf-8", &b, head_only);
+        return;
+    }
+    if method == "GET" && matches!(path.as_str(), "/api/r9/voice/test" | "/api/r9/voice/synthesize" | "/api/r9/voice/transcribe") {
+        respond(&mut stream, 405, "application/json", br#"{"success":false,"error":"METHOD_NOT_ALLOWED"}"#, head_only);
         return;
     }
     if method == "POST" || method == "PUT" || method == "PATCH" {
@@ -4860,18 +4945,36 @@ fn handle(mut stream: TcpStream, port: u16) {
               Err(e)=>{let b=serde_json::to_vec(&serde_json::json!({"error":e})).unwrap_or_default(); respond(&mut stream,400,"application/json",&b,false);} }
             return;
         }
-        if path == "/api/voice/tts" || path == "/api/r9/voice/synthesize" {
+        if path.starts_with("/api/r9/voice/") && (method != "POST" || path == "/api/r9/voice/status") {
+            respond(&mut stream, 405, "application/json", br#"{"success":false,"error":"METHOD_NOT_ALLOWED"}"#, false);
+            return;
+        }
+        if path == "/api/r9/voice/test" || path == "/api/r9/voice/keys"
+            || path == "/api/r9/voice/synthesize" || path == "/api/r9/voice/transcribe" {
             let payload: serde_json::Value = serde_json::from_slice(&req_body).unwrap_or_default();
-            match synthesize_voice(payload["text"].as_str().unwrap_or(""),payload["voice"].as_str().unwrap_or("M2")) {
-              Ok((audio,preset))=>{let wav=b64_encode(&audio);let b=serde_json::to_vec(&serde_json::json!({"data":{"wavBase64":wav,"audioBase64":wav,"bytes":audio.len(),"voice":format!("supertonic-{preset}"),"engine":"supertonic-3"}})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
+            let role = bearer_role(&headers);
+            let (status, body) = match path.as_str() {
+                "/api/r9/voice/test" => voice_provider::route_test(role, raw_path, &payload),
+                "/api/r9/voice/keys" => voice_provider::route_key_save(role, raw_path, &payload),
+                "/api/r9/voice/synthesize" => voice_provider::route_synthesize(role, raw_path, &payload),
+                _ => voice_provider::route_transcribe(role, raw_path, &payload),
+            };
+            let b = serde_json::to_vec(&body).unwrap_or_default();
+            respond(&mut stream, status, "application/json; charset=utf-8", &b, false);
+            return;
+        }
+        if path == "/api/voice/tts" {
+            let payload: serde_json::Value = serde_json::from_slice(&req_body).unwrap_or_default();
+            match synthesize_voice_ex(payload["text"].as_str().unwrap_or(""),payload["voice"].as_str().unwrap_or("M2"),payload["steps"].as_i64()) {
+              Ok(out)=>{let wav=b64_encode(&out.audio);let b=serde_json::to_vec(&serde_json::json!({"success":true,"data":{"wavBase64":wav,"audioBase64":wav,"bytes":out.audio.len(),"voice":format!("supertonic-{}",out.preset),"synthesisSource":format!("Supertonic {}",out.preset),"engine":"supertonic-3","steps":out.steps,"synthMs":out.synth_ms,"durationMs":out.duration_ms,"fxMs":out.fx_ms,"turnId":payload["turnId"].as_str(),"chunkIndex":payload["chunkIndex"].as_i64(),"surface":payload["surface"].as_str()}})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
               Err(e)=>{let st=if e=="SUPERTONIC_UNREACHABLE"{503}else{400};let b=serde_json::to_vec(&serde_json::json!({"error":e})).unwrap_or_default(); respond(&mut stream,st,"application/json",&b,false);} }
             return;
         }
-        if path == "/api/voice/stt" || path == "/api/r9/voice/transcribe" {
+        if path == "/api/voice/stt" {
             let payload: serde_json::Value = serde_json::from_slice(&req_body).unwrap_or_default();
             if payload["probe"].as_bool().unwrap_or(false) {
                 let st=voice_status(); let ready=st["stt_ready"].as_bool().unwrap_or(false);
-                let b=serde_json::to_vec(&serde_json::json!({"data":{"stt":{"ready":ready,"engine":st["stt"]}}})).unwrap_or_default();
+                let b=serde_json::to_vec(&serde_json::json!({"success":true,"data":{"stt":{"ready":ready,"engine":st["stt"]}}})).unwrap_or_default();
                 respond(&mut stream,200,"application/json; charset=utf-8",&b,false); return;
             }
             let raw=payload["audioBase64"].as_str().or_else(||payload["wavBase64"].as_str()).or_else(||payload["audio_base64"].as_str()).or_else(||payload["wav_base64"].as_str()).unwrap_or("");
@@ -4879,7 +4982,7 @@ fn handle(mut stream: TcpStream, port: u16) {
             let wav=b64_decode(raw);
             match wav { None=>{respond(&mut stream,400,"application/json",br#"{"error":"BAD_AUDIO_BASE64"}"#,false);}
               Some(wav)=>match wake_stt::transcribe(&wav,payload["language"].as_str().unwrap_or("id"),payload["prompt"].as_str().unwrap_or("")) {
-                Ok(data)=>{let b=serde_json::to_vec(&serde_json::json!({"data":data})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
+                Ok(data)=>{let b=serde_json::to_vec(&serde_json::json!({"success":true,"data":data})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
                 Err(e)=>{let st=if e.contains("NOT_INSTALLED")||e.contains("MISSING"){503}else{400};let b=serde_json::to_vec(&serde_json::json!({"error":e})).unwrap_or_default(); respond(&mut stream,st,"application/json",&b,false);} } }
             return;
         }
@@ -5337,11 +5440,18 @@ fn handle(mut stream: TcpStream, port: u16) {
                 return;
             }
             if path == "/api/r9/settings" {
+                if let Some(voice) = payload["values"].as_object().and_then(|v| v.get("voice")) {
+                    if !voice.as_object().is_some_and(|obj| voice_settings_valid(obj)) {
+                        let b = serde_json::to_vec(&serde_json::json!({"success":false,"error":"VOICE_SETTINGS_INVALID"})).unwrap_or_default();
+                        respond(&mut stream, 400, "application/json; charset=utf-8", &b, false);
+                        return;
+                    }
+                }
                 apply_settings(&payload);
                 let qp = parse_query(raw_path);
                 let data = surface_get(&path, qp.get("provider").map(|v| v.as_str()), &qp).map(|v| v["data"].clone())
                     .unwrap_or_else(|| serde_json::json!({"ok": true}));
-                let b = serde_json::to_vec(&serde_json::json!({"data": data})).unwrap_or_default();
+                let b = serde_json::to_vec(&serde_json::json!({"success": true, "data": data})).unwrap_or_default();
                 respond(&mut stream,200,"application/json; charset=utf-8",&b,false);
                 return;
             }
@@ -5409,7 +5519,7 @@ fn handle(mut stream: TcpStream, port: u16) {
             let qp = parse_query(raw_path);
             let data = surface_get(&path, qp.get("provider").map(|v| v.as_str()), &qp).map(|v| v["data"].clone())
                 .unwrap_or_else(|| serde_json::json!({"ok": true, "path": path}));
-            let b = serde_json::to_vec(&serde_json::json!({"data": data})).unwrap_or_default();
+            let b = serde_json::to_vec(&serde_json::json!({"success": true, "data": data})).unwrap_or_default();
             respond(&mut stream,200,"application/json; charset=utf-8",&b,false);
             return;
         }
@@ -5435,6 +5545,14 @@ fn handle(mut stream: TcpStream, port: u16) {
     }
 
     if method == "DELETE" {
+        if path == "/api/r9/voice/keys" {
+            let payload: serde_json::Value = serde_json::from_slice(&req_body).unwrap_or_default();
+            let role = bearer_role(&headers);
+            let (status, body) = voice_provider::route_key_delete(role, raw_path, &payload);
+            let b = serde_json::to_vec(&body).unwrap_or_default();
+            respond(&mut stream, status, "application/json; charset=utf-8", &b, false);
+            return;
+        }
         let result=if let Some(data)=control_delete_route(&path){Ok(data)}
         else if let Some(rest)=path.strip_prefix("/api/control/"){
             let mut it=rest.splitn(2,'/');let name=it.next().unwrap_or("");let id=it.next().unwrap_or("");
@@ -10033,7 +10151,7 @@ mod tests {
     use super::*;
     // Tests that point DAMAR_RUST_DATA_DIR at a temp dir must not run at the
     // same time: the env var is process-global.
-    fn test_env_lock() -> &'static Mutex<()> {
+    pub(super) fn test_env_lock() -> &'static Mutex<()> {
         static L: OnceLock<Mutex<()>> = OnceLock::new();
         L.get_or_init(|| Mutex::new(()))
     }
@@ -10058,12 +10176,87 @@ mod tests {
     }
 
     #[test]
+    fn voice_tts_steps_are_clamped_and_defaulted() {
+        assert_eq!(voice_tts_steps(None), 5);
+        assert_eq!(voice_tts_steps(Some(3)), 3);
+        assert_eq!(voice_tts_steps(Some(1)), 1);
+        assert_eq!(voice_tts_steps(Some(12)), 12);
+        assert_eq!(voice_tts_steps(Some(0)), 5);
+        assert_eq!(voice_tts_steps(Some(99)), 5);
+        assert_eq!(voice_tts_steps(Some(-4)), 5);
+        let cfg = voice_settings_value();
+        assert_eq!(cfg["callIdlePromptSec"], 45);
+        assert_eq!(cfg["callIdleReplySec"], 20);
+        assert_eq!(cfg["callIdleReminderSec"], 15);
+    }
+
+    #[test]
+    fn voice_settings_contract_rejects_invalid_and_unknown_fields() {
+        let control_payload = serde_json::json!({
+            "mode": "auto", "providerId": "elevenlabs", "providerTtsModel": "eleven_multilingual_v2",
+            "providerTtsVoice": "alloy", "providerSttModel": "whisper-1",
+            "pitchSemitones": 1.5, "style": "jarvis", "preset": "supertonic-M2",
+            "jarvisPitchSemitones": -2.0, "jarvisRingModHz": 32, "jarvisRingModDepth": 0.4,
+            "jarvisReverbWet": 0.15, "jarvisReverbDecayMs": 110, "jarvisEqLowDb": 2.0,
+            "jarvisEqPresenceDb": 3.0, "jarvisEqHighDb": 2.0,
+            "callIdlePromptSec": 45, "callIdleReplySec": 20, "callIdleReminderSec": 15
+        });
+        assert!(voice_settings_valid(control_payload.as_object().unwrap()));
+        let mut bads = Vec::new();
+        for (k, _) in control_payload.as_object().unwrap() {
+            for bad in [serde_json::json!(2), serde_json::json!("__bad__"), serde_json::json!(true)] {
+                let mut copy = control_payload.clone();
+                copy[k] = bad.clone();
+                if !voice_settings_valid(copy.as_object().unwrap()) {
+                    bads.push((k.clone(), bad));
+                }
+            }
+        }
+        // Every field rejects at least one invalid value.
+        for k in control_payload.as_object().unwrap().keys() {
+            assert!(bads.iter().any(|(bk, _)| bk == k), "field {k} accepted every invalid probe");
+        }
+        let mut unknown = control_payload.clone();
+        unknown["unknownField"] = serde_json::json!(true);
+        assert!(!voice_settings_valid(unknown.as_object().unwrap()));
+        for (k, bad) in [
+            ("callIdlePromptSec", serde_json::json!(2)),
+            ("callIdlePromptSec", serde_json::json!(601)),
+            ("callIdleReplySec", serde_json::json!(4)),
+            ("callIdleReminderSec", serde_json::json!(301)),
+            ("callIdlePromptSec", serde_json::json!(45.5)),
+            ("mode", serde_json::json!("paid")),
+            ("providerId", serde_json::json!("ElevenLabs")),
+            ("preset", serde_json::json!("supertonic-M6")),
+            ("pitchSemitones", serde_json::json!(1.25)),
+        ] {
+            assert!(!voice_field_valid(k, &bad), "{k}={bad} must be rejected");
+        }
+        for (k, good) in [
+            ("callIdlePromptSec", serde_json::json!(5)),
+            ("callIdlePromptSec", serde_json::json!(600)),
+            ("callIdleReplySec", serde_json::json!(300)),
+            ("callIdleReminderSec", serde_json::json!(5)),
+            ("mode", serde_json::json!("provider")),
+            ("mode", serde_json::json!("local")),
+            ("providerId", serde_json::json!("")),
+            ("preset", serde_json::json!("supertonic-F5")),
+            ("style", serde_json::json!("jarvis")),
+        ] {
+            assert!(voice_field_valid(k, &good), "{k}={good} must be accepted");
+        }
+    }
+
+    #[test]
     fn presence_contract_shape() {
         let msg = presence_message();
         let json = serde_json::to_value(&msg).unwrap();
         assert_eq!(json["config"]["source"], "core");
         assert_eq!(json["config"]["idleToOrbSec"], 120);
         assert_eq!(json["config"]["notchHideSec"], 1800);
+        assert_eq!(json["config"]["callIdlePromptSec"], voice_call_idle_settings().0);
+        assert_eq!(json["config"]["callIdleReplySec"], voice_call_idle_settings().1);
+        assert_eq!(json["config"]["callIdleReminderSec"], voice_call_idle_settings().2);
         assert_eq!(json["view"]["status"], "CONNECTED");
         assert_eq!(json["view"]["provider"]["connected"], provider_config().is_some());
         assert!(json["view"]["issues"]
@@ -10827,6 +11020,9 @@ fn http_authorized(method: &str, path: &str, headers: &[(String, String)], port:
     if is_mutation {
         if role == Role::Owner { return true; }
         if role == Role::Console && console_route && !memory_write { return true; }
+        // Voice mutations under /api/r9/voice/ reach the handler for Console
+        // tokens so the route answers 403 OWNER_REQUIRED instead of 401.
+        if role == Role::Console && path.starts_with("/api/r9/voice/") { return true; }
         return false;
     }
     // Reads: token, or same-origin browser fetch, or public surface.
@@ -11525,6 +11721,188 @@ fn shell_refused(command: &str) -> Option<&'static str> {
     }
     None
 }
+
+// ---------- Authority Gate (Control autonomy -> Core agent gate) ----------
+// One stored value (`autonomy` in /api/r9/settings, fallback core-settings.json)
+// resolves to the same mode names Control uses. Legacy profiles resolve to
+// "mandat", matching apps/desktop/src/core-host/agent-turns.cjs gateMode().
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthorityRisk { Credential, Deletion }
+impl AuthorityRisk {
+    fn code(self) -> &'static str {
+        match self { AuthorityRisk::Credential => "credential", AuthorityRisk::Deletion => "deletion" }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthorityGateDecision { Allow, AllowApproved, Ask, Deny }
+
+const AUTHORITY_CREDENTIAL_PATTERNS: &[&str] = &[
+    "credential", "kredensial", "password", "kata sandi", "api key", "api_key",
+    "api-key", "apikey", "secret", "vault", "dpapi", "cmdkey", ".ssh", ".env",
+    "credentials.json", "key store", "key-store", "keystore", "damar_token",
+    "access token", "access_token", "refresh token", "refresh_token", "provider-keys",
+    "oauth-tokens", "core-tokens", "get-credential", "net user", "private key",
+    "private_key", "token.json", "auth.json", "wa-auth", "keychain",
+];
+const AUTHORITY_DELETION_PATTERNS: &[&str] = &[
+    "remove-item", "rmdir", "del", "erase", "clear-content", "git clean",
+    "format-volume", "format-disk", "format partition", "clear-disk", "delete",
+    "remove", "purge", "wipe", "drop", "rm", "unlink", "shred", "menghapus",
+    "hapus", "reg delete", "cipher /w",
+];
+
+fn authority_mode_of(profile: &str) -> &'static str {
+    match profile.trim().to_ascii_lowercase().as_str() {
+        "read-only" | "readonly" | "hanya-baca" => "read-only",
+        "tanya" => "tanya",
+        "nonaktif" => "nonaktif",
+        _ => "mandat",
+    }
+}
+fn authority_mode() -> &'static str {
+    authority_mode_of(&autonomy_value())
+}
+fn authority_contains_phrase(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() || haystack.is_empty() { return false; }
+    let bytes = haystack.as_bytes();
+    let n = needle.as_bytes();
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let starts_word = is_word(n[0]);
+    let ends_word = is_word(n[n.len() - 1]);
+    let mut from = 0usize;
+    while from < haystack.len() {
+        let Some(pos) = haystack[from..].find(needle) else { return false; };
+        let abs = from + pos;
+        let before_ok = !starts_word || abs == 0 || !is_word(bytes[abs - 1]);
+        let after = abs + n.len();
+        let after_ok = !ends_word || after >= bytes.len() || !is_word(bytes[after]);
+        if before_ok && after_ok { return true; }
+        from = abs + 1;
+    }
+    false
+}
+fn authority_action_text(name: &str, args: &serde_json::Value) -> String {
+    match name {
+        "workspace_shell" | "workspace_run" => {
+            let mut parts = vec![args["command"].as_str().unwrap_or("").to_string()];
+            if let Some(list) = args["args"].as_array() {
+                for item in list {
+                    if let Some(s) = item.as_str() { parts.push(s.to_string()); }
+                }
+            }
+            parts.join(" ")
+        }
+        "workspace_write" | "workspace_edit" | "workspace_read" | "workspace_list"
+        | "workspace_grep" | "media_verify" | "subtitle_verify" | "perceive_file" => {
+            let mut parts = Vec::new();
+            for key in ["path", "reference", "pattern"] {
+                if let Some(s) = args[key].as_str() { parts.push(s.to_string()); }
+            }
+            parts.join(" ")
+        }
+        "damar_control" => format!("{} {}",
+            args["action"].as_str().unwrap_or(""), args["value"].as_str().unwrap_or("")),
+        _ => args.to_string(),
+    }
+}
+fn authority_risk(name: &str, args: &serde_json::Value) -> Option<AuthorityRisk> {
+    let text = authority_action_text(name, args).to_ascii_lowercase();
+    if AUTHORITY_CREDENTIAL_PATTERNS.iter()
+        .any(|p| authority_contains_phrase(&text, p)) {
+        return Some(AuthorityRisk::Credential);
+    }
+    let deletion_scope = matches!(name,
+        "workspace_shell" | "workspace_run" | "computer_use_act" |
+        "trusted_plugin_execute" | "damar_control" | "browser_act" |
+        "project_memory_add" | "pandawa_delegate");
+    if deletion_scope && AUTHORITY_DELETION_PATTERNS.iter()
+        .any(|p| authority_contains_phrase(&text, p)) {
+        return Some(AuthorityRisk::Deletion);
+    }
+    if matches!(name, "workspace_shell" | "workspace_run")
+        && shell_refused(args["command"].as_str().unwrap_or("")).is_some() {
+        return Some(AuthorityRisk::Deletion);
+    }
+    None
+}
+fn authority_name_is_high_consequence(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "send_message", "send_email", "send_mail", "whatsapp_send", "telegram_send",
+        "git_push", "publish", "broadcast", "post_tweet", "post_message", "pay",
+        "payment", "purchase", "buy", "transfer", "checkout", "billing", "charge",
+        "order_place", "trade_execute", "swap_execute",
+    ].iter().any(|p| authority_contains_phrase(&n, p))
+}
+fn authority_is_consequential(name: &str, args: &serde_json::Value) -> bool {
+    match name {
+        "workspace_write" | "workspace_edit" | "workspace_run" | "workspace_shell"
+        | "browser_act" | "trusted_plugin_execute" | "damar_control"
+        | "project_memory_add" | "pandawa_delegate" => true,
+        "computer_use_act" => cu_fast::dry(args) != Ok(true),
+        _ => false,
+    }
+}
+fn authority_gate_decision(mode: &str, name: &str, args: &serde_json::Value)
+    -> AuthorityGateDecision {
+    let mode = authority_mode_of(mode);
+    let risk = authority_risk(name, args);
+    let consequential = authority_is_consequential(name, args);
+    match mode {
+        "read-only" => {
+            if consequential || risk.is_some() { AuthorityGateDecision::Deny }
+            else { AuthorityGateDecision::Allow }
+        }
+        "tanya" => {
+            if consequential || risk.is_some() { AuthorityGateDecision::Ask }
+            else { AuthorityGateDecision::Allow }
+        }
+        "nonaktif" => {
+            // Nonaktif: ordinary steps (including damar_control and live
+            // computer use) run without a card; only credentials and
+            // deletion still require explicit owner approval.
+            if risk.is_some() { AuthorityGateDecision::Ask }
+            else { AuthorityGateDecision::AllowApproved }
+        }
+        _ => {
+            // Mandat: owner request is the mandate. Ordinary steps run;
+            // credentials/deletions and the Control-configured high-risk
+            // categories (live computer use, mutating browser/plugin, outbound
+            // send, payment) still raise a card.
+            let high = name == "computer_use_act" && consequential
+                || name == "browser_act"
+                || name == "trusted_plugin_execute"
+                || authority_name_is_high_consequence(name);
+            if risk.is_some() || high { AuthorityGateDecision::Ask }
+            else { AuthorityGateDecision::AllowApproved }
+        }
+    }
+}
+fn authority_approval_detail(name: &str, args: &serde_json::Value) -> String {
+    let body = if name == "damar_control" {
+        format!("Kontrol Damar {}", args)
+    } else if matches!(name, "workspace_shell" | "workspace_run") {
+        args["command"].as_str().unwrap_or("").chars().take(140).collect::<String>()
+    } else if name == "computer_use_act" {
+        cu_fast::permission_summary(&args["actions"])
+    } else {
+        format!("{} {}", name, args.to_string().chars().take(140).collect::<String>())
+    };
+    match authority_risk(name, args) {
+        Some(risk) => format!("{body} [{}]", risk.code()),
+        None => body,
+    }
+}
+fn authority_context() -> String {
+    let mode = authority_mode();
+    let rule = match mode {
+        "read-only" => "Semua tindakan berdampak ditolak tanpa kartu. Lakukan hanya langkah baca dan jelaskan bila tugas butuh perubahan.",
+        "tanya" => "Setiap tindakan berdampak meminta persetujuan owner lewat kartu izin; langkah baca tetap jalan.",
+        "nonaktif" => "Langkah biasa berjalan tanpa persetujuan, termasuk damar_control dan computer use langsung. Hanya tindakan yang menyentuh kredensial dan penghapusan yang meminta persetujuan eksplisit owner.",
+        _ => "Permintaan owner adalah mandat untuk langkah biasa. Persetujuan eksplisit owner hanya untuk kredensial, penghapusan, dan tindakan berisiko tinggi yang ditandai gate.",
+    };
+    format!("Mode Authority saat ini: {mode}. {rule} Jangan menanyakan konfirmasi ulang untuk langkah biasa yang sudah dimandatkan; bila satu langkah ditolak atau ditahan, laporkan langkah itu lalu lanjutkan bagian tugas yang masih sah.")
+}
 fn execute_tool(name: &str, args: &serde_json::Value) -> serde_json::Value {
     execute_tool_approved(name, args, false)
 }
@@ -12026,7 +12404,7 @@ fn chat_turn_agent(channel: &str, text: &str,
         Verifikasi berlaku hanya pada scope yang diuji. Jika ada peringatan DNOI, periksa target sebelum mengulangi tindakan. \
         Peringatan DNOI dari pemeriksa lokal: {}",
         norma_context(),dnoi::runtime::warnings(&data_dir()));
-    format!("{}\n{}\n{}\n{}\n{}",system,AGENT_WORK_PROTOCOL,self_model::context(),profile_context(),agent_reasoning::context(&data_dir(),channel))};
+    format!("{}\n{}\n{}\n{}\n{}\n{}",system,AGENT_WORK_PROTOCOL,self_model::context(),profile_context(),authority_context(),agent_reasoning::context(&data_dir(),channel))};
     let before=if personal{cognition_v5::begin(&data_dir())}else{serde_json::Value::Null};
     let system=format!("{}\n{}",system,cognition_v5::context(&before));
 
@@ -12109,22 +12487,29 @@ fn chat_turn_agent(channel: &str, text: &str,
                 if let Some(t) = turn {
                     turn_event(t, "tool_call", serde_json::json!({"name": name, "args": args}));
                 }
-                // Authority Gate (Mandat): credential/deletion shell and
-                // live computer-use raise an owner permission card; the
-                // turn waits for once/session/deny (timeout denies).
-                let gate_detail = if name=="damar_control" {
-                    Some(format!("Kontrol Damar {}",args))
-                } else if name == "workspace_shell"
-                    && shell_refused(args["command"].as_str().unwrap_or("")).is_some() {
-                    Some(args["command"].as_str().unwrap_or("").chars().take(140).collect::<String>())
-                } else if name == "computer_use_act"
-                    && cu_fast::dry(&args)==Ok(false) {
-                    Some(cu_fast::permission_summary(&args["actions"]))
-                } else { None };
+                // Authority Gate: resolve the Control autonomy value on
+                // every call. Nonaktif = ordinary steps run without a card,
+                // only credentials/deletions ask; Tanya asks every
+                // consequential step; read-only refuses; Mandat follows the
+                // Control high-risk categories.
+                let gate_decision = authority_gate_decision(authority_mode(), &name, &args);
                 let mut outcome = if name=="computer_use_act"&&cu_flow::replay(&args,&executed){
                     serde_json::json!({"ok":false,"tool":name,"error":"CU_REPLAY_BLOCKED_OBSERVE_FIRST"})
-                }else{match gate_detail {
-                    Some(detail) => {
+                }else{match gate_decision {
+                    AuthorityGateDecision::Deny => {
+                        serde_json::json!({"ok": false, "tool": name,
+                            "error": "READ_ONLY_PROFILE"})
+                    }
+                    AuthorityGateDecision::Allow => {
+                        cognition_v5::guard(&data_dir(),Some(epoch))?;
+                        execute_with_snapshot(&name,&args,false,&before)
+                    }
+                    AuthorityGateDecision::AllowApproved => {
+                        cognition_v5::guard(&data_dir(),Some(epoch))?;
+                        execute_with_snapshot(&name,&args,true,&before)
+                    }
+                    AuthorityGateDecision::Ask => {
+                        let detail = authority_approval_detail(&name, &args);
                         let turn_label = turn.and_then(|t| t.lock().ok().map(|s| s.id.clone()))
                             .unwrap_or_else(|| format!("rust-{}", now_ms()));
                         if let Some(t) = turn {
@@ -12137,13 +12522,12 @@ fn chat_turn_agent(channel: &str, text: &str,
                         }
                         if decision == "once" || decision == "session" {
                             cognition_v5::guard(&data_dir(),Some(epoch))?;
-                            execute_tool_approved(&name, &args, true)
+                            execute_with_snapshot(&name, &args, true, &before)
                         } else {
                             serde_json::json!({"ok": false, "tool": name,
                                 "error": "PERMISSION_DENIED_BY_OWNER"})
                         }
                     }
-                    None => {cognition_v5::guard(&data_dir(),Some(epoch))?;execute_with_snapshot(&name,&args,false,&before)},
                 }};
                 let learned=procedure.step(&data_dir(),&name,&args,&outcome);
                 if !learned.is_null(){
@@ -12789,6 +13173,10 @@ fn approval_history() -> &'static Mutex<Vec<serde_json::Value>> {
     static H: OnceLock<Mutex<Vec<serde_json::Value>>> = OnceLock::new();
     H.get_or_init(|| Mutex::new(Vec::new()))
 }
+/// Snapshot riwayat keputusan persetujuan proses Core ini untuk presence/activity.
+fn approval_history_snapshot() -> Vec<serde_json::Value> {
+    approval_history().lock().map(|h| h.clone()).unwrap_or_default()
+}
 pub fn pending_permissions_count() -> usize {
     pending_permissions().lock().map(|p| p.len()).unwrap_or(0)
 }
@@ -12854,7 +13242,7 @@ fn decide_permission_inner(turn_id: Option<&str>, permission_id: &str, decision:
     }
     if let Ok(mut history) = approval_history().lock() {
         history.push(serde_json::json!({"permissionId": pending.id,
-            "turnId": pending.turn_id, "tool": pending.tool,
+            "turnId": pending.turn_id, "tool": pending.tool, "detail": pending.detail,
             "decision": decision, "at": now_ms()}));
         if history.len() > 100 { history.drain(..50); }
     }
@@ -13179,6 +13567,7 @@ pub fn council_action(action: &str, payload: &serde_json::Value) -> serde_json::
 #[cfg(test)]
 mod parity_tests {
     use super::*;
+    use super::tests::test_env_lock;
     #[test]
     fn auth_mutation_needs_bearer() {
         let headers: Vec<(String, String)> = Vec::new();
@@ -13225,6 +13614,99 @@ mod parity_tests {
         assert!(shell_refused("Get-ChildItem").is_none());
     }
     #[test]
+    fn authority_mode_names_and_legacy_default() {
+        assert_eq!(authority_mode_of("nonaktif"), "nonaktif");
+        assert_eq!(authority_mode_of(" Nonaktif "), "nonaktif");
+        assert_eq!(authority_mode_of("tanya"), "tanya");
+        assert_eq!(authority_mode_of("read-only"), "read-only");
+        assert_eq!(authority_mode_of("mandat"), "mandat");
+        assert_eq!(authority_mode_of(""), "mandat");
+        assert_eq!(authority_mode_of("mode-lain"), "mandat");
+    }
+    #[test]
+    fn authority_risk_detects_credentials_and_deletion() {
+        assert_eq!(authority_risk("workspace_shell", &serde_json::json!({
+            "command": "cat oauth-tokens.json"})), Some(AuthorityRisk::Credential));
+        assert_eq!(authority_risk("workspace_shell", &serde_json::json!({
+            "command": "Remove-Item C:\\tmp\\x -Recurse"})), Some(AuthorityRisk::Deletion));
+        assert_eq!(authority_risk("workspace_write", &serde_json::json!({
+            "path": "C:\\Users\\me\\.ssh\\id_rsa",
+            "content": "hello"})), Some(AuthorityRisk::Credential));
+        // Kode biasa yang menyebut password di isi tidak salah di-gate.
+        assert_eq!(authority_risk("workspace_write", &serde_json::json!({
+            "path": "src/form.rs",
+            "content": "let password = input;"})), None);
+        assert_eq!(authority_risk("damar_control", &serde_json::json!({
+            "action": "settings.set", "value": "delete old logs"})), Some(AuthorityRisk::Deletion));
+        assert_eq!(authority_risk("workspace_shell", &serde_json::json!({
+            "command": "Get-ChildItem"})), None);
+    }
+    #[test]
+    fn authority_gate_nonaktif_only_asks_credentials_and_deletion() {
+        let live_cu = serde_json::json!({"actions": [{"type": "click", "x": 1, "y": 1}], "dry_run": false});
+        let control = serde_json::json!({"action": "voice.set", "enabled": true});
+        assert_eq!(authority_gate_decision("nonaktif", "damar_control", &control),
+            AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("nonaktif", "computer_use_act", &live_cu),
+            AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("nonaktif", "workspace_shell", &serde_json::json!({
+            "command": "Get-ChildItem"})), AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("nonaktif", "workspace_read", &serde_json::json!({
+            "path": "README.md"})), AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("nonaktif", "workspace_shell", &serde_json::json!({
+            "command": "Remove-Item C:\\tmp\\x -Recurse"})), AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("nonaktif", "workspace_write", &serde_json::json!({
+            "path": ".ssh/authorized_keys", "content": "x"})), AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("nonaktif", "damar_control", &serde_json::json!({
+            "action": "settings.set", "value": "api_key"})), AuthorityGateDecision::Ask);
+    }
+    #[test]
+    fn authority_gate_mandat_tanya_readonly() {
+        let live_cu = serde_json::json!({"actions": [{"type": "click", "x": 1, "y": 1}], "dry_run": false});
+        let dry_cu = serde_json::json!({"actions": [{"type": "click", "x": 1, "y": 1}], "dry_run": true});
+        let control = serde_json::json!({"action": "voice.set", "enabled": true});
+        let shell = serde_json::json!({"command": "Get-ChildItem"});
+        // Mandat: permintaan owner adalah mandat; kredensial/hapus dan
+        // kategori berisiko tinggi tetap kartu.
+        assert_eq!(authority_gate_decision("mandat", "damar_control", &control),
+            AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("mandat", "computer_use_act", &live_cu),
+            AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("mandat", "computer_use_act", &dry_cu),
+            AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("mandat", "workspace_shell", &serde_json::json!({
+            "command": "Remove-Item C:\\tmp\\x"})), AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("mandat", "browser_act", &serde_json::json!({
+            "action": "navigate"})), AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("mandat", "workspace_shell", &shell),
+            AuthorityGateDecision::AllowApproved);
+        // Tanya: semua langkah berdampak minta kartu, baca tetap jalan.
+        assert_eq!(authority_gate_decision("tanya", "damar_control", &control),
+            AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("tanya", "workspace_shell", &shell),
+            AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("tanya", "workspace_read", &serde_json::json!({
+            "path": "README.md"})), AuthorityGateDecision::Allow);
+        // Read-only: semua langkah berdampak ditolak.
+        assert_eq!(authority_gate_decision("read-only", "workspace_write", &serde_json::json!({
+            "path": "a.txt", "content": "x"})), AuthorityGateDecision::Deny);
+        assert_eq!(authority_gate_decision("read-only", "workspace_read", &serde_json::json!({
+            "path": "README.md"})), AuthorityGateDecision::Allow);
+        assert_eq!(authority_gate_decision("read-only", "workspace_shell", &shell),
+            AuthorityGateDecision::Deny);
+    }
+    #[test]
+    fn authority_approval_detail_names_risk() {
+        let shell = serde_json::json!({"command": "Remove-Item C:\\tmp\\x"});
+        let detail = authority_approval_detail("workspace_shell", &shell);
+        assert!(detail.contains("[deletion]"), "{detail}");
+        let control = serde_json::json!({"action": "settings.set", "value": "api_key"});
+        let detail = authority_approval_detail("damar_control", &control);
+        assert!(detail.starts_with("Kontrol Damar "), "{detail}");
+        assert!(detail.contains("[credential]"), "{detail}");
+        assert!(authority_context().contains("Mode Authority"));
+    }
+    #[test]
     fn workspace_escape_refused() {
         assert!(workspace_resolve("../secret").is_err());
         assert!(workspace_resolve("a/../../b").is_err());
@@ -13257,6 +13739,26 @@ mod parity_tests {
         assert_eq!(unknown["error"], "PERMISSION_NOT_PENDING");
         let bad = decide_permission("perm-apa-pun", "selalu");
         assert_eq!(bad["error"], "DECISION_NOT_ALLOWED_FROM_NOTCH");
+    }
+    #[test]
+    fn approval_history_snapshot_exposes_decisions() {
+        let before = approval_history_snapshot().len();
+        let (tx, _rx) = std::sync::mpsc::channel::<String>();
+        let id = "perm-test-history-subq";
+        pending_permissions().lock().unwrap().push(PendingPermission {
+            id: id.to_string(), turn_id: "turn-test".into(),
+            tool: "workspace_read".into(),
+            detail: "workspace_read {\"path\":\".env\"} [credential]".into(),
+            created_ms: now_ms(), sender: tx,
+        });
+        let res = decide_permission(id, "once");
+        assert_eq!(res["ok"], true);
+        let snap = approval_history_snapshot();
+        assert_eq!(snap.len(), before + 1);
+        let last = snap.last().unwrap();
+        assert_eq!(last["tool"], "workspace_read");
+        assert_eq!(last["detail"], "workspace_read {\"path\":\".env\"} [credential]");
+        assert_eq!(last["decision"], "once");
     }
     #[test]
     fn connect_provider_validation() {
@@ -13379,5 +13881,1064 @@ mod parity_tests {
             a.iter().any(|p| p["id"] == "browser")));
         assert!(found["tools"].as_array().is_some_and(|a|
             a.iter().any(|t| t == "browser_act")));
+    }
+
+    // ---------- Provider-agnostic voice (STT/TTS) tests ----------
+    const VOICE_OPENAI_SECRET: &str = "sk-openai-voice-test-1234567890";
+    const VOICE_ELEVEN_SECRET: &str = "xi-eleven-voice-test-1234567890";
+    const VOICE_ELEVEN_SECRET_2: &str = "xi-eleven-voice-test-0987654321";
+    const VOICE_TEST_ENV: &[&str] = &[
+        "DAMAR_RUST_DATA_DIR",
+        "DAMAR_SUPERTONIC_PORT",
+        "DAMAR_ELEVENLABS_BASE_URL",
+        "DAMAR_VOICE_ELEVENLABS_BASE_URL",
+        "DAMAR_VOICE_PRICING_FILE",
+        "DAMAR_PROVIDER_MOCK_OPENAI_API_KEY",
+        "DAMAR_PROVIDER_MOCK_ELEVENLABS_API_KEY",
+        "DAMAR_PROVIDER_MOCK_ELEVEN_API_KEY",
+        "DAMAR_PROVIDER_ELEVENLABS_API_KEY",
+        "DAMAR_PROVIDER_REMOTE_VOICE_API_KEY",
+        "DAMAR_PROVIDER_REMOTE_VOICE_2_API_KEY",
+        "DAMAR_PROVIDER_NO_SUCH_PROVIDER_API_KEY",
+    ];
+
+    struct VoiceTestGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        env: Vec<(String, Option<String>)>,
+        saved_keys: HashMap<String, String>,
+        dir: PathBuf,
+    }
+    impl Drop for VoiceTestGuard {
+        fn drop(&mut self) {
+            for (k, v) in std::mem::take(&mut self.env) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+            if let Ok(mut keys) = provider_keys_memory().lock() {
+                *keys = std::mem::take(&mut self.saved_keys);
+            }
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+    fn voice_test_begin(tag: &str) -> VoiceTestGuard {
+        let lock = test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let env = VOICE_TEST_ENV
+            .iter()
+            .map(|k| (k.to_string(), std::env::var(k).ok()))
+            .collect();
+        for k in VOICE_TEST_ENV {
+            std::env::remove_var(k);
+        }
+        let saved_keys = provider_keys_memory()
+            .lock()
+            .map(|mut k| std::mem::take(&mut *k))
+            .unwrap_or_default();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir()
+            .join(format!("damar-voice7-{tag}-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("control")).unwrap();
+        std::env::set_var("DAMAR_RUST_DATA_DIR", &dir);
+        VoiceTestGuard { _lock: lock, env, saved_keys, dir }
+    }
+
+    fn voice_test_write_providers(dir: &Path, rows: &serde_json::Value) {
+        fs::create_dir_all(dir.join("control")).unwrap();
+        fs::write(dir.join("control").join("providers.json"),
+            serde_json::to_vec(rows).unwrap()).unwrap();
+    }
+    fn voice_test_write_settings_voice(dir: &Path, voice: &serde_json::Value) {
+        fs::create_dir_all(dir.join("control")).unwrap();
+        let item = serde_json::json!([
+            {"id": "/api/r9/settings", "values": {"voice": voice}}
+        ]);
+        fs::write(dir.join("control").join("settings.json"),
+            serde_json::to_vec(&item).unwrap()).unwrap();
+    }
+    fn voice_fake_wav(data_bytes: usize) -> Vec<u8> {
+        let mut buf = vec![0u8; 44 + data_bytes];
+        buf[0..4].copy_from_slice(b"RIFF");
+        buf[4..8].copy_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
+        buf[8..12].copy_from_slice(b"WAVE");
+        buf[12..16].copy_from_slice(b"fmt ");
+        buf[16..20].copy_from_slice(&16u32.to_le_bytes());
+        buf[20..22].copy_from_slice(&1u16.to_le_bytes());
+        buf[22..24].copy_from_slice(&1u16.to_le_bytes());
+        buf[24..28].copy_from_slice(&16000u32.to_le_bytes());
+        buf[28..32].copy_from_slice(&32000u32.to_le_bytes());
+        buf[32..34].copy_from_slice(&2u16.to_le_bytes());
+        buf[34..36].copy_from_slice(&16u16.to_le_bytes());
+        buf[36..40].copy_from_slice(b"data");
+        buf[40..44].copy_from_slice(&(data_bytes as u32).to_le_bytes());
+        buf
+    }
+
+    #[derive(Clone)]
+    struct VoiceMockRequest {
+        method: String,
+        path: String,
+        headers: HashMap<String, String>,
+        body: Vec<u8>,
+    }
+    struct VoiceMockState {
+        fail_status: u16,
+        fail_body: String,
+        delay_ms: u64,
+        pcm_bytes: usize,
+    }
+    struct VoiceMockServer {
+        base_url: String,
+        port: u16,
+        requests: Arc<Mutex<Vec<VoiceMockRequest>>>,
+        state: Arc<Mutex<VoiceMockState>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        join: Option<thread::JoinHandle<()>>,
+    }
+    impl VoiceMockServer {
+        fn start(mode: &'static str) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let state = Arc::new(Mutex::new(VoiceMockState {
+                fail_status: 0, fail_body: String::new(), delay_ms: 0, pcm_bytes: 320,
+            }));
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let requests_t = Arc::clone(&requests);
+            let state_t = Arc::clone(&state);
+            let stop_t = Arc::clone(&stop);
+            let join = thread::spawn(move || {
+                while !stop_t.load(Ordering::SeqCst) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                            let Some(req) = voice_mock_read_request(&mut stream) else { continue; };
+                            let (fail_status, fail_body, delay_ms, pcm_bytes) = {
+                                let s = state_t.lock().unwrap();
+                                (s.fail_status, s.fail_body.clone(), s.delay_ms, s.pcm_bytes)
+                            };
+                            if delay_ms > 0 {
+                                thread::sleep(Duration::from_millis(delay_ms));
+                            }
+                            let (status, ctype, body): (u16, &str, Vec<u8>) = if fail_status != 0 {
+                                (fail_status, "text/plain", fail_body.into_bytes())
+                            } else if mode == "supertonic" {
+                                if req.method == "GET" && req.path == "/health" {
+                                    (200, "text/plain", b"ok".to_vec())
+                                } else if req.method == "POST" && req.path == "/synthesize" {
+                                    (200, "audio/wav", voice_fake_wav(320))
+                                } else {
+                                    (404, "text/plain", b"not found".to_vec())
+                                }
+                            } else if mode == "elevenlabs" {
+                                if req.method == "POST"
+                                    && req.path.starts_with("/v1/text-to-speech/")
+                                    && req.path.contains("output_format=pcm_16000")
+                                {
+                                    (200, "audio/pcm", vec![7u8; pcm_bytes])
+                                } else if req.method == "POST" && req.path == "/v1/speech-to-text" {
+                                    (200, "application/json",
+                                        br#"{"text":"halo dari elevenlabs mock"}"#.to_vec())
+                                } else {
+                                    (404, "text/plain", b"not found".to_vec())
+                                }
+                            } else if req.method == "POST" && req.path.ends_with("/audio/speech") {
+                                (200, "audio/wav", voice_fake_wav(320))
+                            } else if req.method == "POST" && req.path.ends_with("/audio/transcriptions") {
+                                (200, "application/json",
+                                    br#"{"text":"halo dari openai mock"}"#.to_vec())
+                            } else {
+                                (404, "text/plain", b"not found".to_vec())
+                            };
+                            requests_t.lock().unwrap().push(req);
+                            voice_mock_write_response(&mut stream, status, ctype, &body);
+                        }
+                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            VoiceMockServer {
+                base_url: format!("http://127.0.0.1:{port}"),
+                port,
+                requests,
+                state,
+                stop,
+                join: Some(join),
+            }
+        }
+        fn requests(&self) -> Vec<VoiceMockRequest> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+    impl Drop for VoiceMockServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+    fn voice_find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+    fn voice_mock_read_request(stream: &mut TcpStream) -> Option<VoiceMockRequest> {
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).ok()?;
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(pos) = voice_find_bytes(&raw, b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&raw[..pos]).to_string();
+                let want = head.lines()
+                    .filter_map(|l| l.split_once(':'))
+                    .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if raw.len() >= pos + 4 + want {
+                    break;
+                }
+            }
+        }
+        let pos = voice_find_bytes(&raw, b"\r\n\r\n")?;
+        let head = String::from_utf8_lossy(&raw[..pos]).to_string();
+        let mut lines = head.lines();
+        let first = lines.next()?;
+        let mut parts = first.split_whitespace();
+        let method = parts.next()?.to_string();
+        let path = parts.next()?.to_string();
+        let mut headers = HashMap::new();
+        for l in lines {
+            if let Some((k, v)) = l.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+        Some(VoiceMockRequest {
+            method, path, headers, body: raw[pos + 4..].to_vec(),
+        })
+    }
+    fn voice_mock_write_response(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8]) {
+        let reason = match status {
+            200 => "OK",
+            400 => "Bad Request",
+            404 => "Not Found",
+            500 => "Internal Server Error",
+            _ => "Error",
+        };
+        let head = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(body);
+        let _ = stream.flush();
+    }
+
+    #[test]
+    fn voice_provider_settings_nested_validation_migration_and_mirror() {
+        let guard = voice_test_begin("settings");
+        let dir = guard.dir.clone();
+
+        // Defaults: neutral local mode, Supertonic M2, call idle 45/20/15.
+        let def = voice_settings_value();
+        assert_eq!(def["mode"], "local");
+        assert_eq!(def["preset"], "supertonic-M2");
+        assert_eq!(def["tts"]["mode"], "");
+        assert_eq!(def["stt"]["mode"], "");
+        assert_eq!(def["tts"]["model"], "tts-1");
+        assert_eq!(def["stt"]["model"], "whisper-1");
+        assert_eq!(def["stt"]["language"], "id");
+        assert_eq!(def["callIdlePromptSec"], 45);
+        assert_eq!(def["callIdleReplySec"], 20);
+        assert_eq!(def["callIdleReminderSec"], 15);
+        assert_eq!(voice_provider::merge_voice_settings(None, &serde_json::Map::new())["mode"], "local");
+
+        // Nested per-service validation.
+        let valid = serde_json::json!({
+            "mode": "local",
+            "tts": {"mode":"provider","providerId":"openai","adapter":"openai-compatible",
+                    "model":"gpt-4o-mini-tts","voice":"coral","language":"en","fallback":false},
+            "stt": {"mode":"auto","providerId":"elevenlabs","adapter":"elevenlabs",
+                    "model":"scribe_v1","voice":"","language":"id","fallback":true}
+        });
+        assert!(voice_settings_valid(valid.as_object().unwrap()));
+        for bad in [
+            serde_json::json!({"tts":{"mode":"cloud"}}),
+            serde_json::json!({"stt":{"fallback":"yes"}}),
+            serde_json::json!({"tts":{"adapter":"bad adapter!"}}),
+            serde_json::json!({"stt":{"language":"english"}}),
+            serde_json::json!({"tts":{"providerId":"Bad!"}}),
+            serde_json::json!({"tts":"not-an-object"}),
+            serde_json::json!({"stt":{"unknown":1}}),
+        ] {
+            assert!(!voice_settings_valid(bad.as_object().unwrap()), "must reject {bad}");
+        }
+
+        // Nested update persists whole voice object and mirrors flat legacy fields.
+        control_upsert("settings", serde_json::json!({
+            "id": "/api/r9/settings",
+            "values": {"pandawa": {"models": {"janaka": "pandawa-model"}}}
+        })).unwrap();
+        apply_settings(&serde_json::json!({"values": {"voice": {
+            "tts": {"mode":"provider","providerId":"openai","adapter":"openai-compatible",
+                    "model":"gpt-4o-mini-tts","voice":"coral","language":"en","fallback":false},
+            "stt": {"mode":"auto","providerId":"elevenlabs","adapter":"elevenlabs",
+                    "model":"scribe_v1","language":"id","fallback":true}
+        }}}));
+        let v = voice_settings_value();
+        assert_eq!(v["tts"]["mode"], "provider");
+        assert_eq!(v["tts"]["providerId"], "openai");
+        assert_eq!(v["tts"]["adapter"], "openai-compatible");
+        assert_eq!(v["tts"]["model"], "gpt-4o-mini-tts");
+        assert_eq!(v["tts"]["voice"], "coral");
+        assert_eq!(v["tts"]["language"], "en");
+        assert_eq!(v["tts"]["fallback"], false);
+        assert_eq!(v["stt"]["mode"], "auto");
+        assert_eq!(v["stt"]["providerId"], "elevenlabs");
+        assert_eq!(v["stt"]["adapter"], "elevenlabs");
+        assert_eq!(v["stt"]["model"], "scribe_v1");
+        assert_eq!(v["stt"]["language"], "id");
+        assert_eq!(v["stt"]["fallback"], true);
+        assert_eq!(v["providerTtsModel"], "gpt-4o-mini-tts");
+        assert_eq!(v["providerTtsVoice"], "coral");
+        assert_eq!(v["providerSttModel"], "scribe_v1");
+        let on_disk = raw_collection("settings");
+        assert_eq!(on_disk[0]["values"]["voice"]["tts"]["providerId"], "openai");
+        assert_eq!(on_disk[0]["values"]["voice"]["stt"]["providerId"], "elevenlabs");
+        assert_eq!(on_disk[0]["values"]["pandawa"]["models"]["janaka"], "pandawa-model");
+        assert!(on_disk[0]["values"]["voice"]["tts"].is_object());
+        assert!(on_disk[0]["values"]["voice"]["stt"].is_object());
+
+        // Legacy flat-only update mirrors into nested when nested is absent.
+        apply_settings(&serde_json::json!({"values": {"voice": {
+            "mode":"auto","providerId":"openai","providerTtsModel":"tts-1-hd",
+            "providerTtsVoice":"alloy","providerSttModel":"whisper-large"
+        }}}));
+        let flat = voice_settings_value();
+        assert_eq!(flat["tts"]["mode"], "auto");
+        assert_eq!(flat["stt"]["mode"], "auto");
+        assert_eq!(flat["tts"]["providerId"], "openai");
+        assert_eq!(flat["stt"]["providerId"], "openai");
+        assert_eq!(flat["tts"]["model"], "tts-1-hd");
+        assert_eq!(flat["tts"]["voice"], "alloy");
+        assert_eq!(flat["stt"]["model"], "whisper-large");
+
+        // Explicit nested update wins over flat fields sent in the same request.
+        apply_settings(&serde_json::json!({"values": {"voice": {
+            "mode":"local",
+            "tts":{"mode":"provider","providerId":"openai","model":"tts-1"},
+            "stt":{"mode":"auto","providerId":"elevenlabs"}
+        }}}));
+        let mixed = voice_settings_value();
+        assert_eq!(mixed["tts"]["mode"], "provider");
+        assert_eq!(mixed["stt"]["mode"], "auto");
+        assert_eq!(mixed["tts"]["providerId"], "openai");
+        assert_eq!(mixed["stt"]["providerId"], "elevenlabs");
+
+        // Migration on load from a legacy flat voice document.
+        let legacy = serde_json::json!([{
+            "id": "/api/r9/settings",
+            "values": {"voice": {
+                "mode":"auto","providerId":"openai","providerTtsModel":"old-tts",
+                "providerTtsVoice":"verse","providerSttModel":"old-stt",
+                "preset":"supertonic-M3","callIdlePromptSec":45,
+                "callIdleReplySec":20,"callIdleReminderSec":15
+            }}
+        }]);
+        fs::write(dir.join("control").join("settings.json"),
+            serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mig = voice_settings_value();
+        assert_eq!(mig["mode"], "auto");
+        assert_eq!(mig["tts"]["mode"], "auto");
+        assert_eq!(mig["stt"]["mode"], "auto");
+        assert_eq!(mig["tts"]["providerId"], "openai");
+        assert_eq!(mig["tts"]["model"], "old-tts");
+        assert_eq!(mig["tts"]["voice"], "verse");
+        assert_eq!(mig["stt"]["model"], "old-stt");
+        assert_eq!(mig["preset"], "supertonic-M3");
+        assert_eq!(mig["tts"]["fallback"], true);
+
+        // Stored voice with only call-idle fields stays neutral local. Migration
+        // mirrors the default top-level local mode into the nested objects,
+        // exactly like Node's sanitizeVoice.
+        let live_shape = serde_json::json!([{
+            "id": "/api/r9/settings",
+            "values": {"voice": {
+                "callIdlePromptSec": 45, "callIdleReplySec": 20, "callIdleReminderSec": 15
+            }}
+        }]);
+        fs::write(dir.join("control").join("settings.json"),
+            serde_json::to_vec(&live_shape).unwrap()).unwrap();
+        let neutral = voice_settings_value();
+        assert_eq!(neutral["mode"], "local");
+        assert_eq!(neutral["preset"], "supertonic-M2");
+        assert_eq!(neutral["tts"]["mode"], "local");
+        assert_eq!(neutral["stt"]["mode"], "local");
+        assert_eq!(neutral["callIdlePromptSec"], 45);
+    }
+
+    #[test]
+    fn voice_provider_separate_stt_tts_with_mock_openai_and_elevenlabs() {
+        let guard = voice_test_begin("separate");
+        let dir = guard.dir.clone();
+        let openai = VoiceMockServer::start("openai");
+        let eleven = VoiceMockServer::start("elevenlabs");
+        let supertonic = VoiceMockServer::start("supertonic");
+        std::env::set_var("DAMAR_SUPERTONIC_PORT", supertonic.port.to_string());
+        std::env::set_var("DAMAR_PROVIDER_MOCK_ELEVENLABS_API_KEY", VOICE_ELEVEN_SECRET);
+        voice_test_write_providers(&dir, &serde_json::json!([
+            {"id":"mock-openai","label":"Mock OpenAI","kind":"openai-compatible",
+             "baseUrl": format!("{}/v1", openai.base_url), "apiKey": VOICE_OPENAI_SECRET},
+            {"id":"mock-elevenlabs","label":"Mock ElevenLabs","kind":"openai-compatible",
+             "adapter":"elevenlabs","baseUrl": eleven.base_url}
+        ]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"local","providerId":"","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"nova","language":"","fallback":false},
+            "stt":{"mode":"provider","providerId":"mock-elevenlabs","adapter":"elevenlabs",
+                   "model":"scribe_v1","voice":"","language":"id","fallback":false}
+        }));
+
+        // TTS through OpenAI-compatible mock.
+        let tts = voice_provider::synthesize_voice_router(&serde_json::json!({
+            "text": "Halo dari Damar", "turnId": "t1", "chunkIndex": 0, "surface": "presence"
+        })).expect("provider tts");
+        assert_eq!(tts["source"], "provider");
+        assert_eq!(tts["providerId"], "mock-openai");
+        assert_eq!(tts["adapter"], "openai-compatible");
+        assert_eq!(tts["model"], "tts-1");
+        assert_eq!(tts["voice"], "nova");
+        assert_eq!(tts["engine"], "provider:mock-openai");
+        assert_eq!(tts["mode"], "provider");
+        assert_eq!(tts["turnId"], "t1");
+        assert_eq!(tts["chunkIndex"], 0);
+        assert_eq!(tts["surface"], "presence");
+        assert_eq!(tts["audioBase64"], tts["wavBase64"]);
+        let wav = b64_decode(tts["wavBase64"].as_str().unwrap()).unwrap();
+        assert_eq!(wav.len(), 44 + 320);
+        assert_eq!(&wav[0..4], b"RIFF");
+        let openai_reqs = openai.requests();
+        assert_eq!(openai_reqs.len(), 1);
+        assert_eq!(openai_reqs[0].method, "POST");
+        assert_eq!(openai_reqs[0].path, "/v1/audio/speech");
+        let expected_auth = format!("Bearer {VOICE_OPENAI_SECRET}");
+        assert_eq!(openai_reqs[0].headers.get("authorization").map(String::as_str),
+            Some(expected_auth.as_str()));
+        let sent: serde_json::Value = serde_json::from_slice(&openai_reqs[0].body).unwrap();
+        assert_eq!(sent["input"], "Halo dari Damar");
+        assert_eq!(sent["model"], "tts-1");
+        assert_eq!(sent["voice"], "nova");
+        assert_eq!(eleven.requests().len(), 0, "STT provider must not be called by TTS");
+
+        // STT through ElevenLabs mock with a separate provider.
+        let sample = voice_fake_wav(320);
+        let stt = voice_provider::transcribe_voice_router(&serde_json::json!({
+            "wavBase64": b64_encode(&sample), "language": "id"
+        })).expect("provider stt");
+        assert_eq!(stt["source"], "provider");
+        assert_eq!(stt["providerId"], "mock-elevenlabs");
+        assert_eq!(stt["adapter"], "elevenlabs");
+        assert_eq!(stt["model"], "scribe_v1");
+        assert_eq!(stt["language"], "id");
+        assert_eq!(stt["text"], "halo dari elevenlabs mock");
+        assert_eq!(stt["engine"], "provider:mock-elevenlabs");
+        assert_eq!(openai.requests().len(), 1, "TTS provider must not be called by STT");
+        let eleven_reqs = eleven.requests();
+        assert_eq!(eleven_reqs.len(), 1);
+        assert_eq!(eleven_reqs[0].method, "POST");
+        assert_eq!(eleven_reqs[0].path, "/v1/speech-to-text");
+        assert_eq!(eleven_reqs[0].headers.get("xi-api-key").map(String::as_str),
+            Some(VOICE_ELEVEN_SECRET));
+        let body_text = String::from_utf8_lossy(&eleven_reqs[0].body);
+        assert!(body_text.contains("name=\"model_id\"\r\n\r\nscribe_v1"));
+        assert!(body_text.contains("name=\"language_code\"\r\n\r\nid"));
+        assert!(body_text.contains("name=\"file\"; filename=\"audio.wav\""));
+
+        // Status reports per-service mode/provider and keeps legacy fields.
+        let fields = voice_provider::status_fields();
+        assert_eq!(fields["ttsMode"], "provider");
+        assert_eq!(fields["ttsProviderId"], "mock-openai");
+        assert_eq!(fields["ttsAdapter"], "openai-compatible");
+        assert_eq!(fields["sttMode"], "provider");
+        assert_eq!(fields["sttProviderId"], "mock-elevenlabs");
+        assert_eq!(fields["sttAdapter"], "elevenlabs");
+        let st = voice_status();
+        assert_eq!(st["tts"], "supertonic-3");
+        assert_eq!(st["tts_ready"], true);
+        assert_eq!(st["preset"], "supertonic-M2");
+        assert_eq!(st["mode"], "local");
+        assert_eq!(st["ttsMode"], "provider");
+        assert_eq!(st["ttsProvider"]["providerId"], "mock-openai");
+        assert_eq!(st["ttsProvider"]["model"], "tts-1");
+        assert_eq!(st["ttsProvider"]["voice"], "nova");
+        assert_eq!(st["sttProvider"]["providerId"], "mock-elevenlabs");
+        assert_eq!(st["sttProvider"]["ready"], true);
+        for blob in [
+            serde_json::to_string(&tts).unwrap(),
+            serde_json::to_string(&stt).unwrap(),
+            serde_json::to_string(&st).unwrap(),
+            serde_json::to_string(&fields).unwrap(),
+        ] {
+            assert!(!blob.contains(VOICE_OPENAI_SECRET));
+            assert!(!blob.contains(VOICE_ELEVEN_SECRET));
+        }
+    }
+
+    #[test]
+    fn voice_provider_elevenlabs_adapter_normalizes_base_wraps_pcm_and_uses_env_key() {
+        let guard = voice_test_begin("eleven");
+        let dir = guard.dir.clone();
+        let eleven = VoiceMockServer::start("elevenlabs");
+        std::env::set_var("DAMAR_ELEVENLABS_BASE_URL", format!("{}/v1", eleven.base_url));
+        std::env::set_var("DAMAR_PROVIDER_ELEVENLABS_API_KEY", VOICE_ELEVEN_SECRET);
+        voice_test_write_providers(&dir, &serde_json::json!([]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"provider","providerId":"elevenlabs","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"elevenlabs","adapter":"elevenlabs",
+                   "model":"eleven_multilingual_v2","voice":"voice123","language":"id","fallback":false}
+        }));
+        let out = voice_provider::synthesize_voice_router(&serde_json::json!({"text":"Tes ElevenLabs"}))
+            .expect("elevenlabs tts");
+        assert_eq!(out["source"], "provider");
+        assert_eq!(out["providerId"], "elevenlabs");
+        assert_eq!(out["adapter"], "elevenlabs");
+        assert_eq!(out["voice"], "voice123");
+        assert_eq!(out["model"], "eleven_multilingual_v2");
+        assert_eq!(out["engine"], "provider:elevenlabs");
+        let reqs = eleven.requests();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].path, "/v1/text-to-speech/voice123?output_format=pcm_16000");
+        assert_eq!(reqs[0].headers.get("xi-api-key").map(String::as_str),
+            Some(VOICE_ELEVEN_SECRET));
+        let sent: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
+        assert_eq!(sent, serde_json::json!({
+            "text": "Tes ElevenLabs",
+            "model_id": "eleven_multilingual_v2",
+            "language_code": "id"
+        }));
+        let wav = b64_decode(out["wavBase64"].as_str().unwrap()).unwrap();
+        assert_eq!(wav.len(), 44 + 320);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]), 16000);
+        assert_eq!(u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]), 320);
+
+        // Adapter defaults replace OpenAI model/voice placeholders and omit language auto.
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"provider","providerId":"elevenlabs","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"elevenlabs","adapter":"elevenlabs",
+                   "model":"tts-1","voice":"","language":"auto","fallback":false}
+        }));
+        let out2 = voice_provider::synthesize_voice_router(&serde_json::json!({"text":"Tes default"}))
+            .expect("elevenlabs defaults");
+        assert_eq!(out2["model"], "eleven_multilingual_v2");
+        assert_eq!(out2["voice"], "21m00Tcm4TlvDq8ikWAM");
+        let reqs2 = eleven.requests();
+        assert_eq!(reqs2.len(), 2);
+        assert_eq!(reqs2[1].path, "/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM?output_format=pcm_16000");
+        let sent2: serde_json::Value = serde_json::from_slice(&reqs2[1].body).unwrap();
+        assert_eq!(sent2, serde_json::json!({
+            "text": "Tes default", "model_id": "eleven_multilingual_v2"
+        }));
+        for blob in [
+            serde_json::to_string(&out).unwrap(),
+            serde_json::to_string(&out2).unwrap(),
+        ] {
+            assert!(!blob.contains(VOICE_ELEVEN_SECRET));
+        }
+    }
+
+    #[test]
+    fn voice_provider_without_key_is_not_configured_and_auto_falls_back_locally() {
+        let guard = voice_test_begin("nokey");
+        let dir = guard.dir.clone();
+        let supertonic = VoiceMockServer::start("supertonic");
+        std::env::set_var("DAMAR_SUPERTONIC_PORT", supertonic.port.to_string());
+        voice_test_write_providers(&dir, &serde_json::json!([
+            {"id":"remote-voice","label":"Remote","kind":"openai-compatible",
+             "baseUrl":"https://api.example.invalid/v1"}
+        ]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"local","providerId":"","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"remote-voice","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":false}
+        }));
+
+        let test = voice_provider::test_connection("tts", &serde_json::json!({}))
+            .expect("test result");
+        assert_eq!(test["ok"], false);
+        assert_eq!(test["status"], "not_configured");
+        assert_eq!(test["error"], "VOICE_PROVIDER_NOT_CONFIGURED");
+        assert_eq!(test["networkCalled"], false);
+        assert_eq!(test["latencyMs"], serde_json::Value::Null);
+        assert_eq!(test["cost"]["known"], false);
+        assert_eq!(test["cost"]["label"], "Tidak diketahui");
+        assert_eq!(test["cost"]["reason"], "VOICE_PRICING_UNKNOWN");
+        assert_eq!(supertonic.requests().len(), 0);
+
+        // Provider mode refuses honestly and never calls local or network.
+        let err = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes"}))
+            .unwrap_err();
+        assert_eq!(err.code, "VOICE_PROVIDER_NOT_CONFIGURED");
+        assert_eq!(err.status, 503);
+        assert_eq!(supertonic.requests().len(), 0);
+
+        // Auto mode falls back to local with an explicit reason.
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"auto","providerId":"remote-voice","preset":"supertonic-M2",
+            "tts":{"mode":"auto","providerId":"remote-voice","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":true}
+        }));
+        let out = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes auto"}))
+            .expect("local fallback");
+        assert_eq!(out["source"], "local");
+        assert_eq!(out["mode"], "auto");
+        assert_eq!(out["fallbackFrom"], "provider");
+        assert_eq!(out["fallbackReason"], "VOICE_PROVIDER_NOT_CONFIGURED");
+        assert_eq!(out["voice"], "supertonic-M2");
+        assert_eq!(out["engine"], "supertonic-3");
+        assert!(b64_decode(out["wavBase64"].as_str().unwrap()).is_some());
+        assert_eq!(supertonic.requests().iter().filter(|r| r.path == "/synthesize").count(), 1);
+
+        // Unknown provider with no adapter default base is not configured, no network.
+        let r2 = voice_provider::test_connection("tts", &serde_json::json!({
+            "providerId": "no-such-provider", "adapter": ""
+        })).expect("test unknown");
+        assert_eq!(r2["ok"], false);
+        assert_eq!(r2["status"], "not_configured");
+        assert_eq!(r2["error"], "VOICE_PROVIDER_UNAVAILABLE");
+        assert_eq!(r2["networkCalled"], false);
+    }
+
+    #[test]
+    fn voice_provider_auto_fallback_on_provider_error_and_honest_provider_mode() {
+        let guard = voice_test_begin("fallback");
+        let dir = guard.dir.clone();
+        let openai = VoiceMockServer::start("openai");
+        let supertonic = VoiceMockServer::start("supertonic");
+        std::env::set_var("DAMAR_SUPERTONIC_PORT", supertonic.port.to_string());
+        {
+            let mut s = openai.state.lock().unwrap();
+            s.fail_status = 500;
+            s.fail_body = format!("mock upstream exploded for {VOICE_OPENAI_SECRET}");
+        }
+        voice_test_write_providers(&dir, &serde_json::json!([
+            {"id":"mock-openai","label":"Mock OpenAI","kind":"openai-compatible",
+             "baseUrl": format!("{}/v1", openai.base_url), "apiKey": VOICE_OPENAI_SECRET}
+        ]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"auto","providerId":"mock-openai","preset":"supertonic-M2",
+            "tts":{"mode":"","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":true},
+            "stt":{"mode":"","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"whisper-1","voice":"","language":"id","fallback":true}
+        }));
+        let auto_tts = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes fallback"}))
+            .expect("auto fallback");
+        assert_eq!(auto_tts["source"], "local");
+        assert_eq!(auto_tts["mode"], "auto");
+        assert_eq!(auto_tts["fallbackFrom"], "provider");
+        assert_eq!(auto_tts["fallbackReason"], "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(supertonic.requests().iter().filter(|r| r.path == "/synthesize").count(), 1);
+
+        // Provider mode (fallback false) fails honestly without local TTS.
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"provider","providerId":"mock-openai","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":false},
+            "stt":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"whisper-1","voice":"","language":"id","fallback":false}
+        }));
+        let tts_err = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes provider"}))
+            .unwrap_err();
+        assert_eq!(tts_err.code, "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(tts_err.status, 502);
+        assert_eq!(supertonic.requests().iter().filter(|r| r.path == "/synthesize").count(), 1,
+            "provider mode failure must not fall back to local TTS");
+        let sample = voice_fake_wav(320);
+        let stt_err = voice_provider::transcribe_voice_router(&serde_json::json!({
+            "wavBase64": b64_encode(&sample)
+        })).unwrap_err();
+        assert_eq!(stt_err.code, "VOICE_PROVIDER_STT_HTTP_500");
+
+        // Provider mode may fall back only when fallback is explicitly enabled.
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"provider","providerId":"mock-openai","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":true}
+        }));
+        let explicit = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes fallback eksplisit"}))
+            .expect("explicit fallback");
+        assert_eq!(explicit["source"], "local");
+        assert_eq!(explicit["mode"], "provider");
+        assert_eq!(explicit["fallbackFrom"], "provider");
+        assert_eq!(explicit["fallbackReason"], "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(supertonic.requests().iter().filter(|r| r.path == "/synthesize").count(), 2);
+
+        // Auto with fallback explicitly disabled fails honestly.
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"auto","providerId":"mock-openai","preset":"supertonic-M2",
+            "tts":{"mode":"auto","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"alloy","language":"","fallback":false}
+        }));
+        let no_fb = voice_provider::synthesize_voice_router(&serde_json::json!({"text": "Tes tanpa fallback"}))
+            .unwrap_err();
+        assert_eq!(no_fb.code, "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(supertonic.requests().iter().filter(|r| r.path == "/synthesize").count(), 2);
+
+        // Failed connection test reports measured latency and redacts the secret.
+        let tr = voice_provider::test_connection("tts", &serde_json::json!({}))
+            .expect("error test result");
+        assert_eq!(tr["ok"], false);
+        assert_eq!(tr["status"], "error");
+        assert_eq!(tr["error"], "VOICE_PROVIDER_TTS_HTTP_500");
+        let detail = tr["detail"].as_str().unwrap_or("");
+        assert!(detail.contains("[redacted]"), "detail must be redacted: {detail}");
+        assert!(!detail.contains(VOICE_OPENAI_SECRET));
+        assert!(tr["latencyMs"].as_u64().is_some());
+        assert_eq!(tr["networkCalled"], true);
+        assert_eq!(tr["cost"]["known"], false);
+        let blob = serde_json::to_string(&tr).unwrap();
+        assert!(!blob.contains(VOICE_OPENAI_SECRET));
+    }
+
+    #[test]
+    fn voice_provider_test_connection_latency_pricing_and_no_audio() {
+        let guard = voice_test_begin("testconn");
+        let dir = guard.dir.clone();
+        let openai = VoiceMockServer::start("openai");
+        let eleven = VoiceMockServer::start("elevenlabs");
+        openai.state.lock().unwrap().delay_ms = 45;
+        std::env::set_var("DAMAR_PROVIDER_MOCK_ELEVENLABS_API_KEY", VOICE_ELEVEN_SECRET);
+        std::env::set_var("DAMAR_VOICE_PRICING_FILE", dir.join("missing-pricing.json").to_string_lossy().to_string());
+        voice_test_write_providers(&dir, &serde_json::json!([
+            {"id":"mock-openai","label":"Mock OpenAI","kind":"openai-compatible",
+             "baseUrl": format!("{}/v1", openai.base_url), "apiKey": VOICE_OPENAI_SECRET},
+            {"id":"mock-elevenlabs","label":"Mock ElevenLabs","kind":"openai-compatible",
+             "adapter":"elevenlabs","baseUrl": eleven.base_url}
+        ]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"local","providerId":"","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"nova","language":"","fallback":false},
+            "stt":{"mode":"provider","providerId":"mock-elevenlabs","adapter":"elevenlabs",
+                   "model":"scribe_v1","voice":"","language":"id","fallback":false}
+        }));
+
+        // Successful TTS test: latency is measured, model/voice reported, cost unknown by default.
+        let r_tts = voice_provider::test_connection("tts", &serde_json::json!({}))
+            .expect("tts test");
+        assert_eq!(r_tts["ok"], true);
+        assert_eq!(r_tts["status"], "ok");
+        assert_eq!(r_tts["service"], "tts");
+        assert_eq!(r_tts["providerId"], "mock-openai");
+        assert_eq!(r_tts["adapter"], "openai-compatible");
+        assert_eq!(r_tts["model"], "tts-1");
+        assert_eq!(r_tts["voice"], "nova");
+        let latency = r_tts["latencyMs"].as_u64().expect("latency number");
+        assert!(latency >= 30, "latency must reflect round-trip: {latency}");
+        assert_eq!(r_tts["networkCalled"], true);
+        assert!(r_tts["audioBytes"].as_u64().unwrap() > 0);
+        assert_eq!(r_tts["cost"]["known"], false);
+        assert_eq!(r_tts["cost"]["label"], "Tidak diketahui");
+        assert_eq!(r_tts["cost"]["amount"], serde_json::Value::Null);
+        assert!(r_tts.get("wavBase64").is_none());
+        assert!(r_tts.get("audio").is_none());
+        assert!(r_tts.get("audioBase64").is_none());
+        assert!(!serde_json::to_string(&r_tts).unwrap().contains(VOICE_OPENAI_SECRET));
+
+        // Successful STT test against ElevenLabs shape.
+        let r_stt = voice_provider::test_connection("stt", &serde_json::json!({}))
+            .expect("stt test");
+        assert_eq!(r_stt["ok"], true);
+        assert_eq!(r_stt["status"], "ok");
+        assert_eq!(r_stt["service"], "stt");
+        assert_eq!(r_stt["providerId"], "mock-elevenlabs");
+        assert_eq!(r_stt["adapter"], "elevenlabs");
+        assert_eq!(r_stt["model"], "scribe_v1");
+        assert_eq!(r_stt["language"], "id");
+        assert_eq!(r_stt["audioMs"], 100);
+        assert!(r_stt["latencyMs"].as_u64().is_some());
+        assert_eq!(r_stt["cost"]["known"], false);
+        let stt_reqs = eleven.requests();
+        assert_eq!(stt_reqs.len(), 1);
+        assert_eq!(stt_reqs[0].path, "/v1/speech-to-text");
+        assert_eq!(stt_reqs[0].headers.get("xi-api-key").map(String::as_str),
+            Some(VOICE_ELEVEN_SECRET));
+        let body_text = String::from_utf8_lossy(&stt_reqs[0].body);
+        assert!(body_text.contains("name=\"model_id\"\r\n\r\nscribe_v1"));
+        assert!(body_text.contains("name=\"language_code\"\r\n\r\nid"));
+        assert!(body_text.contains("name=\"file\"; filename=\"audio.wav\""));
+        assert!(!serde_json::to_string(&r_stt).unwrap().contains(VOICE_ELEVEN_SECRET));
+
+        // Known pricing is reported only when configured.
+        let pricing = serde_json::json!({
+            "adapters": {
+                "openai-compatible": {"tts": {"unit": "per_1k_chars", "amount": 0.015, "currency": "USD"}},
+                "elevenlabs": {"stt": {"unit": "per_minute", "amount": 0.4, "currency": "USD"}}
+            }
+        });
+        let pricing_file = dir.join("voice-pricing.json");
+        fs::write(&pricing_file, serde_json::to_vec(&pricing).unwrap()).unwrap();
+        std::env::set_var("DAMAR_VOICE_PRICING_FILE", pricing_file.to_string_lossy().to_string());
+        let r_priced = voice_provider::test_connection("tts", &serde_json::json!({}))
+            .expect("priced tts test");
+        assert_eq!(r_priced["cost"]["known"], true);
+        // 24 chars / 1000 * 0.015 = 0.00036
+        assert_eq!(r_priced["cost"]["amount"], 0.00036);
+        assert_eq!(r_priced["cost"]["unit"], "per_1k_chars");
+        assert_eq!(r_priced["cost"]["label"], "USD 0.00036");
+        let r_stt_priced = voice_provider::test_connection("stt", &serde_json::json!({}))
+            .expect("priced stt test");
+        assert_eq!(r_stt_priced["cost"]["known"], true);
+        assert_eq!(r_stt_priced["cost"]["unit"], "per_minute");
+        assert_eq!(r_stt_priced["cost"]["label"], "USD 0.000667");
+    }
+
+    #[test]
+    fn voice_provider_routes_keys_roles_and_mock_audio() {
+        let guard = voice_test_begin("routes");
+        let dir = guard.dir.clone();
+        let openai = VoiceMockServer::start("openai");
+        let eleven = VoiceMockServer::start("elevenlabs");
+        std::env::set_var("DAMAR_PROVIDER_MOCK_ELEVENLABS_API_KEY", VOICE_ELEVEN_SECRET);
+        voice_test_write_providers(&dir, &serde_json::json!([
+            {"id":"mock-openai","label":"Mock OpenAI","kind":"openai-compatible",
+             "baseUrl": format!("{}/v1", openai.base_url), "apiKey": VOICE_OPENAI_SECRET},
+            {"id":"mock-elevenlabs","label":"Mock ElevenLabs","kind":"openai-compatible",
+             "adapter":"elevenlabs","baseUrl": eleven.base_url},
+            {"id":"remote-voice","label":"Remote Voice","kind":"openai-compatible",
+             "baseUrl":"https://api.example.invalid/v1"}
+        ]));
+        voice_test_write_settings_voice(&dir, &serde_json::json!({
+            "mode":"local","providerId":"","preset":"supertonic-M2",
+            "tts":{"mode":"provider","providerId":"mock-openai","adapter":"openai-compatible",
+                   "model":"tts-1","voice":"nova","language":"","fallback":false},
+            "stt":{"mode":"provider","providerId":"mock-elevenlabs","adapter":"elevenlabs",
+                   "model":"scribe_v1","voice":"","language":"id","fallback":false}
+        }));
+
+        // Catalog: adapters from registry, providers from the real store, no key plaintext.
+        let (st, providers_body) = voice_provider::route_providers("/api/r9/voice/providers");
+        assert_eq!(st, 200);
+        assert_eq!(providers_body["success"], true);
+        let adapters: Vec<&str> = providers_body["data"]["adapters"].as_array().unwrap()
+            .iter().filter_map(|a| a["id"].as_str()).collect();
+        assert!(adapters.contains(&"openai-compatible"));
+        assert!(adapters.contains(&"elevenlabs"));
+        let providers = providers_body["data"]["providers"].as_array().unwrap();
+        assert!(providers.iter().any(|p| p["id"] == "mock-openai"
+            && p["adapter"] == "openai-compatible" && p["configured"] == true));
+        assert!(providers.iter().any(|p| p["id"] == "mock-elevenlabs"
+            && p["adapter"] == "elevenlabs" && p["configured"] == true));
+        assert_eq!(providers_body["data"]["defaults"]["mode"], "local");
+        assert_eq!(providers_body["data"]["current"]["mode"], "local");
+        assert!(!providers_body.to_string().contains(VOICE_OPENAI_SECRET));
+        assert!(!providers_body.to_string().contains(VOICE_ELEVEN_SECRET));
+        let (st, body) = voice_provider::route_providers("/api/r9/voice/providers?x=1");
+        assert_eq!(st, 405);
+        assert_eq!(body["error"], "METHOD_NOT_ALLOWED");
+
+        // Console/None roles cannot test, manage keys, synthesize or transcribe.
+        let sample = voice_fake_wav(320);
+        for role in [Role::Console, Role::None] {
+            let (st, body) = voice_provider::route_test(role, "/api/r9/voice/test",
+                &serde_json::json!({"service": "tts"}));
+            assert_eq!(st, 403);
+            assert_eq!(body["error"], "OWNER_REQUIRED");
+            let (st, body) = voice_provider::route_key_status(role, "/api/r9/voice/keys");
+            assert_eq!(st, 403);
+            assert_eq!(body["error"], "OWNER_REQUIRED");
+            let (st, body) = voice_provider::route_key_save(role, "/api/r9/voice/keys",
+                &serde_json::json!({"providerId": "remote-voice", "apiKey": VOICE_OPENAI_SECRET}));
+            assert_eq!(st, 403);
+            assert_eq!(body["error"], "OWNER_REQUIRED");
+            assert!(!body.to_string().contains(VOICE_OPENAI_SECRET));
+            let (st, _) = voice_provider::route_key_delete(role, "/api/r9/voice/keys?providerId=remote-voice",
+                &serde_json::json!({}));
+            assert_eq!(st, 403);
+            let (st, body) = voice_provider::route_synthesize(role, "/api/r9/voice/synthesize",
+                &serde_json::json!({"text": "Tes"}));
+            assert_eq!(st, 403);
+            assert_eq!(body["error"], "OWNER_REQUIRED");
+            let (st, _) = voice_provider::route_transcribe(role, "/api/r9/voice/transcribe",
+                &serde_json::json!({"wavBase64": b64_encode(&sample)}));
+            assert_eq!(st, 403);
+        }
+
+        // Remote provider without a key: honest not_configured, no network.
+        let (st, no_key) = voice_provider::route_test(Role::Owner, "/api/r9/voice/test",
+            &serde_json::json!({"service": "tts", "providerId": "remote-voice"}));
+        assert_eq!(st, 200);
+        assert_eq!(no_key["success"], true);
+        assert_eq!(no_key["data"]["ok"], false);
+        assert_eq!(no_key["data"]["status"], "not_configured");
+        assert_eq!(no_key["data"]["error"], "VOICE_PROVIDER_NOT_CONFIGURED");
+        assert_eq!(no_key["data"]["networkCalled"], false);
+
+        // Invalid test bodies are rejected.
+        let (st, body) = voice_provider::route_test(Role::Owner, "/api/r9/voice/test",
+            &serde_json::json!({"service": "video"}));
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_SERVICE_INVALID");
+        let (st, body) = voice_provider::route_test(Role::Owner, "/api/r9/voice/test",
+            &serde_json::json!({"service": "tts", "apiKey": "x"}));
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_TEST_REQUEST_INVALID");
+
+        // Key status before saving: no key configured, no plaintext.
+        let (st, keys_empty) = voice_provider::route_key_status(Role::Owner, "/api/r9/voice/keys");
+        assert_eq!(st, 200);
+        assert_eq!(keys_empty["success"], true);
+        assert!(keys_empty["data"]["providers"].as_array().unwrap().iter().any(|p|
+            p["providerId"] == "remote-voice" && p["configured"] == false));
+        assert!(!keys_empty.to_string().contains(VOICE_OPENAI_SECRET));
+
+        // Save/replace/delete through the existing DPAPI key store; never echoed.
+        let (st, saved) = voice_provider::route_key_save(Role::Owner, "/api/r9/voice/keys",
+            &serde_json::json!({"providerId": "remote-voice", "apiKey": VOICE_OPENAI_SECRET}));
+        assert_eq!(st, 200);
+        assert_eq!(saved["success"], true);
+        assert_eq!(saved["data"]["configured"], true);
+        assert_eq!(saved["data"]["source"], "key-store");
+        assert!(!saved.to_string().contains(VOICE_OPENAI_SECRET));
+        assert!(dir.join("provider-keys").join("remote-voice.dpapi").is_file());
+        assert_eq!(provider_keys_memory().lock().unwrap().get("remote-voice").map(String::as_str),
+            Some(VOICE_OPENAI_SECRET));
+        let (st, key_one) = voice_provider::route_key_status(Role::Owner,
+            "/api/r9/voice/keys?providerId=remote-voice");
+        assert_eq!(st, 200);
+        assert_eq!(key_one["data"]["configured"], true);
+        assert_eq!(key_one["data"]["source"], "key-store");
+        assert!(!key_one.to_string().contains(VOICE_OPENAI_SECRET));
+
+        let replaced_secret = format!("{VOICE_OPENAI_SECRET}-2");
+        let (st, saved2) = voice_provider::route_key_save(Role::Owner, "/api/r9/voice/keys",
+            &serde_json::json!({"providerId": "remote-voice", "key": replaced_secret}));
+        assert_eq!(st, 200);
+        assert!(!saved2.to_string().contains(&replaced_secret));
+        assert_eq!(provider_keys_memory().lock().unwrap().get("remote-voice").map(String::as_str),
+            Some(replaced_secret.as_str()));
+        let (st, deleted) = voice_provider::route_key_delete(Role::Owner,
+            "/api/r9/voice/keys?providerId=remote-voice", &serde_json::json!({}));
+        assert_eq!(st, 200);
+        assert_eq!(deleted["data"]["configured"], false);
+        assert_eq!(deleted["data"]["source"], serde_json::Value::Null);
+        assert!(!dir.join("provider-keys").join("remote-voice.dpapi").is_file());
+        assert!(provider_keys_memory().lock().unwrap().get("remote-voice").is_none());
+        let (st, key_after) = voice_provider::route_key_status(Role::Owner,
+            "/api/r9/voice/keys?providerId=remote-voice");
+        assert_eq!(st, 200);
+        assert_eq!(key_after["data"]["configured"], false);
+
+        // Invalid key requests are rejected cleanly.
+        let (st, body) = voice_provider::route_key_save(Role::Owner, "/api/r9/voice/keys",
+            &serde_json::json!({"providerId": "Bad!", "apiKey": VOICE_OPENAI_SECRET}));
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_PROVIDER_ID_INVALID");
+        let (st, body) = voice_provider::route_key_save(Role::Owner, "/api/r9/voice/keys",
+            &serde_json::json!({"providerId": "remote-voice", "apiKey": "bad key with spaces"}));
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "INVALID_API_KEY_FORMAT");
+        let (st, body) = voice_provider::route_key_save(Role::Owner, "/api/r9/voice/keys",
+            &serde_json::json!({"providerId": "remote-voice", "apiKey": VOICE_OPENAI_SECRET, "extra": 1}));
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_KEY_REQUEST_INVALID");
+        let (st, body) = voice_provider::route_key_status(Role::Owner, "/api/r9/voice/keys?foo=1");
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_KEY_REQUEST_INVALID");
+        let (st, body) = voice_provider::route_key_status(Role::Owner,
+            "/api/r9/voice/keys?providerId=Bad!");
+        assert_eq!(st, 400);
+        assert_eq!(body["error"], "VOICE_PROVIDER_ID_INVALID");
+
+        // Successful connection test reports latency/model/voice and no key.
+        let (st, tested) = voice_provider::route_test(Role::Owner, "/api/r9/voice/test",
+            &serde_json::json!({"service": "tts"}));
+        assert_eq!(st, 200);
+        assert_eq!(tested["success"], true);
+        assert_eq!(tested["data"]["ok"], true);
+        assert_eq!(tested["data"]["status"], "ok");
+        assert_eq!(tested["data"]["providerId"], "mock-openai");
+        assert_eq!(tested["data"]["model"], "tts-1");
+        assert_eq!(tested["data"]["voice"], "nova");
+        assert!(tested["data"]["latencyMs"].as_u64().is_some());
+        assert_eq!(tested["data"]["cost"]["known"], false);
+        assert!(!tested.to_string().contains(VOICE_OPENAI_SECRET));
+
+        // Synthesize/transcribe routes use the configured provider per service.
+        let (st, synth) = voice_provider::route_synthesize(Role::Owner,
+            "/api/r9/voice/synthesize", &serde_json::json!({"text": "Halo route TTS"}));
+        assert_eq!(st, 200);
+        assert_eq!(synth["success"], true);
+        assert_eq!(synth["data"]["source"], "provider");
+        assert_eq!(synth["data"]["providerId"], "mock-openai");
+        assert_eq!(synth["data"]["voice"], "nova");
+        assert!(!synth.to_string().contains(VOICE_OPENAI_SECRET));
+        let (st, trans) = voice_provider::route_transcribe(Role::Owner,
+            "/api/r9/voice/transcribe",
+            &serde_json::json!({"wavBase64": b64_encode(&sample), "language": "id"}));
+        assert_eq!(st, 200);
+        assert_eq!(trans["success"], true);
+        assert_eq!(trans["data"]["source"], "provider");
+        assert_eq!(trans["data"]["text"], "halo dari elevenlabs mock");
+        let (st, probe) = voice_provider::route_transcribe(Role::Owner,
+            "/api/r9/voice/transcribe", &serde_json::json!({"probe": true}));
+        assert_eq!(st, 200);
+        assert_eq!(probe["data"]["stt"]["ready"], true);
+        assert_eq!(probe["data"]["stt"]["engine"], "provider:mock-elevenlabs");
+        assert_eq!(probe["data"]["stt"]["mode"], "provider");
+        let (st, empty) = voice_provider::route_synthesize(Role::Owner,
+            "/api/r9/voice/synthesize", &serde_json::json!({"text": "   "}));
+        assert_eq!(st, 400);
+        assert_eq!(empty["error"], "VOICE_TEXT_INVALID");
+        let long_text = "a".repeat(2001);
+        let (st, _) = voice_provider::route_synthesize(Role::Owner,
+            "/api/r9/voice/synthesize", &serde_json::json!({"text": long_text}));
+        assert_eq!(st, 400);
+
+        // Provider failure on synthesize: 502, speechHeld true, redacted detail, no key.
+        {
+            let mut s = openai.state.lock().unwrap();
+            s.fail_status = 500;
+            s.fail_body = format!("upstream failed using {VOICE_OPENAI_SECRET}");
+        }
+        let (st, failed) = voice_provider::route_synthesize(Role::Owner,
+            "/api/r9/voice/synthesize", &serde_json::json!({"text": "Gagal"}));
+        assert_eq!(st, 502);
+        assert_eq!(failed["success"], false);
+        assert_eq!(failed["error"], "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(failed["code"], "VOICE_PROVIDER_TTS_HTTP_500");
+        assert_eq!(failed["speechHeld"], true);
+        assert!(!failed.to_string().contains(VOICE_OPENAI_SECRET));
+        {
+            let mut s = openai.state.lock().unwrap();
+            s.fail_status = 0;
+            s.fail_body.clear();
+        }
+
+        // Redaction regex also strips unknown sk-/xi- tokens in error detail.
+        {
+            let mut s = openai.state.lock().unwrap();
+            s.fail_status = 500;
+            s.fail_body = "third-party key sk-unknownkey1234567890 leaked".to_string();
+        }
+        let (st, failed2) = voice_provider::route_synthesize(Role::Owner,
+            "/api/r9/voice/synthesize", &serde_json::json!({"text": "Gagal lagi"}));
+        assert_eq!(st, 502);
+        assert!(!failed2.to_string().contains("sk-unknownkey1234567890"));
+        assert!(!failed2.to_string().contains("unknownkey"));
+        assert_eq!(failed2["success"], false);
     }
 }

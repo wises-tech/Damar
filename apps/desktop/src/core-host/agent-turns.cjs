@@ -24,15 +24,25 @@ const GATE_CREDENTIAL_RE = /(credential|kredensial|password|kata\s*sandi|api[-_ 
 const GATE_DELETE_RE = /(remove-item|rmdir|\brm\b|\bdel\b|erase|clear-content|git\s+clean|format-(volume|disk|partition)\b|delete\s+(file|folder|directory|all|item)|menghapus)/i;
 const GATE_OUTBOUND_SEND_RE = /(?:^|[._-])(?:send_?message|send_?email|send_?mail|whatsapp_?send|telegram_?send|git_?push|publish|broadcast|post_?tweet|post_?message)(?:$|[._-])/i;
 const GATE_PAYMENT_RE = /(?:^|[._-])(?:pay|payment|purchase|buy|transfer|checkout|billing|charge|order_?place|trade_?execute|swap_?execute)(?:$|[._-])/i;
-// Which explicit-approval rule a card matches (null = none). gateExplicit() is exactly `rule !== null`; the rule name and
-// the matched text are what the policy-denial journal records as "aturan yang cocok" (PRE-01).
-function gateExplicitRule(card) {
+// The hard rules that keep asking for explicit approval even when the Authority Gate is Nonaktif:
+// credentials and deletion. Ordinary steps (including computer use, outbound send and payment)
+// are governed by the full gateExplicitRule only in mandat/tanya/read-only.
+function gateHardRule(card) {
   const toolName = String(card?.tool || '');
   const text = [toolName, card?.run, card?.change, card?.scope].filter(Boolean).join(' ');
   let m;
   if ((m = GATE_CREDENTIAL_RE.exec(text))) return { rule: 'GATE_CREDENTIAL_RE', match: m[0] };
   if ((m = /(?:delete|remove|erase|purge|wipe|drop)/i.exec(toolName))) return { rule: 'TOOL_NAME_DESTRUCTIVE', match: m[0] };
   if ((toolName === 'workspace_shell' || toolName === 'workspace_run') && (m = GATE_DELETE_RE.exec(text))) return { rule: 'GATE_DELETE_RE', match: m[0] };
+  return null;
+}
+// Which explicit-approval rule a card matches (null = none). gateExplicit() is exactly `rule !== null`; the rule name and
+// the matched text are what the policy-denial journal records as "aturan yang cocok" (PRE-01).
+function gateExplicitRule(card) {
+  const hard = gateHardRule(card);
+  if (hard) return hard;
+  const toolName = String(card?.tool || '');
+  let m;
   if ((m = GATE_OUTBOUND_SEND_RE.exec(toolName))) return { rule: 'GATE_OUTBOUND_SEND_RE', match: m[0] };
   if ((m = GATE_PAYMENT_RE.exec(toolName))) return { rule: 'GATE_PAYMENT_RE', match: m[0] };
   if (/^computer_use_/.test(toolName)) return { rule: 'COMPUTER_USE', match: toolName };
@@ -43,7 +53,8 @@ function gateExplicit(card) {
 }
 // Authority Gate mode (Owner 2026-11-28): the single autonomy setting resolves to one broker mode.
 // 'read-only' stays read-only; 'tanya' raises a card for every consequential call; 'nonaktif' disables
-// the prompt card only (never the in-tool Authority evaluation or the audit trail); every other stored
+// the prompt card for ordinary steps but credentials and deletion (gateHardRule) still ask the Owner
+// explicitly (never the in-tool Authority evaluation or the audit trail); every other stored
 // value, including the legacy profiles 'ask', 'workspace-auto' and 'full-access', resolves to 'mandat',
 // so the Owner's effective behavior never silently flips when the setting gains its canonical values.
 function gateMode(profile) {
@@ -267,8 +278,10 @@ function createAgentTurns({ aiRuntime, isProtectedRoot, recordUsage, activeProvi
           if (mode === 'read-only') { recordApproval(turn, { kind: 'permission_auto', tool: card?.tool || null, mode, decision: 'deny', detail: card?.run });
             recordDenial({ turnId: turn.id, category: 'GATE_READ_ONLY', tool: card?.tool || null, args: { run: card?.run ?? null, change: card?.change ?? null }, rule: "Authority Gate mode 'read-only' refuses every consequential call", layer: 'gate', mode });
             return resolve('deny'); }
-          if (mode === 'nonaktif') {
-            // Gate Nonaktif (Owner 2026-11-28): the prompt card is disabled, the record is not.
+          if (mode === 'nonaktif' && !gateHardRule(card)) {
+            // Gate Nonaktif (Owner 2026-11-28): the prompt card is disabled for ordinary steps,
+            // the record is not. Credentials and deletion (gateHardRule) fall through to the
+            // explicit approval card below and still wait for the Owner.
             // The request and its automatic answer are both written to the approval history,
             // marked with the mode, so nothing the agent does under Nonaktif is invisible.
             const id = 'perm-' + crypto.randomUUID();
@@ -685,4 +698,4 @@ function createAgentTurns({ aiRuntime, isProtectedRoot, recordUsage, activeProvi
   };
   return api;
 }
-module.exports = { providerErrorKind, createAgentTurns, installTurnFetch, turnContext, TURN_HEADER, gateMode, gateExplicit, gateExplicitRule };
+module.exports = { providerErrorKind, createAgentTurns, installTurnFetch, turnContext, TURN_HEADER, gateMode, gateExplicit, gateExplicitRule, gateHardRule };

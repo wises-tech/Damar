@@ -8241,6 +8241,8 @@ function createGodsEyeBridge(opts = {}) {
 
 module.exports = {
   createGodsEyeBridge,
+  DAMAR_UNIFY_SCRIPT,
+  DAMAR_DOCK_SCRIPT,
   findRepoDir,
   createRiverDataFetcher,
   createRailDataFetcher,

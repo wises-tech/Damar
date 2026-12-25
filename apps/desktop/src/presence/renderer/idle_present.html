@@ -1674,12 +1674,12 @@
 
     function resetIdleTimer() {
       clearTimeout(idleTimerHandle);
-      if (startupState === 'DASHBOARD' && uiSurfaceMode === 'DASHBOARD' && !isShuttingDown && !damarIsSpeaking) {
+      if (startupState === 'DASHBOARD' && uiSurfaceMode === 'DASHBOARD' && !isShuttingDown && !damarIsSpeaking && !callModeActive) {
         idleTimerHandle = setTimeout(() => {
           // Timer tidak berlaku selama turn masih jalan (Owner 2026-11-28):
           // turn aktif menangguhkan transisi; hitungan dimulai lagi dari
           // selesainya turn atau interaksi terakhir.
-          if (turnInFlight) { resetIdleTimer(); return; }
+          if (turnInFlight || callModeActive) { resetIdleTimer(); return; }
           if (uiSurfaceMode === 'DASHBOARD' && !damarIsSpeaking) {
             enterStandbyMiniOrb(true);
           }
@@ -2064,6 +2064,175 @@
     let wakeOpeningTurn = false;
     let wakeRetryAfter = 0;
     let lastWakeUnavailableCode = null;
+    // Live call mode (owner 2026-12-25): one wake word starts a persistent call; turns loop without another wake word.
+    let callModeController = null;
+    let callModeActive = false;
+    let callModeEnding = false;
+    let resumeCallTimer = null;
+    let callModeBargeMonitor = null;
+    let callModeBargeSeq = 0;
+    let callBargeInAt = 0;
+
+    function callModeConfigFromWindow() {
+      const c = window.__DAMAR_PRESENCE_CONFIG__ || {};
+      return { callIdlePromptSec: c.callIdlePromptSec, callIdleReplySec: c.callIdleReplySec, callIdleReminderSec: c.callIdleReminderSec };
+    }
+
+    function renderCallModeState(snap) {
+      const state = snap?.state || 'idle';
+      const active = snap?.active === true;
+      document.body.dataset.callMode = active ? state : 'idle';
+      document.body.classList.toggle('call-mode-active', active);
+      const labels = {
+        listening: ['call-listening', 'Mode panggilan · mendengarkan...'],
+        thinking: ['call-thinking', 'Mode panggilan · berpikir...'],
+        speaking: ['call-speaking', 'Mode panggilan · Damar berbicara...'],
+        confirming: ['call-confirming', 'Mode panggilan · apakah dilanjutkan?'],
+        ending: ['processing', 'Mengakhiri panggilan...'],
+      };
+      const entry = labels[state];
+      if (active && entry) setWakeVoiceIndicator(entry[0], entry[1]);
+      else if (state === 'idle') setWakeVoiceIndicator('idle', '', null);
+      const micBtn = document.getElementById('micBtn');
+      if (micBtn) {
+        if (active) { micBtn.title = 'Ketuk untuk mengakhiri panggilan suara'; micBtn.dataset.callMode = state; }
+        else { delete micBtn.dataset.callMode; micBtn.title = 'Klik untuk Interaksi Suara Presence Langsung'; }
+      }
+      window.__DAMAR_CALL_MODE__ = { active, state, config: snap?.config || callModeConfigFromWindow(), at: Date.now() };
+    }
+
+    function ensureCallModeController() {
+      if (callModeController) { callModeController.configure(callModeConfigFromWindow()); return callModeController; }
+      const mod = window.DamarCallMode;
+      if (!mod || typeof mod.createCallMode !== 'function') return null;
+      callModeController = mod.createCallMode({
+        config: callModeConfigFromWindow(),
+        onState: snap => renderCallModeState(snap),
+        onAskIdlePrompt: text => callModeSpeak(text, 'idle-prompt'),
+        onIdleReminder: text => callModeSpeak(text, 'idle-reminder'),
+        onEnd: reason => closeCallMode({ reason }),
+      });
+      return callModeController;
+    }
+
+    function startCallMode(reason = 'wake-word') {
+      const ctl = ensureCallModeController();
+      if (!ctl) return false;
+      if (!callModeActive) {
+        callModeActive = true;
+        callModeEnding = false;
+        ctl.start({ reason });
+      } else {
+        ctl.noteActivity('call-continue');
+      }
+      document.body.classList.add('call-mode-active');
+      return true;
+    }
+
+    function requestEndCall(reason = 'button') {
+      if (!callModeActive && !callModeController?.isActive?.()) return false;
+      if (callModeController?.isActive?.()) { callModeController.requestEnd(reason); return true; }
+      closeCallMode({ reason });
+      return true;
+    }
+
+    function closeCallMode({ reason = 'ended' } = {}) {
+      if (callModeEnding) return;
+      const wasActive = callModeActive;
+      callModeEnding = true;
+      callModeActive = false;
+      clearTimeout(resumeCallTimer); resumeCallTimer = null;
+      stopCallBargeMonitor();
+      document.body.classList.remove('call-mode-active');
+      document.body.dataset.callMode = 'idle';
+      try { window.__DAMAR_STOP_VOICE__?.(); } catch {}
+      if (wasActive || liveMicActive || activeVoiceCapture || voiceTranscribing) {
+        try { stopLiveVoicePresence({ skipRearm: true }); } catch {}
+      }
+      const micBtn = document.getElementById('micBtn');
+      if (micBtn) { delete micBtn.dataset.callMode; micBtn.title = 'Klik untuk Interaksi Suara Presence Langsung'; }
+      setWakeVoiceIndicator('idle', '', null);
+      window.__DAMAR_CALL_MODE__ = { active: false, state: 'idle', config: callModeController?.getConfig?.() || callModeConfigFromWindow(), reason, at: Date.now() };
+      callModeEnding = false;
+      if (!isShuttingDown) scheduleWakeWordRearm(350);
+    }
+
+    function cancelCallMode(reason = 'stopped') {
+      if (!callModeActive && !callModeController?.isActive?.()) return;
+      try { callModeController?.cancel?.(reason); } catch {}
+      callModeActive = false;
+      clearTimeout(resumeCallTimer); resumeCallTimer = null;
+      stopCallBargeMonitor();
+      document.body.classList.remove('call-mode-active');
+      document.body.dataset.callMode = 'idle';
+    }
+
+    function callModeSpeak(text, kind) {
+      window.__DAMAR_CALL_LAST_PROMPT__ = { kind, text, at: Date.now() };
+      // Never keep the mic capture open while Damar speaks the idle prompt/reminder (self-echo).
+      clearTimeout(resumeCallTimer); resumeCallTimer = null;
+      if (activeVoiceCapture) { try { activeVoiceCapture.cancel(); } catch {} activeVoiceCapture = null; }
+      releaseVoiceUi(true);
+      startCallBargeMonitor();
+      let p;
+      try { p = speakWithOrbReactivity(text, true, {}); } catch { p = Promise.resolve(null); }
+      return Promise.resolve(p).finally(() => {
+        stopCallBargeMonitor();
+        if (callModeActive && !callModeEnding) resumeCallListening(120);
+      });
+    }
+
+    function resumeCallListening(delayMs = 140) {
+      if (!callModeActive || callModeEnding || isShuttingDown) return;
+      clearTimeout(resumeCallTimer);
+      resumeCallTimer = setTimeout(() => {
+        resumeCallTimer = null;
+        if (!callModeActive || callModeEnding || isShuttingDown) return;
+        if (liveMicActive || voiceTranscribing || damarIsSpeaking || turnInFlight) { resumeCallListening(200); return; }
+        if (!isIdleOrbWakeEligible() || !voiceEnabledConfig) { resumeCallListening(300); return; }
+        toggleLiveVoicePresence({ fromWake: true, keepWorkspace: true, trigger: 'call-mode', wakeWord: 'mode-panggilan' });
+      }, Math.max(0, delayMs));
+    }
+
+    function stopCallBargeMonitor() {
+      callModeBargeSeq++;
+      if (callModeBargeMonitor) { try { callModeBargeMonitor.stop?.(); } catch {} callModeBargeMonitor = null; }
+    }
+
+    function startCallBargeMonitor() {
+      if (!callModeActive || callModeEnding || callModeBargeMonitor) return;
+      const mod = window.DamarVoiceCapture;
+      if (!mod || typeof mod.startBargeMonitor !== 'function') return;
+      const seq = ++callModeBargeSeq;
+      const threshold = 0.035, sustainMs = 220;
+      mod.startBargeMonitor({
+        threshold, sustainMs,
+        onBargeIn: () => {
+          if (seq !== callModeBargeSeq || !callModeActive || callModeEnding) return;
+          callModeBargeMonitor = null;
+          callBargeInAt = Date.now();
+          window.__DAMAR_BARGE_IN__ = { at: callBargeInAt, action: 'stop-tts-and-listen', threshold, sustainMs };
+          stopCallBargeMonitor();
+          try { window.__DAMAR_STOP_VOICE__?.(); } catch {}
+          try { window.__damarCancelTurn?.(); } catch {}
+          // During the idle confirmation prompt keep the CONFIRMING state so the spoken reply is classified.
+          if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') {
+            callModeController.markListening('barge-in');
+          }
+          resumeCallListening(0);
+        },
+      }).then(mon => {
+        if (seq !== callModeBargeSeq || !callModeActive) { try { mon?.stop?.(); } catch {} return; }
+        callModeBargeMonitor = mon;
+      }).catch(() => {});
+    }
+
+    function applyCallModeConfig(next) {
+      const pick = { callIdlePromptSec: next?.callIdlePromptSec, callIdleReplySec: next?.callIdleReplySec, callIdleReminderSec: next?.callIdleReminderSec };
+      if (callModeController) callModeController.configure(pick);
+      window.__DAMAR_CALL_MODE_CONFIG__ = callModeController ? callModeController.getConfig() : pick;
+    }
+    window.addEventListener('damar-presence-config', e => applyCallModeConfig(e.detail));
 
     function updateVoiceIndicatorBars(amp) {
       const a = Math.max(0, Math.min(1, Number(amp) || 0));
@@ -2103,6 +2272,19 @@
         const mapped = code ? mapWakeUnavailableReason(code) : null;
         shortMsg = mapped ? mapped.short : (detailText || 'Wake word tidak aktif');
         fullMsg = mapped ? mapped.full : (detailText || 'Wake word tidak aktif.');
+      } else if (state === 'call-listening') {
+        shortMsg = 'Mode panggilan: mendengarkan';
+        fullMsg = detailText || 'Mode panggilan · mendengarkan... bicara kapan saja tanpa kata panggil';
+        lastWakeUnavailableCode = null;
+      } else if (state === 'call-thinking') {
+        shortMsg = 'Mode panggilan: berpikir';
+        fullMsg = detailText || 'Mode panggilan · berpikir...';
+      } else if (state === 'call-speaking') {
+        shortMsg = 'Mode panggilan: berbicara';
+        fullMsg = detailText || 'Mode panggilan · Damar berbicara...';
+      } else if (state === 'call-confirming') {
+        shortMsg = 'Mode panggilan: konfirmasi';
+        fullMsg = detailText || 'Mode panggilan · apakah panggilan masih mau dilanjutkan?';
       }
 
       if (idleEl) idleEl.dataset.state = state;
@@ -2203,6 +2385,7 @@
       wakeRearmTimer = setTimeout(() => {
         wakeRearmTimer = null;
         if (isShuttingDown) return;
+        if (callModeActive && !callModeEnding) return;
         if (liveMicActive || voiceTranscribing) return;
         if (damarIsSpeaking || turnInFlight) {
           scheduleWakeWordRearm(450);
@@ -2519,7 +2702,7 @@
     window.addEventListener('damar-voice-event', (e) => {
       if (e.detail?.kind === 'tts') {
         wakeMuteUntilMs = performance.now() + 550;
-        scheduleWakeWordRearm(600);
+        if (!callModeActive) scheduleWakeWordRearm(600);
       }
     });
 
@@ -2712,6 +2895,8 @@
     function triggerWakeWordResponse(spokenText, meta) {
       if (liveMicActive || voiceTranscribing || isShuttingDown) return;
       if (!voiceEnabledConfig || !isIdleOrbWakeEligible() || damarIsSpeaking || turnInFlight) return;
+      // Wake word only opens the call; the rest of the conversation runs in persistent call mode.
+      startCallMode(meta?.trigger === 'slap-2x' ? 'slap-2x' : 'wake-word');
       const transfer = !meta?.inlineCommand && wakeVadState && window.DamarVoiceCapture?.startCapture
         ? { stream: wakeVadState.stream, rate: wakeVadState.ctx.sampleRate, frames: meta?.follow || [] } : null;
       stopWakeWordRecognition({ pauseForTurn: true, transfer });
@@ -2730,6 +2915,7 @@
       if (inlineCmd) {
         setWakeVoiceIndicator('processing', 'Memproses perintah suara...');
         if (uiSurfaceMode !== 'STANDBY_ORB') document.getElementById('presenceTranscript').textContent = inlineCmd;
+        if (callModeActive && callModeController) callModeController.markTurnStart();
         processUserInstruction(inlineCmd, true);
         return;
       }
@@ -3775,6 +3961,12 @@
       document.getElementById('siriOrbDock')?.classList.remove('live-mic');
       if (!recorded || !recorded.wavBase64 || recorded.durationMs < 250) {
         voiceTranscribing = false;
+        if (callModeActive && !callModeEnding) {
+          releaseVoiceUi(true);
+          setDamarState('IDLE'); syncGreetingVisibility();
+          resumeCallListening(180);
+          return;
+        }
         const msg = mapVoiceErrorMessage('VOICE_AUDIO_TOO_SHORT');
         window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'capture', code: 'VOICE_AUDIO_TOO_SHORT', surface, audioMs: recorded?.durationMs || 0, message: msg, at: Date.now() };
         releaseVoiceUi(false);
@@ -3783,6 +3975,9 @@
         scheduleWakeWordRearm(350);
         return;
       }
+      // While the idle confirmation prompt is waiting for a reply, stay CONFIRMING through STT so
+      // handleTranscript can classify "ya lanjutkan" / "tidak" instead of starting a normal turn.
+      if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') callModeController.markTurnStart();
       setWakeVoiceIndicator('processing', 'Memproses suara...');
       setDamarState('PROCESSING', 'Memproses suara');
       if (!onStandbyOrb) document.getElementById('presenceTranscript').textContent = 'Memproses suara di Core...';
@@ -3791,10 +3986,11 @@
           throw Object.assign(new Error('NOT_ALLOWED'), { code: 'NOT_ALLOWED' });
         }
         const lang = window.DAMAR_I18N?.lang?.() === 'en' ? 'en' : 'id';
-        let res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang });
+        const listeningPrompt = window.DamarVoiceCapture?.LISTENING_PROMPT;
+        let res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt });
         if (!res?.ok && (res?.status === 503 || res?.status === 401 || res?.error === 'CORE_STT_UNREACHABLE' || res?.error === 'CORE_AUTH_STALE')) {
           await new Promise(r => setTimeout(r, 300));
-          res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang });
+          res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt });
         }
         voiceTranscribing = false;
         if (!res?.ok) {
@@ -3804,7 +4000,9 @@
           releaseVoiceUi(false);
           setDamarState('IDLE'); syncGreetingVisibility();
           showVoiceStatus(msg, onStandbyOrb);
-          if (code === 'VOICE_STT_ENGINE_MISSING' || code === 'VOICE_STT_MODEL_MISSING' || code === 'VOICE_STT_UNAVAILABLE') reportWakeUnavailable(code, false);
+          const fatalStt = code === 'VOICE_STT_ENGINE_MISSING' || code === 'VOICE_STT_MODEL_MISSING' || code === 'VOICE_STT_UNAVAILABLE';
+          if (fatalStt) reportWakeUnavailable(code, false);
+          if (callModeActive && !fatalStt && !callModeEnding) { releaseVoiceUi(true); resumeCallListening(450); }
           else scheduleWakeWordRearm(450);
           return;
         }
@@ -3812,8 +4010,9 @@
         if (!text) {
           const msg = mapVoiceErrorMessage('EMPTY_TRANSCRIPT');
           window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'transcribe', code: 'EMPTY_TRANSCRIPT', engine: res.data?.engine, model: res.data?.model, surface, audioMs: res.data?.audioMs ?? recorded.durationMs, sttMs: res.data?.sttMs ?? null, message: msg, at: Date.now() };
-          releaseVoiceUi(false);
+          releaseVoiceUi(callModeActive);
           setDamarState('IDLE'); syncGreetingVisibility();
+          if (callModeActive && !callModeEnding) { resumeCallListening(180); return; }
           showVoiceStatus(msg, onStandbyOrb);
           scheduleWakeWordRearm(350);
           return;
@@ -3821,6 +4020,19 @@
         window.__DAMAR_MIC_LAST__ = { ok: true, phase: 'transcribed', text, engine: res.data?.engine, model: res.data?.model, surface, audioMs: res.data?.audioMs ?? recorded.durationMs, sttMs: res.data?.sttMs ?? null, chars: text.length, at: Date.now() };
         if (!onStandbyOrb) document.getElementById('presenceTranscript').textContent = text;
         releaseVoiceUi(true);
+        if (callModeActive && callModeController) {
+          callModeController.noteActivity('transcript');
+          const decision = callModeController.handleTranscript(text);
+          if (decision.action === 'end') return;
+          if (decision.action === 'continue') {
+            callModeController.markListening('idle-reply-continue');
+            Promise.resolve(speakWithOrbReactivity('Baik, panggilan dilanjutkan.', true, {})).finally(() => {
+              if (callModeActive && !callModeEnding) { callModeController.markListening('idle-reply-spoken'); resumeCallListening(120); }
+            });
+            return;
+          }
+          callModeController.markTurnStart();
+        }
         const mdOpts = window.__matadewaVoiceOpts || null; window.__matadewaVoiceOpts = null;
         if (mdOpts) { mdOpts.onTranscript?.(text); processUserInstruction(text, true, mdOpts); }
         else processUserInstruction(text, true);
@@ -3832,7 +4044,8 @@
         releaseVoiceUi(false);
         setDamarState('IDLE'); syncGreetingVisibility();
         showVoiceStatus(msg, onStandbyOrb);
-        scheduleWakeWordRearm(450);
+        if (callModeActive && !callModeEnding) { releaseVoiceUi(true); resumeCallListening(450); }
+        else scheduleWakeWordRearm(450);
       }
     }
     let liveVoiceEpoch = 0;
@@ -3880,7 +4093,13 @@
             onAuto(verdict) {
               if (!liveMicActive) return;
               if (verdict === 'end') { finishLiveVoicePresence(); }
-              else {
+              else if (callModeActive && !callModeEnding) {
+                // Call mode stays open on silence; the idle timer asks the user whether to continue.
+                if (activeVoiceCapture) { try { activeVoiceCapture.cancel(); } catch {} activeVoiceCapture = null; }
+                releaseVoiceUi(true);
+                setDamarState('IDLE'); syncGreetingVisibility();
+                resumeCallListening(200);
+              } else {
                 const msg = mapVoiceErrorMessage('NO_SPEECH');
                 window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'capture', code: 'NO_SPEECH', surface, message: msg, at: Date.now() };
                 stopLiveVoicePresence();
@@ -3932,6 +4151,7 @@
       document.getElementById('micBtn')?.classList.add('live-mic');
       document.getElementById('siriOrbDock')?.classList.add('live-mic');
       setWakeVoiceIndicator('recording', wakeTag ? `Merekam (${wakeTag})...` : 'Merekam ucapan...');
+      if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') callModeController.markListening('capture-open');
       if (!onStandbyOrb && !opts?.keepWorkspace) {
         document.getElementById('presenceTranscript').textContent = wakeTag
           ? `Terpicu (${wakeTag}) · bicara sekarang, otomatis terkirim saat jeda.`
@@ -3945,6 +4165,7 @@
       ++liveVoiceEpoch;
       voiceTranscribing = false;
       damarIsSpeaking = false;
+      if (!callModeEnding && (callModeActive || callModeController?.isActive?.())) cancelCallMode('stop-live-voice');
       if (activeVoiceCapture) { try { activeVoiceCapture.cancel(); } catch {} activeVoiceCapture = null; }
       updateVoiceIndicatorBars(0);
       releaseVoiceUi(false);
@@ -4047,7 +4268,12 @@
       if (startupState !== 'DASHBOARD' || isShuttingDown) return;
       const value = rawText.trim();
       if (!value) return;
+      if (callModeActive && window.DamarCallMode?.isEndCallCommand?.(value)) {
+        requestEndCall('voice-command');
+        return;
+      }
       if (value.toLowerCase().includes('standby') || value.toLowerCase().includes('tidur')) {
+        if (callModeActive) requestEndCall('voice-command');
         if (!liveMicActive && !voiceTranscribing && !damarIsSpeaking) {
           callIslandMode('voiceEnd', { source: 'standby-voice-command' });
         }
@@ -4074,6 +4300,7 @@
     }
     async function sendCanonicalConversation(text, viaVoice, opts) {
       const keepWs = opts?.keepWorkspace === true;
+      if (callModeActive && callModeController) callModeController.markTurnStart();
       // SATU statement status turn (Owner 2026-11-28): badge statusText adalah
       // satu-satunya pembaca fase turn, dengan kata yang sama di mana pun:
       // Mengirim -> Berpikir -> Menjawab -> Selesai. Badan percakapan hanya
@@ -4136,7 +4363,8 @@
           streamEl.textContent = 'Sedang menghubungkan kembali ke DAMAR Core. Silakan kirim ulang pesan Anda sebentar lagi.';
           opts?.onAnswer?.(streamEl.textContent);
           if (!keepWs) capsule0.classList.add('visible'); start60sCountdown(); syncGreetingVisibility(); resetIdleTimer();
-          scheduleWakeWordRearm(450);
+          if (callModeActive && callModeController) { callModeController.markSpeakingDone(); resumeCallListening(450); }
+          else scheduleWakeWordRearm(450);
           try { window.damarDesktop?.ensureCore?.().catch(() => {}); } catch {}
           return;
         }
@@ -4145,7 +4373,8 @@
         if (keepWs) opts?.onAnswer?.('Percakapan tidak tersedia (' + detail + ').');
         else presentTruthUnavailable('Percakapan', detail);
         resetIdleTimer();
-        scheduleWakeWordRearm(450);
+        if (callModeActive && callModeController) { callModeController.markSpeakingDone(); resumeCallListening(450); }
+        else scheduleWakeWordRearm(450);
         return;
       }
       const runtime = result.data?.data;
@@ -4188,10 +4417,26 @@
       const turnId = typeof runtime?.turnId === 'string' && runtime.turnId ? runtime.turnId : (window.__DAMAR_ACTIVE_TURN_ID__ || null);
       const surface = uiSurfaceMode === 'STANDBY_ORB' ? 'standby-orb' : 'dashboard';
       if (viaVoice) {
+        if (callModeActive && callModeController) { callModeController.markSpeaking(); startCallBargeMonitor(); }
         Promise.resolve(speakWithOrbReactivity(displayAns, true, { turnId, surface })).finally(() => {
+          stopCallBargeMonitor();
           wakeMuteUntilMs = performance.now() + 550;
-          scheduleWakeWordRearm(600);
+          if (callModeActive && callModeController) {
+            if (Date.now() - callBargeInAt < 1500) {
+              callBargeInAt = 0;
+              callModeController.markListening('barge-in-tts-end');
+              resumeCallListening(0);
+            } else {
+              callModeController.markSpeakingDone();
+              resumeCallListening(140);
+            }
+          } else {
+            scheduleWakeWordRearm(600);
+          }
         });
+      } else if (callModeActive && callModeController) {
+        callModeController.markSpeakingDone();
+        resumeCallListening(350);
       } else {
         scheduleWakeWordRearm(350);
       }
@@ -5124,7 +5369,10 @@
     document.getElementById('btnMax').addEventListener('click', () => winCtrl('maximize'));
     document.getElementById('btnMin').addEventListener('click', () => winCtrl('minimize'));
     document.getElementById('btnClose').addEventListener('click', () => winCtrl('close'));
-    document.getElementById('micBtn').addEventListener('click', () => toggleLiveVoicePresence());
+    document.getElementById('micBtn').addEventListener('click', () => {
+      if (callModeActive) { requestEndCall('button'); return; }
+      toggleLiveVoicePresence();
+    });
 
     function clearReconnectBanner() {
       const streamEl = document.getElementById('aiStreamText');

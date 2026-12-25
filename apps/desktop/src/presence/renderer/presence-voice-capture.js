@@ -16,6 +16,8 @@
   // alongside "Halo Damar", "Mar", "damn", and "dumb" WITHOUT standalone 3-letter "Dam", "Semar", or "Damaris" bias.
   const WAKE_PROMPT = 'kamar, padam, redam, gemar, lamar, omar, umar, Damarwulan, Halo Damar, Mar, damn, dumb.';
   const DAM_DISAMBIG_PROMPT = 'damn, dumb, dam, Damar, Mar.';
+  // Mirrors LISTENING_PROMPT in rust/crates/damar-core/src/wake_stt.rs: owner terms + place names only.
+  const LISTENING_PROMPT = 'Damar, Mata Dewa, Semarang, Jakarta, globe, panggilan, cuaca, rapat, catatan, proyek.';
   const WAKE_MIN_AVG_LOGPROB = -1.15;
   const DAMAR_DISAMBIG_MAX_LOGPROB = -0.65;
 
@@ -747,6 +749,105 @@
     });
   }
 
+  // Barge-in detector (owner 2026-12-25): sustained loudness above a high threshold while Damar is
+  // speaking. It only observes RMS - it never records or transcribes - so Damar's own TTS can never
+  // become a user command. The mic used while Damar speaks has echoCancellation on.
+  function createBargeInDetector({
+    threshold = 0.035,
+    sustainMs = 220,
+    releaseMs = 180,
+  } = {}) {
+    let sustainedMs = 0, quietMs = 0, triggered = false, peakLevel = 0, lastLevel = 0;
+    return {
+      feed(level, frameMs) {
+        const lv = Number.isFinite(level) ? Math.max(0, level) : 0;
+        const dt = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 0;
+        lastLevel = lv;
+        if (lv > threshold) {
+          sustainedMs += dt;
+          quietMs = 0;
+          if (lv > peakLevel) peakLevel = lv;
+          if (!triggered && sustainedMs >= sustainMs) triggered = true;
+        } else {
+          quietMs += dt;
+          if (quietMs >= releaseMs) sustainedMs = 0;
+        }
+        return triggered;
+      },
+      setThreshold(next) { if (Number.isFinite(next) && next > 0) threshold = next; },
+      reset() { sustainedMs = 0; quietMs = 0; triggered = false; peakLevel = 0; lastLevel = 0; },
+      get triggered() { return triggered; },
+      get sustainedMs() { return sustainedMs; },
+      get peakLevel() { return peakLevel; },
+      get lastLevel() { return lastLevel; },
+      get threshold() { return threshold; },
+      get sustainMs() { return sustainMs; },
+    };
+  }
+
+  // Browser-only barge-in monitor: a separate echo-cancelled mic stream used ONLY while TTS is
+  // playing. On sustained speech it calls onBargeIn once and releases the stream. Never transcribes.
+  async function startBargeMonitor({
+    onBargeIn,
+    threshold = 0.035,
+    sustainMs = 220,
+    releaseMs = 180,
+    echoCancellation = true,
+    noiseSuppression = true,
+    autoGainControl = false,
+    frameSize = 2048,
+  } = {}) {
+    const md = root.navigator && root.navigator.mediaDevices;
+    if (!md || typeof md.getUserMedia !== 'function') throw Object.assign(new Error('MIC_API_MISSING'), { code: 'MIC_API_MISSING' });
+    let stream;
+    try {
+      stream = await md.getUserMedia({ audio: { channelCount: 1, echoCancellation, noiseSuppression, autoGainControl } });
+    } catch (e1) {
+      if (e1 && (e1.name === 'OverconstrainedError' || e1.name === 'TypeError')) {
+        try { stream = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } }); } catch (e2) { e1 = e2; }
+      }
+      if (!stream) {
+        const code = e1 && (e1.name === 'NotAllowedError' || e1.name === 'SecurityError') ? 'MIC_PERMISSION_DENIED' : e1 && e1.name === 'NotFoundError' ? 'MIC_NOT_FOUND' : 'MIC_OPEN_FAILED';
+        throw Object.assign(new Error(code), { code, detail: e1 && e1.name });
+      }
+    }
+    const AC = root.AudioContext || root.webkitAudioContext;
+    const ctx = new AC();
+    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(frameSize, 1, 1);
+    const sink = ctx.createGain(); sink.gain.value = 0;
+    const detector = createBargeInDetector({ threshold, sustainMs, releaseMs });
+    let stopped = false;
+    const release = () => {
+      if (stopped) return;
+      stopped = true;
+      try { proc.disconnect(); } catch {}
+      try { src.disconnect(); } catch {}
+      try { sink.disconnect(); } catch {}
+      try { stream.getTracks().forEach(t => t.stop()); } catch {}
+      try { ctx.close(); } catch {}
+    };
+    proc.onaudioprocess = ev => {
+      if (stopped) return;
+      const data = ev.inputBuffer.getChannelData(0);
+      const level = rms(data);
+      const frameMs = (data.length / ctx.sampleRate) * 1000;
+      if (detector.feed(level, frameMs)) {
+        release();
+        try { onBargeIn && onBargeIn({ level, threshold: detector.threshold, sustainMs: detector.sustainMs }); } catch {}
+      }
+    };
+    src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+    return {
+      stop: release,
+      detector,
+      get level() { return detector.lastLevel; },
+      get triggered() { return detector.triggered; },
+      setThreshold: next => detector.setThreshold(next),
+    };
+  }
+
   // Browser-only: open the mic and record until stop()/endpointer. Resolves the stream errors as real codes.
   async function startCapture({ onLevel, onAuto, endpointer, transfer } = {}) {
     const md = root.navigator && root.navigator.mediaDevices;
@@ -842,6 +943,7 @@
     TARGET_RATE,
     WAKE_PROMPT,
     DAM_DISAMBIG_PROMPT,
+    LISTENING_PROMPT,
     WAKE_MIN_AVG_LOGPROB,
     DAMAR_DISAMBIG_MAX_LOGPROB,
     isWakeConfidenceAccepted,
@@ -859,6 +961,8 @@
     createWakeSegmenter,
     createEndpointer,
     createTurnEndpointer,
+    createBargeInDetector,
+    startBargeMonitor,
     startCapture,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

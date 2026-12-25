@@ -484,6 +484,17 @@
     SESSION_NOT_ATTACHED: ['Control lost its session lease.', 'Try again; Control re-attaches automatically.', 'Control kehilangan lease sesi.', 'Coba lagi.'],
     WORKSPACE_INVALID: ['That folder cannot be used.', 'Enter an existing absolute folder outside protected locations.', 'Folder itu tidak dapat dipakai.', 'Masukkan folder absolut yang ada, di luar lokasi terlindungi.'],
     PRESENCE_SETTINGS_INVALID: ['A presence value is out of range.', 'Check the delays and choices, then save again.', 'Nilai presence di luar batas.', 'Periksa lalu simpan lagi.'],
+    VOICE_SETTINGS_INVALID: ['A voice setting is not valid.', 'Check the service mode, provider id, model, voice and language fields.', 'Pengaturan suara tidak valid.', 'Periksa mode layanan, id provider, model, suara dan bahasa.'],
+    VOICE_PROVIDER_NOT_CONFIGURED: ['This voice provider has no API key yet.', 'Save the provider API key in the Voice panel (stored encrypted with Windows DPAPI).', 'Provider suara ini belum punya API key.', 'Simpan API key provider di panel Voice (disimpan terenkripsi DPAPI).'],
+    VOICE_PROVIDER_UNAVAILABLE: ['No voice provider is available for this service.', 'Connect a provider or choose an adapter in the Voice panel.', 'Tidak ada provider suara untuk layanan ini.', 'Hubungkan provider atau pilih adapter di panel Voice.'],
+    VOICE_PROVIDER_ADAPTER_UNKNOWN: ['This voice adapter is unknown.', 'Choose openai-compatible or elevenlabs.', 'Adapter suara tidak dikenal.', 'Pilih openai-compatible atau elevenlabs.'],
+    VOICE_PROVIDER_TIMEOUT: ['The voice provider did not respond in time.', 'Try the connection test again.', 'Provider suara tidak menjawab tepat waktu.', 'Coba uji koneksi lagi.'],
+    VOICE_PROVIDER_UNREACHABLE: ['The voice provider is unreachable.', 'Check the provider base URL and network connection.', 'Provider suara tidak terjangkau.', 'Periksa base URL provider dan koneksi jaringan.'],
+    VOICE_SERVICE_INVALID: ['Choose a voice service first.', 'Pick TTS or STT.', 'Pilih layanan suara dulu.', 'Pilih TTS atau STT.'],
+    VOICE_PROVIDER_ID_INVALID: ['The provider id is not valid.', 'Use lowercase letters, digits and hyphens (max 40).', 'Id provider tidak valid.', 'Gunakan huruf kecil, angka dan tanda hubung (maks 40).'],
+    INVALID_API_KEY_FORMAT: ['The API key format is not valid.', 'Paste the key again without spaces or control characters.', 'Format API key tidak valid.', 'Tempel kunci lagi tanpa spasi atau karakter kontrol.'],
+    KEY_STORE_UNAVAILABLE: ['The secure key store is not available on this Core.', 'Use the Windows Owner launcher.', 'Penyimpanan kunci aman tidak tersedia di Core ini.', 'Gunakan launcher Owner Windows.'],
+    KEY_STORE_FAILED: ['The key could not be stored securely.', 'Try again; nothing was saved.', 'Kunci gagal disimpan aman.', 'Coba lagi; tidak ada yang tersimpan.'],
     CLI_SETTINGS_INVALID: ['A CLI setting is not valid.', 'Choose one of the listed options.', 'Pengaturan CLI tidak valid.', 'Pilih salah satu opsi.'],
     QUEUE_FULL: ['Core is busy with queued work.', 'Wait for runs to finish, then try again.', 'Core sedang sibuk.', 'Tunggu run selesai lalu coba lagi.'],
     PROVIDER_AUTH_REQUIRED: ['The provider rejected the API key, or no key was sent.', 'Paste the provider API key into the API key field, then connect again. The model is optional; pick it later in the model catalog.', 'Kunci API ditolak provider, atau kunci belum terkirim.', 'Tempel kunci API provider ke kolom Kunci API, lalu sambungkan lagi. Model opsional; pilih nanti di katalog model.'],
@@ -513,6 +524,7 @@
   }
   var READS = {
     provider: '/api/r9/provider', budget: '/api/r9/provider/budget', grant: '/api/r9/provider/model-grant', padmin: '/api/r9/provider-admin/state', oauth: '/api/r9/oauth',
+    voiceProviders: '/api/r9/voice/providers',
     lifecycle: '/api/r9/lifecycle', sandbox: '/api/r9/sandbox', runs: '/api/r9/pandawa/runs', sessions: '/api/r9/sessions',
     tools: '/api/v1/console/tools', plugins: '/api/v1/console/plugins', mcp: '/api/v1/console/mcp/servers', automations: '/api/r9/otomasi',
     presence: '/api/r9/presence/settings', cliSettings: '/api/r9/cli/settings', discussions: '/api/r9/pandawa/discussions', councilProjects: '/api/r9/pandawa/projects', councilProposals: '/api/r9/pandawa/proposals', agents: '/api/v1/console/agents', safety: '/api/v1/console/safety', memoryStats: '/api/v1/console/memory/stats', context: '/api/v1/console/context', activityFeed: '/api/r9/activity?approvals=1'
@@ -2921,7 +2933,7 @@
   var GATE_MODE_INFO = {
     mandat: 'Permintaan Anda adalah mandatnya. Kartu izin hanya muncul untuk tindakan yang menyentuh kredensial, penghapusan, setiap target computer use (jendela, layar, atau origin browser), dan setiap panggilan tool plugin yang mengubah sesuatu (git commit dan push, buat atau ekstrak arsip, browser); langkah biasa berjalan tanpa kartu.',
     tanya: 'Setiap tindakan berdampak meminta persetujuan Anda lebih dulu lewat kartu izin, termasuk langkah biasa.',
-    nonaktif: 'Kartu izin dimatikan sepenuhnya, termasuk untuk tindakan yang menyentuh kredensial dan penghapusan. Semua tindakan berjalan langsung dan tetap tercatat dengan tanda mode Nonaktif di jurnal persetujuan profil (approvals.jsonl), yang bertahan melewati restart Core. Evaluasi Authority dan audit di dalam tool tetap berjalan.',
+    nonaktif: 'Langkah biasa berjalan tanpa kartu izin, termasuk damar_control dan computer use langsung. Hanya tindakan yang menyentuh kredensial dan penghapusan yang tetap meminta persetujuan eksplisit Anda lewat kartu izin. Semua tindakan tetap tercatat dengan tanda mode Nonaktif di jurnal persetujuan profil (approvals.jsonl), yang bertahan melewati restart Core. Evaluasi Authority dan audit di dalam tool tetap berjalan.',
     'read-only': 'Semua tindakan berdampak ditolak tanpa bertanya.'
   };
   function gateModePanel(st) {
@@ -3068,14 +3080,73 @@
       '</div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">' + escapeHtml(L('Model options come from your connected providers. Empty = DAMAR\'s model (or the active provider for DAMAR).')) + '</span>' + btn('Save team…', 'data-save-team="1"', 'btn-primary') + '</div>', { span: 12 });
     var vx = d.voice || {}, vnum = function (id, label, min, max, step, v) { return field(id, label, '<input type="number" class="input-field" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" style="width:100%;" value="' + escapeHtml(v) + '" />'); };
     var pvForVoice = LIVE.d('provider');
-    var voiceProvIds = [''].concat((pvForVoice && pvForVoice.providers || []).filter(function (p) { return p.kind === 'live' && !p.virtual; }).map(function (p) { return p.id; }));
-    var voiceProvSel = '<select class="select-field" id="vcProviderId" style="width:100%;">' + voiceProvIds.map(function (pid) {
-      return '<option value="' + escapeHtml(pid) + '"' + ((vx.providerId || '') === pid ? ' selected' : '') + '>' + escapeHtml(pid || 'Otomatis (provider aktif)') + '</option>';
-    }).join('') + '</select>';
+    var vpData = LIVE.d('voiceProviders') || null;
+    var vpProviders = (vpData && vpData.providers) || [];
+    var vpAdapters = (vpData && vpData.adapters) || [];
+    var voiceProviderIds = [];
+    (function () {
+      var add = function (id) { if (id && voiceProviderIds.indexOf(id) < 0) voiceProviderIds.push(id); };
+      vpProviders.forEach(function (p) { add(p.id); });
+      ((pvForVoice && pvForVoice.providers) || []).forEach(function (p) { if (p.kind === 'live' && !p.virtual) add(p.id); });
+    })();
+    var voiceProviderLabel = function (id) {
+      var hit = vpProviders.filter(function (p) { return p.id === id; })[0];
+      if (!hit) return id + ' (daftar provider belum termuat)';
+      return id + ' · ' + (hit.adapter || 'openai-compatible') + ' · ' + (hit.configured ? 'siap' : (hit.reason || 'belum terkonfigurasi')) + ((hit.hasKey || hit.keyStored) ? ' · kunci tersimpan' : ' · tanpa kunci');
+    };
+    var voiceProvOptions = [['', 'Otomatis (provider aktif)']].concat(voiceProviderIds.map(function (id) { return [id, voiceProviderLabel(id)]; }));
+    var voiceProvSelect = function (id, cur) {
+      return '<select class="select-field" id="' + id + '" style="width:100%;">' + voiceProvOptions.map(function (pair) {
+        return '<option value="' + escapeHtml(pair[0]) + '"' + ((cur || '') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
+      }).join('') + '</select>';
+    };
+    var voiceAdapterPairs = [['', 'Otomatis (dari provider)']].concat((vpAdapters.length ? vpAdapters : [{ id: 'openai-compatible', label: 'OpenAI-compatible' }, { id: 'elevenlabs', label: 'ElevenLabs' }]).map(function (a) { return [a.id, a.label || a.id]; }));
+    var voiceAdapterSelect = function (id, cur) {
+      return '<select class="select-field" id="' + id + '" style="width:100%;">' + voiceAdapterPairs.map(function (pair) {
+        return '<option value="' + escapeHtml(pair[0]) + '"' + ((cur || '') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
+      }).join('') + '</select>';
+    };
+    var voiceProvSel = voiceProvSelect('vcProviderId', vx.providerId || '');
     var voiceModeSel = '<select class="select-field" id="vcMode" style="width:100%;">' +
       [['local', 'Lokal (Supertonic TTS + Whisper STT)'], ['provider', 'Provider (OpenAI-compatible TTS/STT)'], ['auto', 'Otomatis (Provider dulu, fallback Lokal)']].map(function (pair) {
         return '<option value="' + pair[0] + '"' + ((vx.mode || 'local') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
       }).join('') + '</select>';
+    var vtts = vx.tts || {}, vstt = vx.stt || {};
+    var svcModeSelect = function (id, cur) {
+      return '<select class="select-field" id="' + id + '" style="width:100%;">' +
+        [['', 'Ikuti mode utama'], ['local', 'Lokal (Supertonic / Whisper)'], ['provider', 'Provider saja'], ['auto', 'Otomatis (provider dulu, fallback lokal)']].map(function (pair) {
+          return '<option value="' + pair[0] + '"' + ((cur || '') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
+        }).join('') + '</select>';
+    };
+    var fallbackSelect = function (id, cur) {
+      return '<select class="select-field" id="' + id + '" style="width:100%;"><option value="on"' + (cur ? ' selected' : '') + '>Ya (fallback lokal bila provider gagal)</option><option value="off"' + (!cur ? ' selected' : '') + '>Tidak (gagal = error jujur)</option></select>';
+    };
+    var vt = state.voiceTest || {};
+    var voiceTestHtml = function (service) {
+      var r = vt[service];
+      if (!r) return '';
+      var statusText = r.ok ? 'OK' : r.status === 'not_configured' ? 'Belum terkonfigurasi' : 'Gagal';
+      var badge = statusBadgeHtml(r.ok ? 'OK' : r.status === 'not_configured' ? 'NOT_CONFIGURED' : 'ERROR', statusText);
+      return '<div style="margin-top:8px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:8px;font-size:11.5px;display:flex;flex-direction:column;gap:4px;" data-voice-test-result="' + service + '">' +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' + badge + (r.status ? '<code class="model-code-pill">' + escapeHtml(r.status) + '</code>' : '') + '</div>' +
+        kv('Provider', r.providerId || '-') + kv('Adapter', r.adapter || '-') + kv('Model', r.model || '-') +
+        (service === 'tts' ? kv('Suara', r.voice || '-') : kv('Bahasa', r.language || '-')) +
+        kv('Latensi', r.latencyMs == null ? '-' : fmtInt(r.latencyMs) + ' ms') +
+        kv('Biaya', r.cost && r.cost.known ? r.cost.label : 'Tidak diketahui') +
+        (r.error ? kv('Error', r.error) : '') + (r.detail ? kv('Detail', r.detail) : '') +
+        (r.networkCalled === false ? '<div style="color:var(--text-muted);">Tidak ada panggilan jaringan/berbayar dilakukan.</div>' : '') + '</div>';
+    };
+    var voiceKeyRows = vpProviders.map(function (p) {
+      return ['<code class="model-code-pill">' + escapeHtml(p.id) + '</code>', escapeHtml(p.adapter || '-'),
+        statusBadgeHtml(p.configured ? 'OK' : 'NOT_CONFIGURED', p.configured ? 'siap' : (p.reason || 'belum terkonfigurasi')),
+        (p.hasKey || p.keyStored) ? 'Kunci tersimpan (DPAPI)' : 'Belum ada kunci',
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + btn('Simpan kunci…', 'data-voice-key-save="' + escapeHtml(p.id) + '"') +
+        (p.keyStored ? btn('Hapus kunci', 'data-voice-key-delete="' + escapeHtml(p.id) + '"', 'btn-danger') : '') + '</div>'];
+    });
+    var voiceKeysHtml = '<div style="border:1px solid var(--border-subtle);border-radius:8px;padding:10px;">' +
+      '<div style="font-weight:600;font-size:12px;margin-bottom:6px;">Kunci API provider suara (DPAPI)</div>' +
+      '<div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Kunci hanya disimpan di penyimpanan aman Windows DPAPI lewat Core; Control tidak pernah menampilkan plaintext. Tanpa kunci, uji koneksi melaporkan belum terkonfigurasi dan tidak memanggil endpoint berbayar.</div>' +
+      (voiceKeyRows.length ? table(['Provider', 'Adapter', 'Status', 'Kunci', ''], voiceKeyRows) : '<div style="font-size:11.5px;color:var(--text-muted);">Daftar provider suara belum termuat dari Core.</div>') + '</div>';
     var wkx = vx.wake || {};
     var wakeText = wkx.ready ? 'Siap di idle orb; bukti capture mikrofon belum diverifikasi'
       : !wkx.enabled ? 'Nonaktif di Control (izin mikrofon mati)'
@@ -3084,17 +3155,38 @@
       : ('Status: ' + (wkx.reason || 'belum siap'));
     var wakeHtml = '<div style="font-size:11.5px;color:var(--text-secondary);padding:7px 9px;border:1px solid rgba(212,175,55,.22);border-radius:8px;background:rgba(13,13,17,.55);">' +
       'Kata panggil: <strong>Dam, Damar, Halo Damar, Mar, tepuk 2x</strong> - ' + escapeHtml(wakeText) + '</div>';
-    html += panel('Voice', '<div style="display:flex;flex-direction:column;gap:6px;">' + wakeHtml +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:6px;">' +
-      field('vcMode', 'Mode suara (TTS & STT)', voiceModeSel) +
-      field('vcProviderId', 'Provider suara', voiceProvSel) +
-      field('vcProvTtsModel', 'Model TTS provider', '<input type="text" class="input-field" id="vcProvTtsModel" style="width:100%;" value="' + escapeHtml(vx.providerTtsModel || 'tts-1') + '" />') +
-      field('vcProvTtsVoice', 'Suara TTS provider', '<input type="text" class="input-field" id="vcProvTtsVoice" style="width:100%;" value="' + escapeHtml(vx.providerTtsVoice || 'alloy') + '" />') +
-      field('vcProvSttModel', 'Model STT provider', '<input type="text" class="input-field" id="vcProvSttModel" style="width:100%;" value="' + escapeHtml(vx.providerSttModel || 'whisper-1') + '" />') +
+    html += panel('Voice', '<div style="display:flex;flex-direction:column;gap:10px;">' + wakeHtml +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+      field('vcMode', 'Mode suara utama (TTS & STT)', voiceModeSel) +
+      field('vcProviderId', 'Provider suara utama', voiceProvSel) +
       '</div>' +
+      '<div style="border:1px solid var(--border-subtle);border-radius:8px;padding:10px;">' +
+      '<div style="font-weight:600;font-size:12px;margin-bottom:8px;">TTS - suara Damar (terpisah dari STT)</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+      field('vcTtsMode', 'Mode TTS', svcModeSelect('vcTtsMode', vtts.mode || '')) +
+      field('vcTtsProviderId', 'Provider TTS', voiceProvSelect('vcTtsProviderId', vtts.providerId || '')) +
+      field('vcTtsAdapter', 'Adapter TTS', voiceAdapterSelect('vcTtsAdapter', vtts.adapter || '')) +
+      field('vcProvTtsModel', 'Model TTS provider', '<input type="text" class="input-field" id="vcProvTtsModel" style="width:100%;" value="' + escapeHtml(vtts.model || vx.providerTtsModel || 'tts-1') + '" />') +
+      field('vcProvTtsVoice', 'Suara TTS provider', '<input type="text" class="input-field" id="vcProvTtsVoice" style="width:100%;" value="' + escapeHtml(vtts.voice || vx.providerTtsVoice || 'alloy') + '" />') +
+      field('vcTtsLanguage', 'Bahasa TTS (kode, kosong = bawaan)', '<input type="text" class="input-field" id="vcTtsLanguage" style="width:100%;" value="' + escapeHtml(vtts.language || '') + '" />') +
+      field('vcTtsFallback', 'Fallback lokal TTS', fallbackSelect('vcTtsFallback', vtts.fallback === true)) +
+      '</div><div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">' + btn('Uji koneksi TTS', 'data-voice-test="tts"') +
+      '<span style="font-size:11px;color:var(--text-muted);">Uji memakai teks pendek; tanpa kunci tidak ada panggilan berbayar.</span></div>' + voiceTestHtml('tts') + '</div>' +
+      '<div style="border:1px solid var(--border-subtle);border-radius:8px;padding:10px;">' +
+      '<div style="font-weight:600;font-size:12px;margin-bottom:8px;">STT - pendengaran Damar (terpisah dari TTS)</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+      field('vcSttMode', 'Mode STT', svcModeSelect('vcSttMode', vstt.mode || '')) +
+      field('vcSttProviderId', 'Provider STT', voiceProvSelect('vcSttProviderId', vstt.providerId || '')) +
+      field('vcSttAdapter', 'Adapter STT', voiceAdapterSelect('vcSttAdapter', vstt.adapter || '')) +
+      field('vcProvSttModel', 'Model STT provider', '<input type="text" class="input-field" id="vcProvSttModel" style="width:100%;" value="' + escapeHtml(vstt.model || vx.providerSttModel || 'whisper-1') + '" />') +
+      field('vcSttLanguage', 'Bahasa STT (id/en/auto)', '<input type="text" class="input-field" id="vcSttLanguage" style="width:100%;" value="' + escapeHtml(vstt.language || 'id') + '" />') +
+      field('vcSttFallback', 'Fallback lokal STT', fallbackSelect('vcSttFallback', vstt.fallback === true)) +
+      '</div><div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">' + btn('Uji koneksi STT', 'data-voice-test="stt"') +
+      '<span style="font-size:11px;color:var(--text-muted);">Uji memakai 100 ms hening; tanpa kunci tidak ada panggilan berbayar.</span></div>' + voiceTestHtml('stt') + '</div>' +
+      voiceKeysHtml +
       '<label for="vcPitch" style="font-size:11.5px;color:var(--text-secondary);">' + escapeHtml(L('Voice pitch (semitones, -12 to +12)')) + ': <span id="vcPitchVal" style="color:var(--text-primary);font-family:var(--font-mono);">' + escapeHtml(vx.pitchSemitones) + '</span></label>' +
       '<input type="range" class="input-field" id="vcPitch" min="-12" max="12" step="0.5" style="width:100%;" value="' + escapeHtml(vx.pitchSemitones) + '" oninput="document.getElementById(\'vcPitchVal\').textContent=this.value" />' +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:6px;">' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
        field('vcStyle', 'Voice style', sel('vcStyle', ['normal', 'jarvis'], vx.style)) +
       field('vcPreset', 'Supertonic voice preset', sel('vcPreset', ['supertonic-M1', 'supertonic-M2', 'supertonic-M3', 'supertonic-M4', 'supertonic-M5'], vx.preset || 'supertonic-M2')) +
        vnum('vcJarvisPitch', L('Jarvis pitch offset (semitones, -6 to 0)'), -6, 0, 0.5, vx.jarvisPitchSemitones) +
@@ -3105,6 +3197,11 @@
        vnum('vcEqLow', L('Jarvis EQ low shelf (dB, -6 to 6)'), -6, 6, 0.5, vx.jarvisEqLowDb) +
        vnum('vcEqPresence', L('Jarvis EQ presence (dB, -6 to 6)'), -6, 6, 0.5, vx.jarvisEqPresenceDb) +
        vnum('vcEqHigh', L('Jarvis EQ high shelf (dB, -6 to 6)'), -6, 6, 0.5, vx.jarvisEqHighDb) +
+       '</div>' +
+       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+       vnum('vcCallIdlePromptSec', 'Konfirmasi lanjut saat sunyi (detik, 5-600)', 5, 600, 1, vx.callIdlePromptSec == null ? 45 : vx.callIdlePromptSec) +
+       vnum('vcCallIdleReplySec', 'Tunggu jawaban setelah bertanya (detik, 5-300)', 5, 300, 1, vx.callIdleReplySec == null ? 20 : vx.callIdleReplySec) +
+       vnum('vcCallIdleReminderSec', 'Tunggu setelah pengingat (detik, 5-300)', 5, 300, 1, vx.callIdleReminderSec == null ? 15 : vx.callIdleReminderSec) +
        '</div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">' + escapeHtml(L('Pitch and the Jarvis robot preset are post-processing on the local Supertonic output; Indonesian synthesis is unchanged.')) + '</span>' + btn('Save voice…', 'data-save-voice="1"', 'btn-primary') + '</div></div>', { span: 12 });
     html += panel('Mobile', '<div data-unavailable="mobile" style="font-size:12px;color:var(--text-secondary);">' + statusBadgeHtml('NOT_AVAILABLE', 'Belum tersedia') + ' Damar Mobile belum terhubung sebagai pendamping. Core saat ini tidak menyimpan pengaturan mobile; pengaturan tampil di sini saat pendamping terhubung.</div>', { span: 6 });
     var pv = LIVE.d('provider');
@@ -3961,15 +4058,65 @@
         return controlSession().then(function (id) { return core.post('/api/r9/settings', { action: 'update', cliSession: id, client: state.control.client, values: { pandawa: pandawa } }); }).then(function (r) { if (r.ok) loadSettings(); return r; });
       });
     },
+    'data-voice-test': function (service) {
+      service = service === 'stt' ? 'stt' : 'tts';
+      var payload = { service: service };
+      if (service === 'tts') {
+        if (val('vcTtsMode')) payload.mode = val('vcTtsMode');
+        if (val('vcTtsProviderId')) payload.providerId = val('vcTtsProviderId');
+        if (val('vcTtsAdapter')) payload.adapter = val('vcTtsAdapter');
+        if ((val('vcProvTtsModel') || '').trim()) payload.model = val('vcProvTtsModel').trim();
+        if ((val('vcProvTtsVoice') || '').trim()) payload.voice = val('vcProvTtsVoice').trim();
+        if (val('vcTtsLanguage')) payload.language = val('vcTtsLanguage');
+        payload.fallback = val('vcTtsFallback') === 'on';
+      } else {
+        if (val('vcSttMode')) payload.mode = val('vcSttMode');
+        if (val('vcSttProviderId')) payload.providerId = val('vcSttProviderId');
+        if (val('vcSttAdapter')) payload.adapter = val('vcSttAdapter');
+        if ((val('vcProvSttModel') || '').trim()) payload.model = val('vcProvSttModel').trim();
+        if (val('vcSttLanguage')) payload.language = val('vcSttLanguage');
+        payload.fallback = val('vcSttFallback') === 'on';
+      }
+      core.post('/api/r9/voice/test', payload).then(function (r) {
+        if (!r.ok) { showToast(describeFailure(r)); return; }
+        state.voiceTest = state.voiceTest || {};
+        state.voiceTest[service] = r.data;
+        showToast('Uji koneksi ' + service.toUpperCase() + ': ' + (r.data.ok ? 'OK' : r.data.status === 'not_configured' ? 'belum terkonfigurasi' : 'gagal') + (r.data.latencyMs != null ? ' · ' + r.data.latencyMs + ' ms' : ''));
+        renderAll();
+      });
+    },
+    'data-voice-key-save': function (providerId) {
+      ownerAction('Simpan kunci API ' + providerId, field('vkApiKey', 'API key ' + providerId + ' (disimpan terenkripsi DPAPI; tidak pernah ditampilkan lagi)', '<input type="password" class="input-field" id="vkApiKey" style="width:100%;font-family:var(--font-mono);" autocomplete="off" spellcheck="false" />'),
+        function () {
+          var el = document.getElementById('vkApiKey'), key = el ? el.value.trim() : '';
+          if (el) el.value = '';
+          return core.post('/api/r9/voice/keys', { providerId: providerId, apiKey: key });
+        },
+        'Kunci disimpan lewat key-store DPAPI Windows yang sudah ada. Core hanya mengembalikan status, bukan isi kunci.');
+    },
+    'data-voice-key-delete': function (providerId) {
+      ownerAction('Hapus kunci API ' + providerId, '<p style="font-size:12.5px;">Hapus kunci API suara yang tersimpan untuk <strong>' + escapeHtml(providerId) + '</strong>?</p>',
+        function () { return core.del('/api/r9/voice/keys?providerId=' + encodeURIComponent(providerId)); },
+        'Kunci terenkripsi untuk provider ini dihapus dari penyimpanan aman Core.');
+    },
     'data-save-voice': function () {
-      var voice = { mode: val('vcMode') || 'local', providerId: val('vcProviderId') || '', providerTtsModel: (val('vcProvTtsModel') || 'tts-1').trim(),
-        providerTtsVoice: (val('vcProvTtsVoice') || 'alloy').trim(), providerSttModel: (val('vcProvSttModel') || 'whisper-1').trim(),
+      var vstt = (state.settings && state.settings.ok && state.settings.data.voice && state.settings.data.voice.stt) || {};
+      var ttsCfg = { mode: val('vcTtsMode') || '', providerId: val('vcTtsProviderId') || '', adapter: val('vcTtsAdapter') || '',
+        model: (val('vcProvTtsModel') || 'tts-1').trim(), voice: (val('vcProvTtsVoice') || 'alloy').trim(),
+        language: val('vcTtsLanguage') || '', fallback: val('vcTtsFallback') === 'on' };
+      var sttCfg = { mode: val('vcSttMode') || '', providerId: val('vcSttProviderId') || '', adapter: val('vcSttAdapter') || '',
+        model: (val('vcProvSttModel') || 'whisper-1').trim(), voice: vstt.voice || '',
+        language: val('vcSttLanguage') || 'id', fallback: val('vcSttFallback') === 'on' };
+      var voice = { mode: val('vcMode') || 'local', providerId: val('vcProviderId') || '', providerTtsModel: ttsCfg.model,
+        providerTtsVoice: ttsCfg.voice, providerSttModel: sttCfg.model,
+        tts: ttsCfg, stt: sttCfg,
         pitchSemitones: Number(val('vcPitch')), style: val('vcStyle'), preset: val('vcPreset'), jarvisPitchSemitones: Number(val('vcJarvisPitch')), jarvisRingModHz: Number(val('vcRingHz')),
         jarvisRingModDepth: Number(val('vcRingDepth')), jarvisReverbWet: Number(val('vcReverbWet')), jarvisReverbDecayMs: Number(val('vcReverbDecay')),
-        jarvisEqLowDb: Number(val('vcEqLow')), jarvisEqPresenceDb: Number(val('vcEqPresence')), jarvisEqHighDb: Number(val('vcEqHigh')) };
+        jarvisEqLowDb: Number(val('vcEqLow')), jarvisEqPresenceDb: Number(val('vcEqPresence')), jarvisEqHighDb: Number(val('vcEqHigh')),
+        callIdlePromptSec: Number(val('vcCallIdlePromptSec')), callIdleReplySec: Number(val('vcCallIdleReplySec')), callIdleReminderSec: Number(val('vcCallIdleReminderSec')) };
       ownerAction('Save voice settings', '<pre style="font-size:11px;white-space:pre-wrap;">' + escapeHtml(JSON.stringify(voice, null, 1)) + '</pre>', function () {
         return controlSession().then(function (id) { return core.post('/api/r9/settings', { action: 'update', cliSession: id, client: state.control.client, values: { voice: voice } }); }).then(function (r) { if (r.ok) loadSettings(); return r; });
-      }, 'Core validates every value. Applies to local Supertonic TTS output as post-processing (pitch + Jarvis preset).');
+      }, 'Core validates every value. Mode local uses Supertonic/Whisper; provider/auto use the configured TTS/STT adapter separately.');
     },
     'data-memory-export': function () {
       ownerAction('Export memory', '<p style="font-size:12.5px;">' + escapeHtml(L('Download every workspace\'s project memory notes as a JSON file.')) + '</p>', function () {

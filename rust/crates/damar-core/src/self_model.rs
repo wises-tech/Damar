@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 const MAP: &str = include_str!("../../../../apps/desktop/src/core-host/self-model.json");
 const ACTIONS:&str="projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.learning (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
-const MODULES:&str="presence, voice, mata-dewa, council, cybersec, control, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
+const MODULES:&str="presence, voice, mata-dewa, council, cybersec, control, authority, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
 fn map() -> Value {
     serde_json::from_str::<Value>(MAP).unwrap_or_default()["layer1_map"].clone()
 }
@@ -90,6 +90,16 @@ pub(super) fn inspect(module: &str) -> Result<Value, String> {
         }
         "provider" | "models" => provider_status_label(),
         "control" => control_status(),
+        "authority" | "otoritas" => {
+            let mode = authority_mode();
+            let rules = match mode {
+                "read-only" => "Semua tindakan berdampak ditolak tanpa kartu. Hanya langkah baca yang dijalankan.",
+                "tanya" => "Setiap tindakan berdampak meminta persetujuan owner lewat kartu izin; langkah baca tetap berjalan.",
+                "nonaktif" => "Langkah biasa berjalan tanpa kartu, termasuk damar_control dan computer use langsung. Hanya kredensial dan penghapusan yang meminta persetujuan eksplisit owner.",
+                _ => "Permintaan owner adalah mandat untuk langkah biasa. Persetujuan eksplisit owner hanya untuk kredensial, penghapusan, dan tindakan berisiko tinggi yang ditandai gate.",
+            };
+            json!({"mode":mode,"autonomy":autonomy_value(),"context":authority_context(),"rules":rules})
+        }
         "memory" => {
             json!({"archive":memory_stats_value(),"chat":recall::request(&data_dir(),json!({"op":"status"})).ok()})
         }
@@ -238,22 +248,27 @@ pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
     let (label, action, workspace): (&str, &str, Option<&str>) = match key.as_str() {
         "presence" => ("Presence", "presence", None),
         "orb" => ("Orb", "orb", None),
-        "notch" => ("Notch", "notch", None),
+        "notch" | "damar-notch" => ("Notch", "notch", None),
         "cli" => ("CLI", "cli", None),
-        "control" | "dashboard" | "kontrol" => ("Control", "control", None),
+        "control" | "dashboard" | "kontrol" | "overview" | "activity" | "tasks"
+        | "settings" | "security" | "logs" | "norma" | "evolution" | "dnoi" | "evolusi" => {
+            ("Control", "control", None)
+        }
         "voice" | "suara" => ("Voice", "workspace", Some("presence")),
         "authority" | "otoritas" => ("Authority", "workspace", Some("authority")),
         "memory" | "memori" => ("Memory", "workspace", Some("memory")),
-        "models" | "model" => ("Models", "workspace", Some("models")),
-        "capabilities" | "kemampuan" => ("Capabilities", "workspace", Some("capabilities")),
+        "models" | "model" | "providers" | "provider" => ("Models", "workspace", Some("models")),
+        "capabilities" | "kemampuan" | "skills" | "skill" | "plugins" | "plugin"
+        | "mcp" | "mcp-harnesses" | "mcp-productivity" => {
+            ("Capabilities", "workspace", Some("capabilities"))
+        }
         "devices" | "perangkat" => ("Devices", "workspace", Some("devices")),
-        "diagnostics" | "diagnostik" => ("Diagnostics", "workspace", Some("diagnostics")),
+        "diagnostics" | "diagnostik" | "runtime" => ("Diagnostics", "workspace", Some("diagnostics")),
         "mata-dewa" | "matadewa" | "mata-dewa-settings" => ("Mata Dewa", "workspace", Some("matadewa")),
-        "council" | "pandawa" | "pandawa-council" => ("Pandawa Council", "workspace", Some("missions")),
+        "council" | "pandawa" | "pandawa-council" | "discussions" | "diskusi" => ("Pandawa Council", "workspace", Some("missions")),
         "cybersec" | "cyber" | "dcd" => ("Cybersec", "workspace", Some("dcd")),
         "otomasi" | "automation" | "automations" => ("Otomasi", "workspace", Some("otomasi")),
         "finance" | "keuangan" => ("Finance", "workspace", Some("money")),
-        "evolution" | "dnoi" | "evolusi" => ("Evolution / DNOI", "workspace", Some("evolution")),
         "projects" | "project" | "proyek" | "developer" => ("Projects", "workspace", Some("developer")),
         "browser" | "peramban" => ("Browser", "workspace", Some("browser")),
         _ => return None,
@@ -481,6 +496,49 @@ mod tests {
             false
         );
     }
+
+    #[test]
+    fn open_action_covers_panels_and_aliases() {
+        let real_cards = [
+            "presence", "matadewa", "missions", "dcd", "otomasi", "money",
+            "developer", "browser", "authority", "memory", "models",
+            "capabilities", "devices", "diagnostics",
+        ];
+        for id in PANELS.split(", ").chain([
+            "control", "dashboard", "council", "cybersec", "otomasi", "dnoi",
+            "provider", "mata-dewa-settings", "evolution", "damar-notch",
+            "mcp-harnesses", "mcp-productivity",
+        ]) {
+            let act = open_action(id, "ui-1").unwrap_or_else(|| panic!("open_action missing {id}"));
+            assert_eq!(act["type"], "open_organ");
+            assert_eq!(act["organ"], id.replace(' ', "-"));
+            if act["action"] == "workspace" {
+                let ws = act["workspace"].as_str().unwrap();
+                assert!(real_cards.contains(&ws), "{id} -> unknown workspace {ws}");
+                assert_ne!(ws, "evolution");
+            }
+        }
+        assert_eq!(open_action("control", "ui-1").unwrap()["action"], "control");
+        assert_eq!(open_action("skills", "ui-1").unwrap()["workspace"], "capabilities");
+        assert_eq!(open_action("providers", "ui-1").unwrap()["workspace"], "models");
+        assert_eq!(open_action("discussions", "ui-1").unwrap()["workspace"], "missions");
+        assert_eq!(open_action("evolution", "ui-1").unwrap()["action"], "control");
+        assert!(open_action("tidak-ada", "ui-1").is_none());
+    }
+
+    #[test]
+    fn authority_inspect_exposes_mode_rules_and_alias() {
+        let r = inspect("authority").unwrap();
+        let mode = r["mode"].as_str().unwrap();
+        assert!(matches!(mode, "mandat" | "tanya" | "nonaktif" | "read-only"));
+        assert!(r["autonomy"].as_str().is_some());
+        assert!(authority_mode_of(r["autonomy"].as_str().unwrap()) == mode);
+        assert!(r["context"].as_str().unwrap().contains("Mode Authority"));
+        assert!(r["rules"].as_str().unwrap().contains("owner"));
+        assert_eq!(inspect("otoritas").unwrap()["mode"], r["mode"]);
+        assert!(MODULES.split(", ").any(|m| m == "authority"));
+    }
+
 }
 
 #[cfg(test)]

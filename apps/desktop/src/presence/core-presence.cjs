@@ -15,7 +15,7 @@ const { readMemoryDbSnapshot } = require('./memory-db-reader.cjs');
 const READS = Object.freeze(['/api/r9/lifecycle', '/api/r9/sessions', '/api/r9/pandawa/runs', '/api/r9/presence/settings', '/api/r9/cli/settings', '/api/r9/activity', '/api/r9/media', '/api/r9/provider', '/api/r9/mata-dewa/status']);
 const readAllowed = route => READS.includes(route) || /^\/api\/r9\/activity\?from=\d{1,9}$/.test(route) || /^\/api\/r9\/mata-dewa\/feeds\/[a-zA-Z]{1,32}$/.test(route) || /^\/api\/r9\/mata-dewa\/imagery\/chip\?point=[a-z0-9-]{1,24}&day=\d{4}-\d{2}-\d{2}&product=(?:S30|L30)$/.test(route);
 // Contract agreed with Control (presence.* namespace). Defaults equal core-settings.cjs PRESENCE_DEFAULTS (displayName '' = no name until onboarding sets one).
-const DEFAULTS = Object.freeze({ idleToOrbSec: 120, orbToNotchSec: 120, notchHideSec: 1800, morphMs: 620, reducedMotion: 'system', notchEnabled: true, notificationPrivacy: 'redacted', display: 'primary', position: 'top-center', voiceEnabled: false, characterSoundEnabled: true, characterSoundVolume: 30, displayName: '', salutation: '', onboardingCompleted: false });
+const DEFAULTS = Object.freeze({ idleToOrbSec: 120, orbToNotchSec: 120, notchHideSec: 1800, morphMs: 620, reducedMotion: 'system', notchEnabled: true, notificationPrivacy: 'redacted', display: 'primary', position: 'top-center', voiceEnabled: false, characterSoundEnabled: true, characterSoundVolume: 30, displayName: '', salutation: '', onboardingCompleted: false, callIdlePromptSec: 45, callIdleReplySec: 20, callIdleReminderSec: 15 });
 const KEYS = Object.freeze(Object.keys(DEFAULTS).map(k => 'presence.' + k));
 
 // Snippet vocabulary (Owner 2026-11-28): friendly Indonesian labels for the
@@ -34,7 +34,25 @@ function settingsFrom(data) {
   const int = (v, lo, hi, d) => (Number.isSafeInteger(v) && v >= lo && v <= hi ? v : d);
   const one = (v, list, d) => (list.includes(v) ? v : d);
   const display = get('display');
+  // Live call idle confirmation timers live in the voice settings namespace (Core /api/r9/settings voice.*).
+  const voice = data?.voice && typeof data.voice === 'object' ? data.voice : {};
+  const vget = k => (voice[k] !== undefined ? voice[k] : data?.['voice.' + k]);
+  const voiceService = kind => {
+    const raw = voice[kind] && typeof voice[kind] === 'object' ? voice[kind] : {};
+    const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+    return {
+      mode: ['local', 'provider', 'auto'].includes(raw.mode) ? raw.mode : '',
+      providerId: str(raw.providerId, 40), adapter: str(raw.adapter, 32), model: str(raw.model, 128),
+      voice: str(raw.voice, 64), language: str(raw.language, 8), fallback: raw.fallback === true,
+    };
+  };
   return {
+    callIdlePromptSec: int(vget('callIdlePromptSec'), 5, 600, DEFAULTS.callIdlePromptSec),
+    callIdleReplySec: int(vget('callIdleReplySec'), 5, 300, DEFAULTS.callIdleReplySec),
+    callIdleReminderSec: int(vget('callIdleReminderSec'), 5, 300, DEFAULTS.callIdleReminderSec),
+    voiceMode: ['local', 'provider', 'auto'].includes(voice.mode) ? voice.mode : 'local',
+    tts: voiceService('tts'),
+    stt: voiceService('stt'),
     idleToOrbSec: int(get('idleToOrbSec'), 5, 3600, DEFAULTS.idleToOrbSec),
     orbToNotchSec: int(get('orbToNotchSec'), 5, 3600, DEFAULTS.orbToNotchSec),
     notchHideSec: int(get('notchHideSec'), 10, 86400, DEFAULTS.notchHideSec),
@@ -678,9 +696,22 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
             providerTtsModel: setd.voice.providerTtsModel || '',
             providerTtsVoice: setd.voice.providerTtsVoice || '',
             providerSttModel: setd.voice.providerSttModel || '',
+            tts: setd.voice.tts && typeof setd.voice.tts === 'object' ? {
+              mode: setd.voice.tts.mode || '', providerId: setd.voice.tts.providerId || '', adapter: setd.voice.tts.adapter || '',
+              model: setd.voice.tts.model || '', voice: setd.voice.tts.voice || '', language: setd.voice.tts.language || '',
+              fallback: setd.voice.tts.fallback === true,
+            } : null,
+            stt: setd.voice.stt && typeof setd.voice.stt === 'object' ? {
+              mode: setd.voice.stt.mode || '', providerId: setd.voice.stt.providerId || '', adapter: setd.voice.stt.adapter || '',
+              model: setd.voice.stt.model || '', voice: setd.voice.stt.voice || '', language: setd.voice.stt.language || '',
+              fallback: setd.voice.stt.fallback === true,
+            } : null,
             preset: setd.voice.preset || 'supertonic-M2',
             pitchSemitones: typeof setd.voice.pitchSemitones === 'number' ? setd.voice.pitchSemitones : 0,
             style: setd.voice.style || 'normal',
+            callIdlePromptSec: Number.isSafeInteger(setd.voice.callIdlePromptSec) ? setd.voice.callIdlePromptSec : 45,
+            callIdleReplySec: Number.isSafeInteger(setd.voice.callIdleReplySec) ? setd.voice.callIdleReplySec : 20,
+            callIdleReminderSec: Number.isSafeInteger(setd.voice.callIdleReminderSec) ? setd.voice.callIdleReminderSec : 15,
           } : null,
           pandawa: setd.pandawa && typeof setd.pandawa === 'object' ? setd.pandawa : null,
           tokenBudget: setd.tokenBudget || null,
@@ -803,7 +834,7 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
       const d = parsed.data || {};
       const avgLogprob = typeof d.avgLogprob === 'number' && Number.isFinite(d.avgLogprob) ? d.avgLogprob : null;
       const noSpeechProb = typeof d.noSpeechProb === 'number' && Number.isFinite(d.noSpeechProb) ? d.noSpeechProb : null;
-      return { ok: true, status: 200, data: { text: String(d.text || '').slice(0, 4000), engine: d.engine, model: d.model, language: d.language, audioMs: d.audioMs, sttMs: d.sttMs, totalMs: d.totalMs, avgLogprob, noSpeechProb } };
+      return { ok: true, status: 200, data: { text: String(d.text || '').slice(0, 4000), engine: d.engine, model: d.model, language: d.language, requestedLanguage: d.requestedLanguage, audioCtx: d.audioCtx, promptUsed: d.promptUsed, sttPath: d.sttPath, audioMs: d.audioMs, sttMs: d.sttMs, totalMs: d.totalMs, avgLogprob, noSpeechProb } };
     },
     // First-run onboarding: save the confirmed answers. The client shapes the body to the route's allowlist;
     // Core composes the settings update and sets presence.onboardingCompleted itself (the flag is never sent).

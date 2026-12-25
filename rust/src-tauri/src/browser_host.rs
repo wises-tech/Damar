@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::{json, Value};
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::webview::PageLoadEvent;
 
@@ -10,6 +11,7 @@ const PROFILE_DIR: &str = "browser-profile/damar";
 static BROWSER_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 static BROWSER_LIVE: OnceLock<Mutex<HashMap<String, LiveMeta>>> = OnceLock::new();
 static BROWSER_IO: Mutex<()> = Mutex::new(());
+static BROWSER_MUTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Default)]
 struct LiveMeta {
@@ -31,6 +33,7 @@ struct BrowserPanel {
     active: usize,
     next_id: u64,
     takeover: bool,
+    muted: bool,
     rect: (f64, f64, f64, f64),
     rect_set: bool,
     visible: bool,
@@ -50,17 +53,23 @@ fn profile_dir() -> PathBuf { data_dir().join(PROFILE_DIR) }
 
 fn read_saved() -> Value {
     fs::read_to_string(tabs_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .unwrap_or_else(|| json!({"tabs": [], "active": 0}))
+        .unwrap_or_else(|| json!({"tabs": [], "active": 0, "muted": false}))
 }
-fn write_saved(tabs: &[BrowserTab], active: usize) {
+fn saved_muted(saved: &Value) -> bool {
+    saved["muted"].as_bool().unwrap_or(false)
+}
+fn saved_payload(tabs: &[BrowserTab], active: usize, muted: bool) -> Value {
     let rows: Vec<Value> = tabs.iter().map(|t| json!({
         "id": t.id, "url": t.url, "title": t.title
     })).collect();
+    json!({"tabs": rows, "active": active, "muted": muted})
+}
+fn write_saved(tabs: &[BrowserTab], active: usize, muted: bool) {
     let _ = fs::create_dir_all(data_dir());
-    let _ = fs::write(tabs_path(), json!({"tabs": rows, "active": active}).to_string());
+    let _ = fs::write(tabs_path(), saved_payload(tabs, active, muted).to_string());
 }
 
-fn load_tabs() -> (Vec<BrowserTab>, usize, u64) {
+fn load_tabs() -> (Vec<BrowserTab>, usize, u64, bool) {
     let _guard = BROWSER_IO.lock().ok();
     let saved = read_saved();
     let mut tabs = Vec::new();
@@ -79,16 +88,17 @@ fn load_tabs() -> (Vec<BrowserTab>, usize, u64) {
     }
     let active = saved["active"].as_u64().unwrap_or(0) as usize;
     let active = if active < tabs.len() { active } else { 0 };
-    (tabs, active, next)
+    (tabs, active, next, saved_muted(&saved))
 }
 
 fn browser_lock() -> std::sync::MutexGuard<'static, BrowserPanel> {
     static B: OnceLock<Mutex<BrowserPanel>> = OnceLock::new();
     B.get_or_init(|| {
-        let (tabs, active, next_id) = load_tabs();
+        let (tabs, active, next_id, muted) = load_tabs();
+        BROWSER_MUTED.store(muted, Ordering::Release);
         Mutex::new(BrowserPanel {
             webviews: HashMap::new(), tabs, active: active.min(usize::MAX.saturating_sub(1)),
-            next_id, takeover: false, rect: (140.0, 150.0, 820.0, 520.0),
+            next_id, takeover: false, muted, rect: (140.0, 150.0, 820.0, 520.0),
             rect_set: false, visible: false, surface_full: true, last_error: String::new(),
         })
     }).lock().unwrap_or_else(|e| e.into_inner())
@@ -144,7 +154,7 @@ fn sync_from_live(p: &mut BrowserPanel) {
 
 fn save_panel(p: &BrowserPanel) {
     let _guard = BROWSER_IO.lock().ok();
-    write_saved(&p.tabs, p.active);
+    write_saved(&p.tabs, p.active, p.muted);
 }
 
 fn apply_geometry(p: &BrowserPanel) {
@@ -177,7 +187,7 @@ fn state(p: &BrowserPanel) -> Value {
             "active": i == p.active, "loading": m.map(|v| v.loading).unwrap_or(false)})
     }).collect();
     json!({"open": open, "liveViews": p.webviews.len(), "panelVisible": p.visible && p.surface_full && p.rect_set, "url": url, "title": title, "tabs": tabs, "active": p.active,
-        "takeover": p.takeover, "remote": !p.takeover, "identity": "Damar", "profile": "Damar",
+        "takeover": p.takeover, "remote": !p.takeover, "muted": p.muted, "identity": "Damar", "profile": "Damar",
         "profilePersistent": true, "profileIsolated": true,
         "session": if !open { "closed" } else if p.takeover { "owner-interactive" } else { "damar-remote" },
         "history": "per-tab", "backgroundMedia": true, "selfTargetGuard": true,
@@ -202,7 +212,63 @@ pub(super) fn set_surface_full(full: bool) {
     });
 }
 
-fn browser_create(app: &tauri::AppHandle, label: &str, url: &str, rect: (f64, f64, f64, f64))
+/// Persistent browser mute guard. It is injected before page scripts run so
+/// every new document (navigate, reload, panel reopen, app restart) starts
+/// muted while the owner's mute state is active, and unmute stops the guard.
+fn mute_guard_js(muted: bool) -> String {
+    let flag = if muted { "true" } else { "false" };
+    format!(r#"(()=>{{try{{
+if(window.__damarMuteStop){{try{{window.__damarMuteStop()}}catch(e){{}}}}
+window.__damarMuted={flag};
+const apply=()=>{{const list=document.querySelectorAll('video,audio');for(const m of list){{try{{if(m.muted!==window.__damarMuted){{m.muted=window.__damarMuted}}}}catch(e){{}}}}}};
+apply();
+if(!window.__damarMuted){{return;}}
+const onPlay=e=>{{const m=e&&e.target;if(m&&m.muted!==undefined){{try{{m.muted=true}}catch(_){{}}}}}};
+let obs=null;try{{obs=new MutationObserver(apply);obs.observe(document.documentElement||document,{{childList:true,subtree:true}})}}catch(e){{}}
+const timer=setInterval(apply,400);
+document.addEventListener('play',onPlay,true);
+document.addEventListener('loadedmetadata',apply,true);
+document.addEventListener('canplay',apply,true);
+window.__damarMuteStop=()=>{{try{{if(obs)obs.disconnect()}}catch(e){{}}clearInterval(timer);document.removeEventListener('play',onPlay,true);document.removeEventListener('loadedmetadata',apply,true);document.removeEventListener('canplay',apply,true);window.__damarMuteStop=null;}};
+}}catch(e){{}}}})()"#)
+}
+
+/// Leaving a page while media is playing (especially after the browser panel
+/// was closed and reopened) can leave the WebView2 renderer unresponsive, so
+/// every host-driven navigation pauses media first. The page is being left
+/// anyway, so the owner never hears a difference.
+fn pause_media_script() -> &'static str {
+    r#"(()=>{try{const list=document.querySelectorAll('video,audio');for(const m of list){try{if(!m.paused)m.pause()}catch(e){}}}catch(e){}return 'paused'})()"#
+}
+
+/// Wait (bounded) until the page confirms the media is paused. A busy page can
+/// delay the first eval callback past its timeout; navigating while the media
+/// is still playing is exactly what wedges the renderer, so retry instead of
+/// giving up after one attempt.
+fn pause_media_before_nav(wv: &tauri::Webview<tauri::Wry>) {
+    let js = pause_media_script().to_string();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(4000);
+    loop {
+        if let Ok(v) = browser_eval(wv, js.clone(), 1200) {
+            if v.as_str() == Some("paused") { return; }
+        }
+        if std::time::Instant::now() >= deadline { return; }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+fn nav_wait_timeout_ms(args: &Value) -> u64 {
+    args["timeoutMs"].as_u64().unwrap_or(20_000).clamp(250, 30_000)
+}
+
+fn reapply_mute_guard(p: &BrowserPanel) {
+    let guard = mute_guard_js(p.muted);
+    for wv in p.webviews.values() {
+        let _ = wv.eval(guard.clone());
+    }
+}
+
+fn browser_create(app: &tauri::AppHandle, label: &str, url: &str, rect: (f64, f64, f64, f64), muted: bool)
     -> Result<tauri::Webview<tauri::Wry>, String> {
     if browser_url_refused(url) { return Err("BROWSER_SELF_TARGET_REFUSED".into()); }
     let parsed = url.parse::<tauri::Url>().map_err(|_| "URL_INVALID".to_string())?;
@@ -212,6 +278,7 @@ fn browser_create(app: &tauri::AppHandle, label: &str, url: &str, rect: (f64, f6
     let title_label = label.to_string();
     let builder = tauri::WebviewBuilder::new(label, tauri::WebviewUrl::External(parsed))
         .data_directory(profile_dir())
+        .initialization_script(mute_guard_js(muted))
         .focused(false)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .on_navigation(|u| matches!(u.scheme(), "http" | "https" | "about") && !browser_url_refused(u.as_str()))
@@ -222,6 +289,10 @@ fn browser_create(app: &tauri::AppHandle, label: &str, url: &str, rect: (f64, f6
                 live_record(&load_label, Some("about:blank"), Some(""), Some(false));
                 return;
             }
+            // The baked initialization script carries the mute state from
+            // webview creation; re-apply the current state on every page load
+            // so mute/unmute changes also govern later navigations.
+            let _ = wv.eval(mute_guard_js(BROWSER_MUTED.load(Ordering::Acquire)));
             let loading = matches!(payload.event(), PageLoadEvent::Started);
             live_record(&load_label, if url.is_empty() { None } else { Some(&url) }, None, Some(loading));
         })
@@ -249,6 +320,26 @@ fn browser_eval(wv: &tauri::Webview<tauri::Wry>, js: String, timeout_ms: u64)
     Ok(v)
 }
 
+/// Read-only evaluation retried on transient timeouts (a heavy page that is
+/// still loading or navigating can drop an ExecuteScript callback). Never use
+/// for mutating scripts: a timed-out click may already have happened.
+fn browser_eval_read_retry(wv: &tauri::Webview<tauri::Wry>, js: String, timeout_ms: u64, attempts: usize)
+    -> Result<Value, String> {
+    let mut last = Err("EVAL_TIMEOUT".to_string());
+    for attempt in 0..attempts.max(1) {
+        match browser_eval(wv, js.clone(), timeout_ms) {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                last = Err(e);
+                if attempt + 1 < attempts.max(1) {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    last
+}
+
 fn js_condition(sel: &str, text: &str) -> String {
     let s = serde_json::to_string(sel).unwrap_or_else(|_| "\"\"".into());
     let t = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
@@ -272,7 +363,7 @@ fn wait_condition(wv: &tauri::Webview<tauri::Wry>, sel: &str, text: &str, timeou
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.clamp(50, 30_000));
     let mut last = json!({"ok": false, "matched": false, "readyState": ""});
     loop {
-        if let Ok(v) = browser_eval(wv, js_condition(sel, text), 1400) {
+        if let Ok(v) = browser_eval_read_retry(wv, js_condition(sel, text), 1400, 2) {
             last = v.clone();
             if v["ok"] != false && v["matched"] == true && v["readyState"] == "complete" && v["hasBody"] == true {
                 return (true, v);
@@ -386,7 +477,8 @@ fn ensure_webview(app: &tauri::AppHandle, p: &mut BrowserPanel, index: usize) ->
         return Err("URL_INVALID".into());
     }
     live_clear(&id);
-    let wv = browser_create(app, &id, &url, p.rect)?;
+    BROWSER_MUTED.store(p.muted, Ordering::Release);
+    let wv = browser_create(app, &id, &url, p.rect, p.muted)?;
     let _ = wv.hide();
     p.webviews.insert(id.clone(), wv);
     live_record(&id, Some(&url), Some(""), Some(true));
@@ -396,6 +488,10 @@ fn ensure_webview(app: &tauri::AppHandle, p: &mut BrowserPanel, index: usize) ->
 fn navigate_active(p: &mut BrowserPanel, url: &str) -> Result<(), String> {
     if browser_url_refused(url) { return Err("BROWSER_SELF_TARGET_REFUSED".into()); }
     let parsed = url.parse::<tauri::Url>().map_err(|_| "URL_INVALID".to_string())?;
+    {
+        let wv = active_wv(p)?;
+        pause_media_before_nav(wv);
+    }
     let nav = active_wv(p)?.navigate(parsed).map_err(|e| format!("NAVIGATE_FAILED: {e}"));
     if let Err(e) = nav { p.last_error = e.clone(); return Err(e); }
     let id = {
@@ -444,7 +540,7 @@ fn finish_action(p: &mut BrowserPanel, wait_for: &str, wait_ms: u64, timeout_ms:
 }
 
 fn media_snapshot(wv: &tauri::Webview<tauri::Wry>, sel: &str) -> Result<Value, String> {
-    browser_eval(wv, browser_js_media("status", sel), 5000)
+    browser_eval_read_retry(wv, browser_js_media("status", sel), 5000, 3)
 }
 
 pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
@@ -505,10 +601,11 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             std::thread::sleep(Duration::from_millis(220));
             let (matched, cond) = {
                 let wv = active_wv(&p)?;
-                wait_condition(wv, "", "", 8_000)
+                wait_condition(wv, "", "", nav_wait_timeout_ms(args))
             };
             let snap = { let wv = active_wv(&p)?; browser_eval(wv, js_snapshot(), 4000).unwrap_or(cond) };
             sync_active_meta(&mut p, &snap);
+            reapply_mute_guard(&p);
             apply_geometry(&p); save_panel(&p);
             let mut st = state(&p);
             st["waitMatched"] = json!(matched);
@@ -521,19 +618,21 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             ensure_webview(&app, &mut p, active)?;
             navigate_active(&mut p, url)?;
             std::thread::sleep(Duration::from_millis(220));
-            let (matched, cond) = { let wv = active_wv(&p)?; wait_condition(wv, "", "", 8_000) };
+            let (matched, cond) = { let wv = active_wv(&p)?; wait_condition(wv, "", "", nav_wait_timeout_ms(args)) };
             let snap = { let wv = active_wv(&p)?; browser_eval(wv, js_snapshot(), 4000).unwrap_or(cond) };
             sync_active_meta(&mut p, &snap);
+            reapply_mute_guard(&p);
             save_panel(&p);
             let mut out = state(&p); out["waitMatched"] = json!(matched); Ok(out)
         }
         "back" | "forward" | "reload" => {
             let js = match op { "back" => "history.back(); 'ok'", "forward" => "history.forward(); 'ok'", _ => "location.reload(); 'ok'" };
-            { let wv = active_wv(&p)?; let _ = wv.eval(js); }
+            { let wv = active_wv(&p)?; pause_media_before_nav(wv); let _ = wv.eval(js); }
             std::thread::sleep(Duration::from_millis(220));
-            let (matched, cond) = { let wv = active_wv(&p)?; wait_condition(wv, "", "", 8_000) };
+            let (matched, cond) = { let wv = active_wv(&p)?; wait_condition(wv, "", "", nav_wait_timeout_ms(args)) };
             let snap = { let wv = active_wv(&p)?; browser_eval(wv, js_snapshot(), 4000).unwrap_or(cond) };
             sync_active_meta(&mut p, &snap);
+            reapply_mute_guard(&p);
             save_panel(&p);
             let mut st = state(&p); st["waitMatched"] = json!(matched); Ok(st)
         }
@@ -611,6 +710,13 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
                 }
                 let act = { let wv = p.webviews.get(&target_id).ok_or("BROWSER_NOT_OPEN")?; browser_eval(wv, browser_js_media(&action, sel), 5000)? };
                 if act["ok"] == false { return Ok(act); }
+                if action == "mute" || action == "unmute" {
+                    let muted = action == "mute";
+                    p.muted = muted;
+                    BROWSER_MUTED.store(muted, Ordering::Release);
+                    save_panel(&p);
+                    reapply_mute_guard(&p);
+                }
                 applied = act["applied"].clone();
                 std::thread::sleep(Duration::from_millis(if matches!(action.as_str(), "play" | "toggle") { 1200 } else { 300 }));
             } else if action == "verify" {
@@ -728,5 +834,48 @@ mod tests {
         assert!(!browser_url_refused("https://youtube.com/watch?v=1"));
         assert_eq!(sanitize_saved_url("https://youtube.com/watch?v=1"), "https://youtube.com/watch?v=1");
         assert!(!browser_url_refused("http://127.0.0.1:9/"));
+    }
+
+    #[test]
+    fn saved_payload_persists_mute_state() {
+        let tabs = vec![BrowserTab { id: "tab-1".into(), url: "https://music.youtube.com/library".into(), title: "YouTube Music".into() }];
+        let muted = saved_payload(&tabs, 0, true);
+        assert_eq!(muted["muted"], true);
+        assert_eq!(muted["active"], 0);
+        assert_eq!(muted["tabs"][0]["id"], "tab-1");
+        assert!(saved_muted(&muted));
+        assert!(!saved_muted(&saved_payload(&tabs, 0, false)));
+        assert!(!saved_muted(&json!({"tabs": []})));
+    }
+
+    #[test]
+    fn mute_guard_script_mutes_and_clears() {
+        let on = mute_guard_js(true);
+        assert!(on.contains("window.__damarMuted=true"));
+        assert!(on.contains("querySelectorAll('video,audio')"));
+        assert!(on.contains("window.__damarMuteStop="));
+        assert!(on.contains("MutationObserver(apply)"));
+        let off = mute_guard_js(false);
+        assert!(off.contains("window.__damarMuted=false"));
+        let off_guard = off.find("if(!window.__damarMuted){return;}").unwrap();
+        let off_timer = off.find("setInterval(apply,400)").unwrap();
+        assert!(off_guard < off_timer);
+    }
+
+    #[test]
+    fn navigation_wait_timeout_from_args() {
+        assert_eq!(nav_wait_timeout_ms(&json!({})), 20_000);
+        assert_eq!(nav_wait_timeout_ms(&json!({"timeoutMs": 100})), 250);
+        assert_eq!(nav_wait_timeout_ms(&json!({"timeoutMs": 5000})), 5000);
+        assert_eq!(nav_wait_timeout_ms(&json!({"timeoutMs": 99999})), 30_000);
+        assert_eq!(nav_wait_timeout_ms(&json!({"timeoutMs": "5000"})), 20_000);
+    }
+
+    #[test]
+    fn pause_media_script_pauses_playing_media() {
+        let s = pause_media_script();
+        assert!(s.contains("querySelectorAll('video,audio')"));
+        assert!(s.contains("if(!m.paused)m.pause()"));
+        assert!(s.contains("return 'paused'"));
     }
 }

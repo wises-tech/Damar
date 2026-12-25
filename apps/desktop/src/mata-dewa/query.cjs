@@ -83,7 +83,7 @@ const KIND_ALIASES = {
   cctv: 'cctv', kamera: 'cctv', penerbangan: 'penerbangan', pesawat: 'penerbangan', flights: 'penerbangan',
   kapal: 'kapal', ais: 'kapal', vessels: 'kapal', kebakaran: 'kebakaran', api: 'kebakaran', fires: 'kebakaran',
   satelit: 'satelit', satellites: 'satelit', tempat: 'tempat', lokasi: 'tempat', place: 'tempat',
-  status: 'status', udara: 'udara', 'kualitas udara': 'udara', lalu: 'lalu-lintas', traffic: 'lalu-lintas',
+  status: 'status', udara: 'udara', 'kualitas udara': 'udara', lalu: 'lalu-lintas', traffic: 'lalu-lintas', 'lalu-lintas': 'lalu-lintas', 'lalu lintas': 'lalu-lintas',
 };
 function normalizeKind(kind, text) {
   const k = KIND_ALIASES[String(kind || '').toLowerCase().trim()];

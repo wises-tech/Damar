@@ -56,6 +56,8 @@
     window.dispatchEvent(new CustomEvent('damar-presence-idle', { detail: { idleToOrbSec: next.idleToOrbSec } }));
     applyMotion();
     window.dispatchEvent(new CustomEvent('damar-presence-mic', { detail: next.voiceEnabled === true }));
+    window.__DAMAR_PRESENCE_CONFIG__ = next;
+    window.dispatchEvent(new CustomEvent('damar-presence-config', { detail: next }));
     renderGreeting();
     document.body.dataset.presenceConfigSource = next.source || 'unknown';
   }

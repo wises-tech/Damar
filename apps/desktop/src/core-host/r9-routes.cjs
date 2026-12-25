@@ -63,7 +63,7 @@ const tokenEq = (a, b) => typeof a === 'string' && typeof b === 'string' && cryp
 const clean = (s, n) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, ' ').slice(0, n);
 const cleanMultiline = (s, n) => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, '').slice(0, n);
 
-function createR9Routes({ directory, deployment = null, diagnostics = null, readJobs = null, discussionsFile = null, credentials, hub, registry, canonicalUsageToday, turns = null, sandbox = () => null, checkpoints = null, memory = null, settings = null, budget = null, lifecycle = null, jobSnapshot = () => null, modelGrants = null, mataDewa = null, team = null, council = null, providerAdmin = null, media = null, oauthLogin = null, onboardingChat = null, cyber = null, cyberActions = null, otomasi = null, finance = null, norma = null, mcpWorkers = null, mcpProductivity = null, kapabilitas = null, voiceTts = null, voiceStt = null, skillCatalog = null, restoreNotice = null, parallelRuns = 3, activityJournal = null, werkudaraReview = null, keyStore = null, sabotage = null, toolContexts = null, turnContext = null, subagentTools = null }) {
+function createR9Routes({ directory, deployment = null, diagnostics = null, readJobs = null, discussionsFile = null, credentials, hub, registry, canonicalUsageToday, turns = null, sandbox = () => null, checkpoints = null, memory = null, settings = null, budget = null, lifecycle = null, jobSnapshot = () => null, modelGrants = null, mataDewa = null, team = null, council = null, providerAdmin = null, media = null, oauthLogin = null, onboardingChat = null, cyber = null, cyberActions = null, otomasi = null, finance = null, norma = null, mcpWorkers = null, mcpProductivity = null, kapabilitas = null, voiceTts = null, voiceStt = null, voiceRouter = null, skillCatalog = null, restoreNotice = null, parallelRuns = 3, activityJournal = null, werkudaraReview = null, keyStore = null, sabotage = null, toolContexts = null, turnContext = null, subagentTools = null }) {
   if (!Number.isSafeInteger(parallelRuns) || parallelRuns < 1 || parallelRuns > 3) throw Error('PANDAWA_PARALLEL_INVALID');
   const runsFile = path.join(directory, 'pandawa-runs.jsonl'), receiptsFile = path.join(directory, 'usage-receipts.jsonl');
   const runs = new Map(), byRequest = new Map(), receipts = new Map();
@@ -716,7 +716,73 @@ function createR9Routes({ directory, deployment = null, diagnostics = null, read
         if (req.method !== 'GET' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
         return json(200, { success: true, data: settings.presence() });
       }
-      // Local Supertonic TTS synthesis for Presence and Control (Owner only).
+      // Provider-agnostic voice catalog (Owner or requester): adapters, providers (chat registry + adapter
+      // registry), defaults, current per-service settings and pricing status. Never returns a key.
+      if (p === '/api/r9/voice/providers') {
+        if (req.method !== 'GET' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
+        if (!voiceRouter) return json(503, { success: false, error: 'VOICE_ROUTER_UNAVAILABLE' });
+        return json(200, { success: true, data: voiceRouter.providers() });
+      }
+      // Voice connection test (Owner only). Body: { service: 'tts'|'stt', providerId?, adapter?, model?,
+      // voice?, language?, mode?, fallback?, tts?, stt? }. Never returns audio or a key.
+      if (p === '/api/r9/voice/test') {
+        if (req.method !== 'POST' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
+        if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+        if (!voiceRouter) return json(503, { success: false, error: 'VOICE_ROUTER_UNAVAILABLE' });
+        const input = await body(req, 4096);
+        const allowedTest = ['service', 'mode', 'providerId', 'adapter', 'model', 'voice', 'language', 'fallback', 'tts', 'stt'];
+        if (Object.keys(input).some(k => !allowedTest.includes(k))) return json(400, { success: false, error: 'VOICE_TEST_REQUEST_INVALID' });
+        if (input.service !== 'tts' && input.service !== 'stt') return json(400, { success: false, error: 'VOICE_SERVICE_INVALID' });
+        const result = await voiceRouter.testConnection(input.service, input);
+        return json(200, { success: true, data: result });
+      }
+      // Voice provider API keys (Owner only): status/save/delete through the existing DPAPI key store.
+      // The plaintext key is never echoed, logged or stored anywhere except the encrypted blob.
+      if (p === '/api/r9/voice/keys') {
+        if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+        if (!voiceRouter) return json(503, { success: false, error: 'VOICE_ROUTER_UNAVAILABLE' });
+        const vp = require('./voice-provider.cjs');
+        if (req.method === 'GET') {
+          const only = url.searchParams.get('providerId');
+          if ([...url.searchParams.keys()].some(k => k !== 'providerId')) return json(400, { success: false, error: 'VOICE_KEY_REQUEST_INVALID' });
+          if (only) {
+            try { return json(200, { success: true, data: vp.voiceKeyStatus({ keyStore, providerId: only }) }); }
+            catch (e) { return json(e.status || 400, { success: false, error: e.code || e.message }); }
+          }
+          const ids = new Set();
+          try { for (const item of (voiceRouter.providers()?.providers || [])) ids.add(item.id); } catch {}
+          for (const id of ['openai-compatible', 'elevenlabs']) ids.add(id);
+          const statuses = [...ids].filter(vp.validVoiceProviderId).map(id => {
+            const s = vp.voiceKeyStatus({ keyStore, providerId: id });
+            return { providerId: id, configured: s.configured, source: s.source, keyStored: !!keyStore?.has?.(id) };
+          });
+          return json(200, { success: true, data: { keyStoreAvailable: typeof keyStore?.save === 'function', providers: statuses } });
+        }
+        if (req.method === 'POST') {
+          if (url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
+          const input = await body(req, 4096);
+          if (Object.keys(input).some(k => !['providerId', 'apiKey', 'key'].includes(k))) return json(400, { success: false, error: 'VOICE_KEY_REQUEST_INVALID' });
+          const apiKey = typeof input.apiKey === 'string' ? input.apiKey : input.key;
+          try {
+            return json(200, { success: true, data: vp.saveVoiceKey({ keyStore, providerId: input.providerId, apiKey }) });
+          } catch (e) { return json(e.status || 400, { success: false, error: e.code || e.message }); }
+        }
+        if (req.method === 'DELETE') {
+          let providerId = url.searchParams.get('providerId');
+          if (url.search && !providerId) return json(400, { success: false, error: 'VOICE_PROVIDER_ID_INVALID' });
+          if (!providerId) {
+            const input = await body(req, 1024);
+            if (Object.keys(input).some(k => k !== 'providerId')) return json(400, { success: false, error: 'VOICE_KEY_REQUEST_INVALID' });
+            providerId = input.providerId;
+          }
+          try {
+            return json(200, { success: true, data: vp.deleteVoiceKey({ keyStore, providerId }) });
+          } catch (e) { return json(e.status || 400, { success: false, error: e.code || e.message }); }
+        }
+        return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
+      }
+      // TTS synthesis for Presence and Control (Owner only). Routes through the provider-agnostic
+      // voice router: local mode = local Supertonic; provider/auto = configured provider adapter.
       if (p === '/api/r9/voice/synthesize') {
         if (req.method !== 'POST' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
         if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
@@ -724,31 +790,39 @@ function createR9Routes({ directory, deployment = null, diagnostics = null, read
         const input = await body(req, 16384);
         const textToSpeak = typeof input?.text === 'string' ? input.text.trim() : '';
         if (!textToSpeak || textToSpeak.length > 2000) return json(400, { success: false, error: 'VOICE_TEXT_INVALID' });
+        const aborter = new AbortController();
+        const onClose = () => { if (!res.writableEnded) aborter.abort(); };
+        res.on('close', onClose);
         try {
-          const out = await voiceTts.synthesize(textToSpeak, input);
+          const out = await voiceTts.synthesize(textToSpeak, { ...input, signal: aborter.signal });
           return json(200, { success: true, data: out });
         } catch (e) {
-          return json(502, { success: false, error: e.code || e.message || 'VOICE_SYNTHESIS_FAILED', speechHeld: true });
-        }
+          return json(e.status || 502, { success: false, error: e.code || e.message || 'VOICE_SYNTHESIS_FAILED', speechHeld: true });
+        } finally { res.off('close', onClose); }
       }
-      // Voice STT readiness status for Presence idle wake-word diagnostics (Owner or requester).
+      // Voice readiness status for Presence idle wake-word diagnostics (Owner or requester).
       if (p === '/api/r9/voice/status') {
         if (req.method !== 'GET' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
-        if (!voiceStt) return json(200, { success: true, data: { stt: { engine: 'whisper.cpp', ready: false, reason: 'VOICE_STT_UNAVAILABLE' } } });
-        return json(200, { success: true, data: { stt: voiceStt.status ? voiceStt.status() : { ready: true } } });
+        const sttStatus = !voiceStt ? { engine: 'whisper.cpp', ready: false, reason: 'VOICE_STT_UNAVAILABLE' } : (voiceStt.status ? voiceStt.status() : { ready: true });
+        const ttsStatus = voiceTts?.status ? voiceTts.status() : null;
+        return json(200, { success: true, data: { stt: sttStatus, ...(ttsStatus ? { tts: ttsStatus } : {}) } });
       }
-      // Local whisper.cpp speech-to-text for the Presence microphone (OE-19, Owner only).
+      // Speech-to-text for the Presence microphone (OE-19, Owner only). Routes through the
+      // provider-agnostic voice router: local mode = whisper.cpp; provider/auto = configured adapter.
       // Body: { wavBase64: PCM16 WAV, language?: id|en|auto, prompt?: string }. The transcript is returned, never logged.
       if (p === '/api/r9/voice/transcribe') {
         if (req.method !== 'POST' || url.search) return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
         if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
         if (!voiceStt) return json(503, { success: false, error: 'VOICE_STT_UNAVAILABLE' });
         const input = await body(req, 8 * 1024 * 1024 + 4096);
+        const aborter = new AbortController();
+        const onClose = () => { if (!res.writableEnded) aborter.abort(); };
+        res.on('close', onClose);
         try {
-          return json(200, { success: true, data: await voiceStt.transcribe(input) });
+          return json(200, { success: true, data: await voiceStt.transcribe({ ...input, signal: aborter.signal }) });
         } catch (e) {
           return json(e.status || 502, { success: false, error: e.code || 'VOICE_TRANSCRIBE_FAILED' });
-        }
+        } finally { res.off('close', onClose); }
       }
       // Show/focus Idle Presence (Control's surface button): drop a raise signal into the session directory -
       // the Presence main process watches it and brings its window forward - and, when no Presence is running,

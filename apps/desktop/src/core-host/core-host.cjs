@@ -924,15 +924,18 @@ async function child(directory, resume, recovered = false) {
         };
       },
     };
-    // WS3: Voice router retained for provider/auto STT; BRIEF-VOICE3 locks Damar's spoken TTS output strictly to local Supertonic M1..M5.
+    // Provider-agnostic voice (owner 2026-12-25): mode local stays the neutral default; provider/auto route both TTS and STT through the configured adapter, with auto falling back to local honestly.
     const voiceRouter = require('./voice-provider.cjs').createVoiceRouter({
       localTts: localVoiceTts,
       localStt: localVoiceStt,
       registry,
       getSettings: () => coreSettings.voice().voice || {},
       computeEnvelope,
+      keyStore,
+      env: process.env,
+      pricingFile: process.env.DAMAR_VOICE_PRICING_FILE || path.join(copyRoot, 'configs', 'voice-pricing.json'),
     });
-    const voiceTts = localVoiceTts;
+    const voiceTts = voiceRouter.tts;
     const voiceStt = voiceRouter.stt;
     const mcpManager = require('./mcp-manager.cjs').createMcpManager({ getSessions: () => r9.sessions, turns, workRoot: process.env.DAMAR_USER_USERPROFILE || require('node:os').homedir(), activityJournal });
     const coreMcp = require('./core-mcp.cjs').createCoreMcpServer({
@@ -981,7 +984,7 @@ async function child(directory, resume, recovered = false) {
         listenerPid: process.pid, rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
         loopP99Ms: lag.count ? Math.round(lag.percentile(99) / 1e6) : null
       }),
-      directory, discussionsFile, credentials: runtime.credentials, hub, registry, turns, checkpoints, settings: coreSettings, restoreNotice, modelGrants, providerAdmin, team, council: councilEngine, media: mediaSession, oauthLogin, onboardingChat, voiceTts, voiceStt, skillCatalog, mcpProductivity, activityJournal, werkudaraReview, keyStore,
+      directory, discussionsFile, credentials: runtime.credentials, hub, registry, turns, checkpoints, settings: coreSettings, restoreNotice, modelGrants, providerAdmin, team, council: councilEngine, media: mediaSession, oauthLogin, onboardingChat, voiceTts, voiceStt, voiceRouter, skillCatalog, mcpProductivity, activityJournal, werkudaraReview, keyStore,
       // Tahap 0: sabotage test hooks (PRE-04) and workspace access for delegated sub-agents (Bagian 8).
       sabotage, toolContexts: discussionToolContexts, turnContext: require('./agent-turns.cjs').turnContext, subagentTools: require('./workspace-tools.cjs').SUBAGENT_WORKSPACE_TOOLS,
       parallelRuns: Number(process.env.DAMAR_PANDAWA_PARALLEL || 3),
@@ -1041,7 +1044,7 @@ async function child(directory, resume, recovered = false) {
         containment: python ? 'No-capability Windows AppContainer inside a Job Object (32 processes, 1 GiB); on medium-integrity workspaces/interpreters without WRITE_DAC, honest fallback to Windows Job Object + UI restrictions + allowlist/anti-reparse writer (reported via containment: job-object-fallback)' : 'UNAVAILABLE: commands refused (python not found)',
         computerUse: python ? 'Core-owned desktop broker (screen capture, input, browser automation): every target asks the Owner, operations are serialized and instantly stoppable via computer_use_stop; agent subprocesses keep zero desktop access' : 'UNAVAILABLE (python not found)',
         network: 'DENIED by AppContainer for agent commands and file writer (job-object-fallback enforces Job Object + UI restrictions + allowlist)',
-        approvals: 'Authority Gate mode (' + require('./agent-turns.cjs').gateMode(coreSettings.autonomy()) + '): Mandat asks only for credentials/deletions/outbound/payments/computer-use; Tanya asks every consequential call; Nonaktif logs automatically without card' }),
+        approvals: 'Authority Gate mode (' + require('./agent-turns.cjs').gateMode(coreSettings.autonomy()) + '): Mandat asks only for credentials/deletions/outbound/payments/computer-use; Tanya asks every consequential call; Nonaktif runs ordinary steps without a card but still asks explicitly for credentials/deletions' }),
       canonicalUsageToday: () => { try { return usageService.today(); } catch { return null; } },
     });
     const server = runtime.server;

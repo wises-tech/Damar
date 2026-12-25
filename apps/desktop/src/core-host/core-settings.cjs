@@ -49,7 +49,17 @@ const PRESENCE_RULES = {
 // voice.style selector ('normal' | 'jarvis'). Jarvis is a post-processing preset over the Supertonic synthesis
 // (pitch offset + ring modulation + EQ + short reverb, applied in src/voice/local/voice_fx.py), so it stays
 // language-agnostic and Indonesian keeps working. The jarvis* fields are its tuning parameters.
-const VOICE_DEFAULTS = () => ({ mode: 'local', providerId: '', providerTtsModel: 'tts-1', providerTtsVoice: 'alloy', providerSttModel: 'whisper-1', pitchSemitones: 0, style: 'normal', preset: 'supertonic-M2', jarvisPitchSemitones: -2, jarvisRingModHz: 32, jarvisRingModDepth: 0.4, jarvisReverbWet: 0.15, jarvisReverbDecayMs: 110, jarvisEqLowDb: 2, jarvisEqPresenceDb: 3, jarvisEqHighDb: 2 });
+// Provider-agnostic voice (owner 2026-12-25): per-service (tts/stt) configuration.
+// `mode: ''` inherits the legacy top-level `voice.mode`; flat legacy fields stay
+// valid and are mirrored to/from the nested objects so older surfaces keep work.
+const VOICE_SERVICE_DEFAULTS = kind => kind === 'tts'
+  ? { mode: '', providerId: '', adapter: '', model: 'tts-1', voice: 'alloy', language: '', fallback: false }
+  : { mode: '', providerId: '', adapter: '', model: 'whisper-1', voice: '', language: 'id', fallback: false };
+const VOICE_DEFAULTS = () => ({ mode: 'local', providerId: '', providerTtsModel: 'tts-1', providerTtsVoice: 'alloy', providerSttModel: 'whisper-1',
+  tts: VOICE_SERVICE_DEFAULTS('tts'), stt: VOICE_SERVICE_DEFAULTS('stt'),
+  pitchSemitones: 0, style: 'normal', preset: 'supertonic-M2', jarvisPitchSemitones: -2, jarvisRingModHz: 32, jarvisRingModDepth: 0.4, jarvisReverbWet: 0.15, jarvisReverbDecayMs: 110, jarvisEqLowDb: 2, jarvisEqPresenceDb: 3, jarvisEqHighDb: 2,
+  // Live call mode (owner 2026-12-25): silence before asking to continue, wait for reply, wait after reminder.
+  callIdlePromptSec: 45, callIdleReplySec: 20, callIdleReminderSec: 15 });
 const halfStep = (min, max) => v => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max && Math.abs(v * 2 - Math.round(v * 2)) < 1e-9;
 const numRange = (min, max) => v => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 const intRange = (min, max) => v => Number.isSafeInteger(v) && v >= min && v <= max;
@@ -70,7 +80,36 @@ const VOICE_RULES = {
   jarvisEqLowDb: numRange(-6, 6),
   jarvisEqPresenceDb: numRange(-6, 6),
   jarvisEqHighDb: numRange(-6, 6),
+  callIdlePromptSec: intRange(5, 600),
+  callIdleReplySec: intRange(5, 300),
+  callIdleReminderSec: intRange(5, 300),
 };
+const VOICE_SERVICE_RULES = {
+  mode: v => v === '' || ['local', 'provider', 'auto'].includes(v),
+  providerId: v => typeof v === 'string' && v.length <= 40 && /^[a-z0-9-]*$/.test(v),
+  adapter: v => typeof v === 'string' && v.length <= 32 && /^[a-z0-9-]*$/.test(v),
+  model: v => typeof v === 'string' && v.length >= 1 && v.length <= 128 && /^[A-Za-z0-9._:\/@+-]+$/.test(v),
+  voice: v => typeof v === 'string' && v.length <= 64 && (v === '' || /^[A-Za-z0-9._-]+$/.test(v)),
+  language: v => typeof v === 'string' && (v === '' || v === 'auto' || /^[a-z]{2,3}$/.test(v)),
+  fallback: v => typeof v === 'boolean',
+};
+const VOICE_SERVICE_NAMES = ['tts', 'stt'];
+function sanitizeVoiceService(kind, raw, flat = null) {
+  const defaults = VOICE_SERVICE_DEFAULTS(kind);
+  const out = { ...defaults };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) if (VOICE_SERVICE_RULES[k]?.(v)) out[k] = v;
+    return out;
+  }
+  if (flat) {
+    out.mode = VOICE_RULES.mode(flat.mode) ? flat.mode : '';
+    out.providerId = VOICE_RULES.providerId(flat.providerId) ? flat.providerId : '';
+    out.model = kind === 'tts' ? flat.providerTtsModel : flat.providerSttModel;
+    if (kind === 'tts') out.voice = flat.providerTtsVoice;
+    out.fallback = flat.mode === 'auto';
+  }
+  return out;
+}
 // cli: DAMAR CLI appearance shared by the CLI Settings Center and Control (null until first set/imported, so the CLI can
 // migrate a legacy local profile once). lastSelection: provider/model last accepted by POST /api/r9/provider (recorded by
 // that route, and re-recorded by the Core boot restore when its fallback self-heals a stale value; never writable
@@ -102,6 +141,21 @@ const COGNITIVE = require('./cognitive.cjs');
 const TEAM = require('./pandawa-team.cjs');
 const DEFAULTS = () => ({ version: 1, revision: 0, autonomy: 'mandat', extraDirs: [], pluginTrust: {}, skills: { routing: 'auto', disabled: [] }, presence: PRESENCE_DEFAULTS(), voice: VOICE_DEFAULTS(), cli: null, lastSelection: null, tokenBudget: TOKEN_BUDGET_DEFAULTS(), automation: AUTOMATION_DEFAULTS(), updatedAt: null });
 const fail = (status, error) => Object.assign(Error(error), { status });
+function sanitizeVoice(raw) {
+  const base = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? Object.fromEntries(Object.entries(raw).filter(([k, x]) => VOICE_RULES[k]?.(x))) : {};
+  const out = { ...VOICE_DEFAULTS(), ...base };
+  out.tts = sanitizeVoiceService('tts', raw && typeof raw === 'object' ? raw.tts : null, out);
+  out.stt = sanitizeVoiceService('stt', raw && typeof raw === 'object' ? raw.stt : null, out);
+  return out;
+}
+function cloneVoice(v) {
+  return {
+    ...v,
+    tts: { ...(v.tts || VOICE_SERVICE_DEFAULTS('tts')) },
+    stt: { ...(v.stt || VOICE_SERVICE_DEFAULTS('stt')) },
+  };
+}
 const lower = p => path.resolve(p).toLowerCase();
 const within = (p, root) => lower(p) === lower(root) || lower(p).startsWith(lower(root) + path.sep);
 
@@ -114,7 +168,7 @@ function frontMatter(text) {
 function createCoreSettings({ file, isProtected, skillsDir = path.join(path.dirname(file), 'skills'), onVoiceSettings = null, onCouncilOff = null }) {
   let state = DEFAULTS();
   let loadedExisting = false, loadedPresenceHasFlag = false;
-  try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); if (v && v.version === 1) { loadedExisting = true; loadedPresenceHasFlag = !!v.presence && typeof v.presence === 'object' && Object.hasOwn(v.presence, 'onboardingCompleted'); state = { ...DEFAULTS(), ...v, skills: { ...DEFAULTS().skills, ...(v.skills || {}) }, presence: { ...PRESENCE_DEFAULTS(), ...Object.fromEntries(Object.entries(v.presence || {}).filter(([k, x]) => PRESENCE_RULES[k]?.(x))) }, voice: { ...VOICE_DEFAULTS(), ...Object.fromEntries(Object.entries(v.voice || {}).filter(([k, x]) => VOICE_RULES[k]?.(x))) },
+  try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); if (v && v.version === 1) { loadedExisting = true; loadedPresenceHasFlag = !!v.presence && typeof v.presence === 'object' && Object.hasOwn(v.presence, 'onboardingCompleted'); state = { ...DEFAULTS(), ...v, skills: { ...DEFAULTS().skills, ...(v.skills || {}) }, presence: { ...PRESENCE_DEFAULTS(), ...Object.fromEntries(Object.entries(v.presence || {}).filter(([k, x]) => PRESENCE_RULES[k]?.(x))) }, voice: sanitizeVoice(v.voice),
     cli: v.cli && typeof v.cli === 'object' ? { ...CLI_DEFAULTS(), ...Object.fromEntries(Object.entries(v.cli).filter(([k, x]) => CLI_RULES[k]?.(x))) } : null, lastSelection: validSelection(v.lastSelection) ? { provider: v.lastSelection.provider, model: v.lastSelection.model } : null }; } } catch {}
   // First-run gate: a settings file that predates the flag (no onboardingCompleted key) belongs to an existing
   // install, so its onboarding must never fire; only a genuinely fresh install (no readable file -> DEFAULTS)
@@ -200,7 +254,7 @@ function createCoreSettings({ file, isProtected, skillsDir = path.join(path.dirn
 
   const api = {
     PROFILES,
-    view: () => ({ autonomy: state.autonomy, extraDirs: [...state.extraDirs], skills: { routing: state.skills.routing, disabled: [...state.skills.disabled] }, presence: { ...state.presence }, voice: { ...state.voice }, cli: state.cli ? { ...state.cli } : null, lastSelection: state.lastSelection ? { ...state.lastSelection } : null, mataDewa: MATA_DEWA.sanitizeSettings(state.mataDewa), cognitive: { ...state.cognitive }, pandawa: TEAM.sanitize(state.pandawa), tokenBudget: { ...state.tokenBudget }, automation: { ...state.automation }, revision: state.revision, updatedAt: state.updatedAt }),
+    view: () => ({ autonomy: state.autonomy, extraDirs: [...state.extraDirs], skills: { routing: state.skills.routing, disabled: [...state.skills.disabled] }, presence: { ...state.presence }, voice: cloneVoice(state.voice), cli: state.cli ? { ...state.cli } : null, lastSelection: state.lastSelection ? { ...state.lastSelection } : null, mataDewa: MATA_DEWA.sanitizeSettings(state.mataDewa), cognitive: { ...state.cognitive }, pandawa: TEAM.sanitize(state.pandawa), tokenBudget: { ...state.tokenBudget }, automation: { ...state.automation }, revision: state.revision, updatedAt: state.updatedAt }),
     cognitive: () => ({ ...state.cognitive }),
     pandawa: () => TEAM.sanitize(state.pandawa),
     tokenBudget: () => ({ ...state.tokenBudget }),
@@ -209,7 +263,7 @@ function createCoreSettings({ file, isProtected, skillsDir = path.join(path.dirn
     // Called by POST /api/r9/provider after Core accepted a selection (the selection itself stays in the registry).
     recordSelection(provider, model) { if (!validSelection({ provider, model })) return; if (state.lastSelection?.provider === provider && state.lastSelection?.model === model) return; state.lastSelection = { provider, model }; save(); },
     presence: () => ({ presence: { ...state.presence }, revision: state.revision, updatedAt: state.updatedAt }),
-    voice: () => ({ voice: { ...state.voice }, revision: state.revision, updatedAt: state.updatedAt }),
+    voice: () => ({ voice: cloneVoice(state.voice), revision: state.revision, updatedAt: state.updatedAt }),
     mataDewa: () => ({ mataDewa: MATA_DEWA.sanitizeSettings(state.mataDewa), revision: state.revision, updatedAt: state.updatedAt }),
     autonomy: () => state.autonomy,
     extraDirs: () => state.extraDirs.filter(d => { try { return fs.statSync(d).isDirectory() && !isProtected(d); } catch { return false; } }),
@@ -234,8 +288,47 @@ function createCoreSettings({ file, isProtected, skillsDir = path.join(path.dirn
       }
       if (input.voice !== undefined) {
         const vc = input.voice;
-        if (!vc || typeof vc !== 'object' || Array.isArray(vc) || Object.keys(vc).some(k => !VOICE_RULES[k] || !VOICE_RULES[k](vc[k]))) throw fail(400, 'VOICE_SETTINGS_INVALID');
-        next.voice = { ...next.voice, ...vc };
+        if (!vc || typeof vc !== 'object' || Array.isArray(vc)) throw fail(400, 'VOICE_SETTINGS_INVALID');
+        for (const k of Object.keys(vc)) {
+          if (k === 'tts' || k === 'stt') {
+            const nested = vc[k];
+            if (!nested || typeof nested !== 'object' || Array.isArray(nested)) throw fail(400, 'VOICE_SETTINGS_INVALID');
+            if (Object.keys(nested).some(nk => !VOICE_SERVICE_RULES[nk] || !VOICE_SERVICE_RULES[nk](nested[nk]))) throw fail(400, 'VOICE_SETTINGS_INVALID');
+          } else if (!VOICE_RULES[k] || !VOICE_RULES[k](vc[k])) throw fail(400, 'VOICE_SETTINGS_INVALID');
+        }
+        const flat = { ...vc }; delete flat.tts; delete flat.stt;
+        const hasTts = vc.tts !== undefined, hasStt = vc.stt !== undefined;
+        next.voice = {
+          ...next.voice,
+          ...flat,
+          tts: hasTts ? { ...next.voice.tts, ...vc.tts } : { ...next.voice.tts },
+          stt: hasStt ? { ...next.voice.stt, ...vc.stt } : { ...next.voice.stt },
+        };
+        // Legacy flat fields mirror into the per-service objects only for fields the caller did not send nested.
+        for (const k of Object.keys(flat)) {
+          if (k === 'mode') {
+            if (vc.tts?.mode === undefined) next.voice.tts.mode = flat.mode;
+            if (vc.stt?.mode === undefined) next.voice.stt.mode = flat.mode;
+          } else if (k === 'providerId') {
+            if (vc.tts?.providerId === undefined) next.voice.tts.providerId = flat.providerId;
+            if (vc.stt?.providerId === undefined) next.voice.stt.providerId = flat.providerId;
+          }
+          else if (k === 'providerTtsModel') { if (vc.tts?.model === undefined) next.voice.tts.model = flat.providerTtsModel; }
+          else if (k === 'providerTtsVoice') { if (vc.tts?.voice === undefined) next.voice.tts.voice = flat.providerTtsVoice; }
+          else if (k === 'providerSttModel') { if (vc.stt?.model === undefined) next.voice.stt.model = flat.providerSttModel; }
+        }
+        // Nested per-service updates mirror back into legacy flat fields (nested wins unless flat was sent too).
+        if (hasTts) {
+          if (vc.tts.mode !== undefined && flat.mode === undefined) next.voice.mode = vc.tts.mode || next.voice.mode;
+          if (vc.tts.providerId !== undefined && flat.providerId === undefined) next.voice.providerId = vc.tts.providerId;
+          if (vc.tts.model !== undefined) next.voice.providerTtsModel = vc.tts.model;
+          if (vc.tts.voice !== undefined) next.voice.providerTtsVoice = vc.tts.voice;
+        }
+        if (hasStt) {
+          if (vc.stt.mode !== undefined && flat.mode === undefined) next.voice.mode = vc.stt.mode || next.voice.mode;
+          if (vc.stt.providerId !== undefined && flat.providerId === undefined && vc.tts?.providerId === undefined) next.voice.providerId = vc.stt.providerId;
+          if (vc.stt.model !== undefined) next.voice.providerSttModel = vc.stt.model;
+        }
       }
       if (input.cli !== undefined) {
         const c = input.cli;
@@ -293,4 +386,4 @@ function createCoreSettings({ file, isProtected, skillsDir = path.join(path.dirn
   };
   return api;
 }
-module.exports = { createCoreSettings, PROFILES, PRESENCE_DEFAULTS, CLI_DEFAULTS, VOICE_DEFAULTS };
+module.exports = { createCoreSettings, PROFILES, PRESENCE_DEFAULTS, CLI_DEFAULTS, VOICE_DEFAULTS, VOICE_SERVICE_DEFAULTS, VOICE_SERVICE_RULES, sanitizeVoice };
