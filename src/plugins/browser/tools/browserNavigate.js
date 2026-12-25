@@ -52,6 +52,7 @@ class BrowserNavigateTool {
             const page = pageAt(session, args.tab);
 
             await page.goto(url, {
+                waitUntil: "domcontentloaded",
                 timeout: DEFAULT_NAV_TIMEOUT_MS
             });
 

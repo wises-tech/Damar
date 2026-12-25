@@ -24,7 +24,9 @@ if (phase === 'src' || phase === 'test') {
   const canonical = hashTree(path.join(CANONICAL, 'src')), src = hashTree(path.join(OUT, 'src'));
   if (aggregate(canonical) !== aggregate(src)) throw Error('SNAPSHOT_COPY_MISMATCH');
   const lock = fs.readFileSync(path.join(OUT, 'package-lock.json'));
-  fs.writeFileSync(MANIFEST, JSON.stringify({ createdUtc: new Date().toISOString(), canonicalSource: { root: 'canonical-damar', srcAggregate: aggregate(canonical) }, packageLockSha256: crypto.createHash('sha256').update(lock).digest('hex'), src: { count: src.length, aggregate: aggregate(src), files: src }, modules: null }, null, 1));
+  const revision = require('node:child_process').spawnSync('git', ['rev-parse', 'HEAD'], {cwd:CANONICAL, encoding:'utf8', windowsHide:true});
+  const commit = revision.status === 0 ? revision.stdout.trim() : null;
+  fs.writeFileSync(MANIFEST, JSON.stringify({ commit, createdUtc: new Date().toISOString(), canonicalSource: { root: 'canonical-damar', srcAggregate: aggregate(canonical) }, packageLockSha256: crypto.createHash('sha256').update(lock).digest('hex'), src: { count: src.length, aggregate: aggregate(src), files: src }, modules: null }, null, 1));
   console.log(JSON.stringify({ phase, files: src.length, aggregate: aggregate(src) }));
 } else if (phase === 'modules') {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));

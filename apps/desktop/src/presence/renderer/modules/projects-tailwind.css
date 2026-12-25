@@ -285,9 +285,10 @@ textarea { resize: vertical; }
 .rounded-full{border-radius:9999px}
 .select-none{user-select:none}
 .select-text{user-select:text}
-.shadow-\[0_0_10px_\#34d399\]{box-shadow:0 0 10px #34d399}
+.shadow-\[0_0_10px_\#d4af37\]{box-shadow:0 0 10px #d4af37}
 .shadow-\[0_0_10px_\#ef4444\]{box-shadow:0 0 10px #ef4444}
-.shadow-\[0_0_8px_\#34d399\]{box-shadow:0 0 8px #34d399}
+.shadow-\[0_0_8px_\#d4af37\]{box-shadow:0 0 8px #d4af37}
+.bg-gold-dot{background-color:#d4af37}
 .shadow-\[0_0_8px_\#fbbf24\]{box-shadow:0 0 8px #fbbf24}
 .shadow-\[0_0_8px_\#fde68a\]{box-shadow:0 0 8px #fde68a}
 .shrink-0{flex-shrink:0}

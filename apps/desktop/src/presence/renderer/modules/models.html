@@ -36,16 +36,16 @@
         <span class="topbar-title">Models</span>
       </div>
       <div class="topbar-right">
-        <span class="badge muted" id="inferBadge"><span class="dot"></span>Inferensi: —</span>
+        <span class="badge muted" id="inferBadge"><span class="dot"></span>Inferensi: -</span>
         <span class="badge muted" id="freshBadge"><span class="dot"></span>Menunggu Core…</span>
       </div>
     </header>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kActive">—</div><div class="kpi-lbl">Model Aktif</div></div>
-      <div class="kpi"><div class="kpi-val" id="kProv">—</div><div class="kpi-lbl">Provider</div></div>
-      <div class="kpi"><div class="kpi-val" id="kCat">—</div><div class="kpi-lbl">Katalog Model</div></div>
-      <div class="kpi"><div class="kpi-val" id="kTok">—</div><div class="kpi-lbl">Token Terpakai</div></div>
+      <div class="kpi"><div class="kpi-val" id="kActive">-</div><div class="kpi-lbl">Model Aktif</div></div>
+      <div class="kpi"><div class="kpi-val" id="kProv">-</div><div class="kpi-lbl">Provider</div></div>
+      <div class="kpi"><div class="kpi-val" id="kCat">-</div><div class="kpi-lbl">Katalog Model</div></div>
+      <div class="kpi"><div class="kpi-val" id="kTok">-</div><div class="kpi-lbl">Token Terpakai</div></div>
     </section>
 
     <main class="grid grid-2">
@@ -64,8 +64,20 @@
       <div class="side-col">
         <section class="panel">
           <div class="panel-head">
+            <span class="panel-title">Pilih Model</span>
+            <span class="panel-sub" id="pickMeta">-</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="modelPick" aria-label="Pilih model" style="flex:1;min-width:170px;background:#14120e;color:#f6e9c4;border:1px solid rgba(212,175,55,.35);border-radius:8px;padding:6px 8px;font-size:12px;"></select>
+            <button id="activateBtn" class="btn" type="button">Aktifkan</button>
+          </div>
+          <div id="modelActionMsg" style="font-size:11px;color:var(--text-secondary);margin-top:6px;">Pilih model dari katalog atau klik simpul graf.</div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
             <span class="panel-title">Vektor Otonomi</span>
-            <span class="badge warn" id="autonomyBadge"><span class="dot"></span>—</span>
+            <span class="badge warn" id="autonomyBadge"><span class="dot"></span>-</span>
           </div>
           <div class="stage-bars" id="vectorBars"></div>
         </section>
@@ -97,18 +109,182 @@
     let lastTruth = null;
     let model = null;
     let settleTimer = null;
+    let catalog = null;
+    let catalogTimer = null;
+    let selectedModel = null;
+    let providerFilter = '';
+    let busy = false;
+
+    function setMsg(text) {
+      const el = document.getElementById('modelActionMsg');
+      if (el) el.textContent = text || '-';
+    }
+
+    async function loadCatalog() {
+      try {
+        const [pvRes, modelsRes] = await Promise.all([
+          fetch('/api/r9/provider', { cache: 'no-store' }).then(r => r.json()),
+          fetch('/api/r9/models', { cache: 'no-store' }).then(r => r.json()),
+        ]);
+        const pv = pvRes && pvRes.data ? pvRes.data : pvRes;
+        const mm = modelsRes && modelsRes.data ? modelsRes.data : modelsRes;
+        const provRows = Array.isArray(pv && pv.providers) ? pv.providers : [];
+        const entries = Array.isArray(mm && mm.entries) ? mm.entries : [];
+        const provMap = new Map();
+        for (const p of provRows) {
+          if (!p || !p.id) continue;
+          provMap.set(p.id, { id: p.id, label: p.label || p.id, model: p.model || null, connected: p.connected === true, models: [] });
+        }
+        const seenGlobal = new Set();
+        const flat = [];
+        for (const e of entries) {
+          const pid = String(e && e.provider || '').trim();
+          const m = String(e && e.model || '').trim();
+          if (!pid || !m) continue;
+          const gKey = m.toLowerCase();
+          if (seenGlobal.has(gKey)) continue;
+          seenGlobal.add(gKey);
+          if (!provMap.has(pid)) {
+            provMap.set(pid, { id: pid, label: pid, model: null, connected: false, models: [] });
+          }
+          const prov = provMap.get(pid);
+          prov.models.push(m);
+          flat.push({ provider: pid, providerLabel: prov.label, model: m });
+        }
+        for (const prov of provMap.values()) {
+          if (!prov.models.length && prov.model) {
+            const gKey = String(prov.model).trim().toLowerCase();
+            if (!seenGlobal.has(gKey)) {
+              seenGlobal.add(gKey);
+              prov.models.push(prov.model);
+              flat.push({ provider: prov.id, providerLabel: prov.label, model: prov.model });
+            }
+          }
+        }
+        const providers = Array.from(provMap.values());
+        catalog = { providers, entries: flat, active: { label: pv && pv.active || null, model: pv && pv.model || null } };
+      } catch (err) {
+        catalog = catalog || { providers: [], entries: [], active: { label: null, model: null } };
+      }
+      fillPicker();
+      if (model) {
+        const provCount = Math.max(model.providers.length, catalog && catalog.providers ? catalog.providers.length : 0);
+        document.getElementById('kProv').textContent = provCount ? String(provCount) : (model.connected ? '0' : '-');
+        document.getElementById('kCat').textContent = catalog && catalog.entries.length ? String(catalog.entries.length) : (model.connected ? String(model.totalCatalogModels) : '-');
+        graphCtrl.setData(buildGraphData());
+      }
+    }
+
+    function ensureCatalog() {
+      if (catalogTimer) return;
+      catalogTimer = setTimeout(() => { catalogTimer = null; loadCatalog(); }, 12000);
+    }
+
+    function fillPicker() {
+      const sel = document.getElementById('modelPick');
+      if (!sel || !catalog) return;
+      const prev = sel.value;
+      const rows = catalog.entries.filter(e => !providerFilter || e.provider === providerFilter);
+      const activeModel = catalog.active && catalog.active.model;
+      sel.innerHTML = rows.map(e => {
+        const mark = activeModel === e.model ? ' (aktif)' : '';
+        return `<option value="${esc(e.provider + '\u0001' + e.model)}">${esc(e.providerLabel)} / ${esc(e.model)}${mark}</option>`;
+      }).join('');
+      if (selectedModel) {
+        const want = selectedModel.provider + '\u0001' + selectedModel.model;
+        if (rows.some(e => e.provider + '\u0001' + e.model === want)) sel.value = want;
+      } else if (prev && rows.some(e => e.provider + '\u0001' + e.model === prev)) {
+        sel.value = prev;
+      }
+      const meta = document.getElementById('pickMeta');
+      if (meta) meta.textContent = rows.length + ' / ' + catalog.entries.length + ' model' + (providerFilter ? ' \u00b7 ' + providerFilter : '');
+    }
+
+    function wireProviderRows() {
+      document.querySelectorAll('#providerList [data-provider]').forEach(el => {
+        if (el.dataset.bound) return;
+        el.dataset.bound = '1';
+        el.style.cursor = 'pointer';
+        el.addEventListener('click', () => {
+          providerFilter = el.getAttribute('data-provider') || '';
+          selectedModel = null;
+          fillPicker();
+          setMsg(providerFilter ? `Filter provider: ${providerFilter} (klik Aktifkan untuk memilih model)` : 'Semua provider ditampilkan.');
+        });
+      });
+    }
+
+    async function activateSelected() {
+      if (busy) return;
+      const sel = document.getElementById('modelPick');
+      const raw = sel && sel.value ? sel.value : '';
+      const parts = raw.split('\u0001');
+      const provider = parts[0] || '';
+      const modelName = parts.slice(1).join('\u0001');
+      if (!provider || !modelName) { setMsg('Pilih model dulu.'); return; }
+      busy = true;
+      const btn = document.getElementById('activateBtn');
+      if (btn) btn.disabled = true;
+      setMsg('Mengaktifkan ' + modelName + '...');
+      try {
+        const res = await fetch('/api/r9/provider', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider, model: modelName }) }).then(r => r.json());
+        const d = res && res.data ? res.data : res;
+        if (d && d.ok) { setMsg(`Aktif: ${d.model} pada ${d.active}.`); await loadCatalog(); }
+        else setMsg('Gagal: ' + ((d && d.error) || 'PROVIDER_ERROR'));
+      } catch (err) {
+        setMsg('Gagal menghubungi Core: ' + ((err && err.message) || 'NETWORK'));
+      }
+      busy = false;
+      if (btn) btn.disabled = false;
+    }
 
     const graphCtrl = mountObsidianGraph(document.getElementById('constellationCanvas'), {
       physics: { repulsion: 2400, defaultRestLength: 88, centerPull: 0.0085, anchorPull: 0.06, driftAmp: 0.05 },
+      onSelect: (node) => {
+        if (!node) { selectedModel = null; return; }
+        if (node.group === 'model' && node.data) {
+          selectedModel = { provider: node.data.provider, model: node.data.model };
+          providerFilter = node.data.provider;
+          fillPicker();
+          setMsg(`Dipilih: ${node.data.model} @ ${node.data.provider}`);
+        } else if (node.group === 'provider' && node.data) {
+          providerFilter = node.data.id;
+          selectedModel = null;
+          fillPicker();
+          setMsg(`Provider ${node.data.id} dipilih.`);
+        }
+      },
       emptyText: () => (model?.connected ? 'Belum ada provider terhubung' : 'Menunggu Core…'),
     });
 
     function buildGraphData() {
-      if (!model || model.empty) return { nodes: [], edges: [] };
+      const catProvs = Array.isArray(catalog && catalog.providers) ? catalog.providers : [];
+      if ((!model || model.empty) && !catProvs.length) return { nodes: [], edges: [] };
 
       const nodes = [];
       const edges = [];
-      const anyPulsing = Boolean(model.activity?.pulsing);
+      const anyPulsing = Boolean(model && model.activity?.pulsing);
+      const mergedProviders = [];
+      const seenProvIds = new Set();
+      for (const p of (model && Array.isArray(model.providers) ? model.providers : [])) {
+        seenProvIds.add(p.id);
+        mergedProviders.push(p);
+      }
+      for (const cp of catProvs) {
+        if (seenProvIds.has(cp.id)) continue;
+        seenProvIds.add(cp.id);
+        mergedProviders.push({
+          id: cp.id,
+          label: cp.label || cp.id,
+          isActive: Boolean(catalog && catalog.active && catalog.active.label === cp.id),
+          pulsing: false,
+          pulsingModels: [],
+          namedModels: cp.models || [],
+          sync: { stale: false, neverSynced: false },
+        });
+      }
+      const seenModelNodes = new Set();
 
       nodes.push({
         id: 'core:damar',
@@ -117,12 +293,12 @@
         isCore: true,
         radius: 19,
         color: '#e5c158',
-        pulseColor: '#20E5A0',
+        pulseColor: '#e5c158',
         active: anyPulsing,
         labelAlways: true,
       });
 
-      for (const p of model.providers) {
+      for (const p of mergedProviders) {
         const isStale = p.sync.stale || p.sync.neverSynced;
         const provId = 'prov:' + p.id;
         const provPulsing = Boolean(p.pulsing);
@@ -134,7 +310,7 @@
           group: 'provider',
           radius: provPulsing ? 14 : (p.isActive ? 12.5 : 10),
           color: isStale ? '#4e483e' : (p.isActive ? '#e5c158' : '#b38728'),
-          pulseColor: '#20E5A0',
+          pulseColor: '#e5c158',
           active: provPulsing,
           faded: isStale && !provPulsing,
           labelAlways: true,
@@ -149,15 +325,19 @@
           faded: isStale && !provPulsing,
           dashed: isStale,
           color: p.isActive ? '#f9e498' : '#d4af37',
-          pulseColor: '#20E5A0',
+          pulseColor: '#e5c158',
           restLength: 102,
           width: provPulsing ? 2 : (p.isActive ? 1.5 : 1.1),
         });
 
-        const satModels = p.namedModels.slice(0, 8);
+        const catProv = catalog?.providers.find(x => x.id === p.id);
+        const satModels = (catProv && catProv.models.length ? catProv.models : p.namedModels) || [];
         for (const mName of satModels) {
+          const mKey = String(mName || '').trim().toLowerCase();
+          if (!mKey || seenModelNodes.has(mKey)) continue;
+          seenModelNodes.add(mKey);
           const mdlId = `mdl:${p.id}:${mName}`;
-          const isConfiguredActive = p.isActive && mName === model.activeModel;
+          const isConfiguredActive = p.isActive && model && mName === model.activeModel;
           const isModelPulsing = pulsingModelsSet.has(mName);
 
           nodes.push({
@@ -165,8 +345,8 @@
             label: mName.split('/').pop().slice(0, 18),
             group: 'model',
             radius: isModelPulsing ? 7.5 : (isConfiguredActive ? 6 : 4.2),
-            color: isConfiguredActive ? '#20E5A0' : (isStale ? '#6e6659' : '#e5c158'),
-            pulseColor: '#20E5A0',
+            color: isConfiguredActive ? '#d4af37' : (isStale ? '#6e6659' : '#e5c158'),
+            pulseColor: '#e5c158',
             active: isModelPulsing,
             faded: isStale && !isModelPulsing,
             labelAlways: isConfiguredActive || isModelPulsing || satModels.length <= 4,
@@ -179,8 +359,8 @@
             target: mdlId,
             active: isModelPulsing,
             faded: isStale && !isModelPulsing,
-            color: isConfiguredActive ? '#20E5A0' : '#d4af37',
-            pulseColor: '#20E5A0',
+            color: isConfiguredActive ? '#f3e4b0' : '#d4af37',
+            pulseColor: '#e5c158',
             restLength: 60,
             width: isModelPulsing ? 1.7 : (isConfiguredActive ? 1.3 : 1),
           });
@@ -203,10 +383,11 @@
       inf.className = 'badge ' + (model.liveInference ? 'ok' : 'muted');
       inf.innerHTML = `<span class="dot"></span>Inferensi: ${model.liveInference ? 'Aktif' : 'Nonaktif'}`;
 
-      document.getElementById('kActive').textContent = model.activeModel ? model.activeModel.split('/').pop() : '—';
-      document.getElementById('kProv').textContent = model.connected ? String(model.providers.length) : '—';
-      document.getElementById('kCat').textContent = model.connected ? String(model.totalCatalogModels) : '—';
-      document.getElementById('kTok').textContent = model.usage?.totalTokens != null ? Number(model.usage.totalTokens).toLocaleString('id-ID') : '—';
+      document.getElementById('kActive').textContent = model.activeModel ? model.activeModel.split('/').pop() : '-';
+      const provCount = Math.max(model.providers.length, catalog && catalog.providers ? catalog.providers.length : 0);
+      document.getElementById('kProv').textContent = provCount ? String(provCount) : (model.connected ? '0' : '-');
+      document.getElementById('kCat').textContent = catalog && catalog.entries.length ? String(catalog.entries.length) : (model.connected ? String(model.totalCatalogModels) : '-');
+      document.getElementById('kTok').textContent = model.usage?.totalTokens != null ? Number(model.usage.totalTokens).toLocaleString('id-ID') : '-';
 
       document.getElementById('constMeta').textContent = model.activeModelMissing
         ? `Model ${model.activeModelMissing.model} tidak ada di katalog`
@@ -232,7 +413,7 @@
           const syncCls = p.sync.stale ? 'alert' : (p.sync.neverSynced ? 'muted' : 'ok');
           const syncTxt = p.sync.syncedAt ? (p.sync.stale ? 'STALE · ' : 'Segar · ') + formatAge(p.sync.syncedAt, now) : 'Belum sinkron';
           return `
-            <div class="row ${p.sync.stale ? 'faded' : ''}">
+            <div class="row ${p.sync.stale ? 'faded' : ''}" data-provider="${esc(p.id)}">
               <div class="row-top">
                 <span class="row-main">${esc(p.label)} ${p.isActive ? '<span class="badge ok" style="margin-left:4px;"><span class="dot"></span>Aktif</span>' : ''}</span>
                 <span class="badge ${syncCls}"><span class="dot"></span>${esc(syncTxt)}</span>
@@ -246,6 +427,9 @@
 
       document.getElementById('provMeta').textContent = model.asOf ? `Sinkron ${formatAge(model.asOf, now)}` : 'Menunggu snapshot';
       graphCtrl.setData(buildGraphData());
+      fillPicker();
+      wireProviderRows();
+      ensureCatalog();
 
       if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
       if (model.activity?.pulsing && !model.activity.activeTurns && !model.activity.activePandawaRuns) {
@@ -253,6 +437,15 @@
       }
     }
 
+    document.getElementById('activateBtn').addEventListener('click', activateSelected);
+    document.getElementById('modelPick').addEventListener('change', (ev) => {
+      const parts = String(ev.target.value || '').split('\u0001');
+      if (parts[0] && parts.length > 1) {
+        selectedModel = { provider: parts[0], model: parts.slice(1).join('\u0001') };
+        setMsg(`Dipilih: ${selectedModel.model} @ ${parts[0]}`);
+      }
+    });
+    loadCatalog();
     connect('models', renderAll);
   </script>
 </body>

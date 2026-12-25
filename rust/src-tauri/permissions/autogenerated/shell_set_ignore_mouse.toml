@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-set-ignore-mouse"
+description = "Enables the shell_set_ignore_mouse command without any pre-configured scope."
+commands.allow = ["shell_set_ignore_mouse"]
+
+[[permission]]
+identifier = "deny-shell-set-ignore-mouse"
+description = "Denies the shell_set_ignore_mouse command without any pre-configured scope."
+commands.deny = ["shell_set_ignore_mouse"]

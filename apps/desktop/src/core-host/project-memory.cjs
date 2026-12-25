@@ -7,7 +7,7 @@
 // the context block is delimited and says so. Recognisable credentials are refused. Export and clear are Owner actions.
 const crypto = require('node:crypto'), fs = require('node:fs'), path = require('node:path');
 const { hasCredential } = require('./cognitive.cjs');
-const MAX_NOTES = 50, MAX_TEXT = 400, DAY = 86400000;
+const MAX_NOTES = 50, MAX_TEXT = 2000, DAY = 86400000;
 const keyOf = root => path.resolve(root).toLowerCase();
 const words = s => new Set(String(s || '').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || []);
 const fence = s => s.replace(/<\/?project-memory>/gi, '');
@@ -15,7 +15,13 @@ const fence = s => s.replace(/<\/?project-memory>/gi, '');
 function createProjectMemory({ file, legacyFile = null, appendDurable, readJsonl, now = Date.now }) {
   const notes = new Map();   // root key -> Map(id -> { id, text, t })
   const bucket = k => { if (!notes.has(k)) notes.set(k, new Map()); return notes.get(k); };
-  const apply = r => { if (r.type === 'ADD') bucket(r.root).set(r.id, { id: r.id, text: r.text, t: r.t }); else if (r.type === 'FORGET') bucket(r.root).delete(r.id); };
+  const apply = r => {
+    if (r.type === 'ADD') bucket(r.root).set(r.id, { id: r.id, text: r.text, t: r.t });
+    else if (r.type === 'UPDATE') {
+      const cur = bucket(r.root).get(r.id);
+      if (cur) bucket(r.root).set(r.id, { ...cur, text: r.text, updatedAt: r.t });
+    } else if (r.type === 'FORGET') bucket(r.root).delete(r.id);
+  };
   if (legacyFile && path.resolve(legacyFile) !== path.resolve(file) && !fs.existsSync(file) && fs.existsSync(legacyFile)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     for (const r of readJsonl(legacyFile)) appendDurable(file, r);
@@ -33,6 +39,15 @@ function createProjectMemory({ file, legacyFile = null, appendDurable, readJsonl
       if (bucket(keyOf(root)).size >= MAX_NOTES) throw Object.assign(Error('PROJECT_MEMORY_FULL'), { status: 409 });
       const r = write({ type: 'ADD', root: keyOf(root), id: 'note_' + crypto.randomBytes(6).toString('hex'), text: clean });
       return { id: r.id, text: r.text };
+    },
+    update(root, id, text) {
+      const k = keyOf(root);
+      if (!bucket(k).has(id)) throw Object.assign(Error('NOTE_NOT_FOUND'), { status: 404 });
+      const clean = String(text ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, MAX_TEXT);
+      if (!clean) throw Object.assign(Error('NOTE_EMPTY'), { status: 400 });
+      if (hasCredential(clean)) throw Object.assign(Error('NOTE_CONTAINS_CREDENTIAL'), { status: 400 });
+      const r = write({ type: 'UPDATE', root: k, id, text: clean });
+      return { id: r.id, text: r.text, updatedAt: r.t };
     },
     forget(root, id) {
       if (!bucket(keyOf(root)).has(id)) throw Object.assign(Error('NOTE_NOT_FOUND'), { status: 404 });

@@ -107,8 +107,13 @@ class ServiceClient {
       if (failures > MAX_RECONNECTS) throw Object.assign(Error('TURN_STREAM_LOST'), { reason: String(lastError).slice(0, 40) });
       onReconnect?.({ attempt: failures, of: MAX_RECONNECTS, reason: lastError });
       await new Promise((resolve, reject) => {
-        const t = setTimeout(resolve, Math.min(4000, 250 * 2 ** (failures - 1)));
-        signal?.addEventListener('abort', () => { clearTimeout(t); reject(unavailable(Error('aborted'), signal, 0)); }, { once: true });
+        const abort = () => { clearTimeout(t); reject(unavailable(Error('aborted'), signal, 0)); };
+        const t = setTimeout(() => {
+          signal?.removeEventListener('abort', abort);
+          resolve();
+        }, Math.min(4000, 250 * 2 ** (failures - 1)));
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
       });
     }
   }
@@ -118,30 +123,38 @@ class ServiceClient {
     const token = JSON.parse(fs.readFileSync(path.join(this.sessionDirectory, 'credentials.json'), 'utf8')).owner;
     if (typeof token !== 'string' || !token || /[\r\n]/.test(token)) throw Error('INVALID_PRIVATE_CREDENTIAL');
     let response;
-    try { response = await this.transport(`${endpoint}${route}?from=${from}`, { redirect: 'error', headers: { authorization: 'Bearer ' + token, accept: 'text/event-stream' } }); }
-    catch (error) { throw unavailable(error, null, 0); }
-    if (response.status === 404) throw Object.assign(Error('TURN_EVENTS_NOT_FOUND'), { status: 404 });
-    if (!response.ok || !/^text\/event-stream/.test(response.headers.get('content-type') || '')) throw Error('TURN_EVENTS_UNAVAILABLE');
-    const decoder = new TextDecoder(); let buffer = '';
+    // Bound silence, not total time. Heartbeats keep long interactive turns alive.
+    const idle = new AbortController();
+    const watchdog = setTimeout(() => idle.abort(), 20000);
+    watchdog.unref?.();
     try {
-      for await (const chunk of response.body) {
-        buffer += decoder.decode(chunk, { stream: true });
-        if (buffer.length > 262144 && buffer.indexOf('\n\n') < 0) throw Error('TURN_EVENT_TOO_LARGE');
-        let i;
-        while ((i = buffer.indexOf('\n\n')) >= 0) {
-          const block = buffer.slice(0, i); buffer = buffer.slice(i + 2);
-          const line = block.split('\n').find(l => l.startsWith('data: ')); if (!line) continue;
-          let event; try { event = JSON.parse(line.slice(6)); } catch { throw Error('TURN_EVENT_MALFORMED'); }
-          if (!event || typeof event.type !== 'string' || !Number.isSafeInteger(event.seq)) throw Error('TURN_EVENT_MALFORMED');
-          await onEvent(event);
-          if (event.type === 'final') return event;
+      try { response = await this.transport(`${endpoint}${route}?from=${from}`, { signal:idle.signal, redirect: 'error', headers: { authorization: 'Bearer ' + token, accept: 'text/event-stream' } }); }
+      catch (error) { throw unavailable(error, null, 0); }
+      if (response.status === 404) throw Object.assign(Error('TURN_EVENTS_NOT_FOUND'), { status: 404 });
+      if (!response.ok || !/^text\/event-stream/.test(response.headers.get('content-type') || '')) throw Error('TURN_EVENTS_UNAVAILABLE');
+      const decoder = new TextDecoder(); let buffer = '';
+      try {
+        for await (const chunk of response.body) {
+          watchdog.refresh();
+          buffer = (buffer + decoder.decode(chunk, { stream: true })).replace(/\r\n/g, '\n');
+          if (buffer.length > 262144 && buffer.indexOf('\n\n') < 0) throw Error('TURN_EVENT_TOO_LARGE');
+          let i;
+          while ((i = buffer.indexOf('\n\n')) >= 0) {
+            const block = buffer.slice(0, i); buffer = buffer.slice(i + 2);
+            if (Buffer.byteLength(block) > 262144) throw Error('TURN_EVENT_TOO_LARGE');
+            const line = block.split('\n').find(l => l.startsWith('data:')); if (!line) continue;
+            let event; try { event = JSON.parse(line.slice(5)); } catch { throw Error('TURN_EVENT_MALFORMED'); }
+            if (!event || typeof event.type !== 'string' || !Number.isSafeInteger(event.seq)) throw Error('TURN_EVENT_MALFORMED');
+            await onEvent(event);
+            if (event.type === 'final') return event;
+          }
         }
+      } catch (error) {
+        if (['TURN_EVENT_MALFORMED', 'TURN_EVENT_TOO_LARGE'].includes(error.message)) throw error;
+        throw Object.assign(Error('TURN_STREAM_INTERRUPTED'), { reason: error.cause?.code || error.name });
       }
-    } catch (error) {
-      if (['TURN_EVENT_MALFORMED', 'TURN_EVENT_TOO_LARGE'].includes(error.message)) throw error;
-      throw Object.assign(Error('TURN_STREAM_INTERRUPTED'), { reason: error.cause?.code || error.name });
-    }
-    return null;
+      return null;
+    } finally { clearTimeout(watchdog); idle.abort(); }
   }
   // Live events of one Pandawa discussion (same SSE contract and bounds as turns). A broken stream resumes from the next
   // event a few times; then the discussion's durable record is read so the final state is still reported.

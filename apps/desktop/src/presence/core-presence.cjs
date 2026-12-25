@@ -186,6 +186,16 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
     }).catch(e => { mediaCache.error = reason(e); })
       .finally(() => { mediaCache.pending = false; mediaCache.at = Date.now(); });
   }
+  const financeSnapshot = find => find ? {
+    available: true,
+    connected: find.connected === true || find.terhubung === true,
+    source: typeof find.source === 'string' ? find.source : null,
+    entryCount: Number.isSafeInteger(find.entryCount) ? find.entryCount : (Array.isArray(find.entries) ? find.entries.length : 0),
+    totals: find.totals && typeof find.totals === 'object' ? find.totals : {},
+    entries: Array.isArray(find.entries) ? find.entries.slice(0, 20) : [],
+    note: typeof find.note === 'string' ? find.note.slice(0, 300) : null,
+    generatedAt: find.generatedAt ?? null,
+  } : null;
   let extrasCache = { at: 0, value: null };
   let projectsLiveCache = { at: 0, value: null };
   let slowPollCache = { at: 0, mataDewa: null, cyber: null, otomasi: null,
@@ -552,7 +562,14 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
     // Capabilities, Memory, Projects and Finance render REAL Core data, never
     // a bounce placeholder. Same stores Control reads. Cached 20 s.
     async extras() {
-      if (extrasCache.value && Date.now() - extrasCache.at < 20000) return extrasCache.value;
+      if (extrasCache.value && Date.now() - extrasCache.at < 20000) {
+        if (extrasCache.value.finance || Date.now() - extrasCache.at < 3000) return extrasCache.value;
+        // Retry just the missed ledger read instead of repeating the entire bundle.
+        const retry = await ownerGet('/api/r9/finance').catch(() => null);
+        const ledger = retry?.ok && retry.body?.success === true && retry.body.data;
+        if (ledger) extrasCache.value.finance = financeSnapshot(ledger);
+        return extrasCache.value;
+      }
       const memDbPath = resolvePersistentMemoryDb({
         dataRoot: dataRoot(),
         settingsFile: path.join(dataRoot(), 'profile', 'core-settings.json'),
@@ -628,16 +645,7 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
         },
         projects: projectsList,
         councilProjects: Array.isArray(councilProjd?.projects) ? councilProjd.projects : [],
-        finance: find ? {
-          available: true,
-          connected: find.connected === true || find.terhubung === true,
-          source: typeof find.source === 'string' ? find.source : null,
-          entryCount: Number.isSafeInteger(find.entryCount) ? find.entryCount : (Array.isArray(find.entries) ? find.entries.length : 0),
-          totals: find.totals && typeof find.totals === 'object' ? find.totals : {},
-          entries: Array.isArray(find.entries) ? find.entries.slice(0, 20) : [],
-          note: typeof find.note === 'string' ? find.note.slice(0, 300) : null,
-          generatedAt: find.generatedAt ?? null,
-        } : null,
+        finance: financeSnapshot(find),
         codeWorkspaces,
         memory: memd ? { memories: memd.memories?.total ?? null, entities: memd.entities?.total ?? null, documents: memd.documents?.total ?? null, embeddings: !!memd.embeddings?.available } : null,
         memoryGraph: memGraph || null,

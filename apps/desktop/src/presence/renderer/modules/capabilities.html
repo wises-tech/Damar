@@ -15,9 +15,9 @@
       letter-spacing: 0.05em;
       text-transform: uppercase;
     }
-    .phase.Thought { background: rgba(57, 198, 237, 0.14); color: #9ce6fa; }
+    .phase.Thought { background: rgba(184, 164, 114, 0.16); color: #e6d5a3; }
     .phase.Action { background: rgba(229, 193, 88, 0.18); color: var(--gold-pale); }
-    .phase.Observation { background: rgba(32, 229, 160, 0.14); color: #9cf5d5; }
+    .phase.Observation { background: rgba(212, 175, 55, 0.14); color: #f3e4b0; }
     .ctrl-tag {
       font-size: 9.5px;
       padding: 1px 6px;
@@ -25,7 +25,88 @@
       border: 1px solid rgba(212, 175, 55, 0.24);
       color: var(--text-secondary);
     }
-    .side-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+    .side-col { display: flex; flex-direction: column; gap: clamp(8px, 1vw, 12px); min-height: 0; }
+    .side-col .panel { min-height: 180px; }
+    .cap-tools { display: flex; gap: 6px; align-items: center; padding: 0 0 2px; flex-wrap: wrap; }
+    .cap-tools input, .cap-tools select {
+      background: rgba(8, 9, 12, 0.72); color: var(--text-primary);
+      border: 1px solid rgba(212, 175, 55, 0.22); border-radius: 6px;
+      font-size: 11px; padding: 5px 7px; min-width: 0;
+    }
+    .cap-tools input { flex: 1 1 140px; }
+    .cap-tools select { flex: 0 1 108px; }
+    .cap-tags { display: flex; gap: 5px; flex-wrap: wrap; padding: 0 0 5px; }
+    .cap-tag {
+      font-size: 9.5px; padding: 2px 7px; border-radius: 99px;
+      border: 1px solid rgba(212, 175, 55, 0.24); color: var(--text-secondary);
+      background: transparent; cursor: pointer;
+    }
+    .cap-tag.active { background: rgba(212, 175, 55, 0.16); color: var(--gold-pale); border-color: var(--gold-imperial); }
+    .cap-detail {
+      margin: 0 0 6px; padding: 8px 9px; border-radius: 7px;
+      background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(212, 175, 55, 0.16);
+      font-size: 10.5px; color: var(--text-secondary); display: none;
+    }
+    .cap-detail.on { display: block; }
+    .cap-detail-title { color: var(--text-primary); font-weight: 700; font-size: 11.5px; word-break: break-word; }
+    .cap-detail-desc { margin-top: 3px; line-height: 1.38; word-break: break-word; }
+    .cap-detail-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .cap-btn {
+      border: 1px solid rgba(212, 175, 55, 0.3); background: rgba(212, 175, 55, 0.08);
+      color: var(--gold-pale); border-radius: 5px; font-size: 10px; padding: 3px 8px; cursor: pointer;
+    }
+    .cap-btn:hover:not(:disabled) { border-color: var(--gold-pale); background: rgba(212, 175, 55, 0.2); }
+    .cap-btn:disabled { opacity: 0.45; cursor: default; }
+    .cap-row {
+      width: 100%; text-align: left; background: transparent; border: 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.045); color: inherit;
+      padding: 7px 10px; cursor: pointer; display: block;
+      border-left: 2px solid transparent;
+    }
+    .cap-row:hover { background: rgba(212, 175, 55, 0.055); }
+    .cap-row.selected { background: rgba(212, 175, 55, 0.10); border-left-color: var(--gold-imperial); }
+    .cap-row.faded { opacity: 0.68; }
+    .cap-row .row-main { font-size: 11.5px; }
+    .cap-row .row-sub { font-size: 10px; overflow-wrap: anywhere; }
+    .cap-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0 0; font-size: 10px; color: var(--text-secondary); flex-wrap: wrap; }
+    .cap-pager button { margin: 0; }
+
+    /* Graph stage */
+    .graph-panel .canvas-box { min-height: clamp(300px, 42vh, 520px); }
+    .graph-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; z-index: 2; }
+    .graph-tool { padding: 2px 8px; font-size: 12px; line-height: 1.3; min-width: 26px; background: rgba(13, 13, 17, 0.82); }
+    .graph-hint {
+      position: absolute; left: 10px; bottom: 7px; font-size: 10px;
+      color: rgba(166, 157, 142, 0.82); pointer-events: none;
+      background: rgba(7, 7, 9, 0.55); padding: 2px 6px; border-radius: 5px;
+    }
+    .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-secondary); align-items: center; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .swatch { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .swatch.line { width: 14px; height: 2px; border-radius: 2px; }
+
+    /* Transfer strip + ReAct stream */
+    .transfer-strip {
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 7px 9px; border-radius: 8px;
+      background: rgba(13, 13, 17, 0.72);
+      border: 1px solid rgba(212, 175, 55, 0.18);
+      font-size: 11px;
+    }
+    .transfer-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .transfer-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .transfer-row.live .transfer-dot { background: var(--gold-imperial); box-shadow: 0 0 8px rgba(229, 193, 88, 0.8); }
+    .transfer-text { color: var(--text-secondary); overflow-wrap: anywhere; }
+    .transfer-row.live .transfer-text { color: var(--gold-pale); font-weight: 600; }
+    .transfer-msg { font-size: 10.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+    .react-panel .list { min-height: 90px; max-height: clamp(150px, 24vh, 260px); }
+    .catalog-panel .list { min-height: 140px; }
+    .react-row.cap-live { border-color: rgba(249, 228, 152, 0.42); }
+
+    @media (max-width: 980px) {
+      .graph-panel .canvas-box { min-height: 280px; }
+      .side-col .panel { min-height: 160px; }
+    }
   </style>
 </head>
 <body>
@@ -43,45 +124,71 @@
     </header>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kTools">—</div><div class="kpi-lbl">Tool Terpapar</div></div>
-      <div class="kpi"><div class="kpi-val" id="kMcp">—</div><div class="kpi-lbl">Server MCP</div></div>
-      <div class="kpi"><div class="kpi-val" id="kPlug">—</div><div class="kpi-lbl">Plugin &amp; Skill</div></div>
-      <div class="kpi"><div class="kpi-val" id="kLit">—</div><div class="kpi-lbl">Simpul Aktif</div></div>
+      <div class="kpi"><div class="kpi-val" id="kTools">-</div><div class="kpi-lbl">Tool</div></div>
+      <div class="kpi"><div class="kpi-val" id="kMcp">-</div><div class="kpi-lbl">MCP Berjalan</div></div>
+      <div class="kpi"><div class="kpi-val" id="kPlug">-</div><div class="kpi-lbl">Plugin Bawaan</div></div>
+      <div class="kpi"><div class="kpi-val" id="kSkill">-</div><div class="kpi-lbl">Skill Bawaan</div></div>
+      <div class="kpi"><div class="kpi-val" id="kLit">-</div><div class="kpi-lbl">Simpul Aktif</div></div>
     </section>
 
     <main class="grid grid-2">
       <!-- Left: Obsidian Force-Directed Capability Graph -->
-      <section class="panel">
+      <section class="panel graph-panel">
         <div class="panel-head">
           <span class="panel-title">Graf Kemampuan</span>
+          <div class="legend">
+            <span><i class="swatch" style="background:#e5c158"></i>Hub registry</span>
+            <span><i class="swatch" style="background:#f9e498"></i>Aktif / transfer</span>
+            <span><i class="swatch line" style="background:#d4af37"></i>Tepi</span>
+          </div>
         </div>
         <div class="canvas-box">
-          <canvas id="capGraphCanvas"></canvas>
+          <canvas id="capGraphCanvas" aria-label="Graf kemampuan Damar"></canvas>
+          <div class="graph-tools">
+            <button class="btn graph-tool" type="button" data-zoom="in" title="Perbesar graf" aria-label="Perbesar graf">+</button>
+            <button class="btn graph-tool" type="button" data-zoom="out" title="Perkecil graf" aria-label="Perkecil graf">−</button>
+            <button class="btn graph-tool" type="button" data-zoom="reset" title="Reset tampilan graf" aria-label="Reset tampilan graf">⟲</button>
+          </div>
+          <div class="graph-hint">Klik simpul atau katalog untuk detail · seret untuk geser · gulir untuk zoom</div>
         </div>
       </section>
 
       <!-- Right: Live ReAct Stream + Catalog -->
       <div class="side-col">
-        <section class="panel" style="flex:1.1;">
+        <section class="panel react-panel">
           <div class="panel-head">
             <span class="panel-title">Aliran ReAct</span>
             <span class="panel-sub" id="reactCount">0 langkah</span>
           </div>
+          <div class="transfer-strip" id="transferStatus"></div>
           <div class="list" id="reactList"></div>
         </section>
 
-        <section class="panel" style="flex:0.9;">
+        <section class="panel catalog-panel">
           <div class="panel-head">
             <span class="panel-title">Katalog Kemampuan</span>
-            <span class="panel-sub" id="nodeCount">0 simpul</span>
+            <span class="panel-sub" id="nodeCount">0 item</span>
           </div>
+          <div class="cap-tools">
+            <input id="capSearch" type="search" autocomplete="off" placeholder="Cari nama atau deskripsi..." aria-label="Cari kemampuan" />
+            <select id="capGroup" aria-label="Jenis kemampuan">
+              <option value="all">Semua</option>
+              <option value="skill">Skill</option>
+              <option value="plugin">Plugin</option>
+              <option value="tool">Tool</option>
+              <option value="mcp">MCP</option>
+            </select>
+          </div>
+          <div class="cap-tags" id="capTags"></div>
+          <div class="cap-detail" id="capDetail"></div>
           <div class="list" id="capList"></div>
+          <div class="cap-pager" id="capPager"></div>
         </section>
       </div>
     </main>
 
     <footer class="prov-bar">
-      <span>/api/r9/kapabilitas · /api/r9/activity</span>
+      <span>/api/r9/kapabilitas · /api/r9/skills · /api/presence</span>
       <span class="mono" id="provMeta">Menunggu Core…</span>
     </footer>
   </div>
@@ -98,156 +205,833 @@
     let lastTruth = null;
     let model = null;
     let settleTimer = null;
+    let selectedKey = null;
+    let liveKap = null;
+    let actionBusy = false;
+    let transferMsg = '';
+    let transferMsgTone = '';
+    let pollInFlight = false;
+    let capEvents = [];
+    const capEventKeys = new Set();
+    const localEnabled = new Map();
+    const registry = { loaded: false, loading: false, error: null, skills: [], total: 0 };
+    const listState = { q: '', group: 'all', source: null, bucket: null, page: 0, pageSize: 80 };
+    const BUCKETS = [
+      { id: 'num', label: '#', chars: '' },
+      { id: 'A-C', label: 'A-C', chars: 'ABC' },
+      { id: 'D-F', label: 'D-F', chars: 'DEF' },
+      { id: 'G-I', label: 'G-I', chars: 'GHI' },
+      { id: 'J-L', label: 'J-L', chars: 'JKL' },
+      { id: 'M-O', label: 'M-O', chars: 'MNO' },
+      { id: 'P-R', label: 'P-R', chars: 'PQR' },
+      { id: 'S-U', label: 'S-U', chars: 'STU' },
+      { id: 'V-Z', label: 'V-Z', chars: 'VWXYZ' },
+    ];
+
+    function formatNum(n) {
+      const v = Number(n);
+      if (!Number.isFinite(v)) return '-';
+      return v.toLocaleString('id-ID');
+    }
+
+    function bucketFor(id) {
+      const first = String(id || '').trim().charAt(0).toUpperCase();
+      const hit = BUCKETS.find(b => b.chars.includes(first));
+      return hit ? hit.id : 'num';
+    }
 
     const graphCtrl = mountObsidianGraph(document.getElementById('capGraphCanvas'), {
-      physics: { repulsion: 2600, defaultRestLength: 96, centerPull: 0.008, anchorPull: 0.06, driftAmp: 0.055 },
-      emptyText: () => (model?.connected ? 'Belum ada simpul kapabilitas' : 'Menunggu Core…'),
+      physics: { repulsion: 2000, defaultRestLength: 76, centerPull: 0.0075, anchorPull: 0.08, springK: 0.024, driftAmp: 0.045 },
+      emptyText: () => (model?.connected ? 'Belum ada simpul kapabilitas' : 'Menunggu Core...'),
+      onSelect: (node) => {
+        const d = node?.data || null;
+        if (!d) { selectedKey = null; renderDetail(); renderCatalog(); return; }
+        if (d.kind === 'core') { selectedKey = null; renderDetail(); renderCatalog(); renderGraph(fullRegistry()); return; }
+        if (d.kind === 'skillhub') {
+          listState.group = 'skill';
+          listState.source = null;
+          listState.bucket = d.bucket || null;
+          listState.page = 0;
+          selectedKey = null;
+          syncControls();
+          renderDetail();
+          renderCatalog();
+          renderGraph(fullRegistry());
+          return;
+        }
+        if (d.kind === 'hub') {
+          listState.group = d.group || 'all';
+          listState.source = d.source || null;
+          listState.bucket = null;
+          listState.page = 0;
+          selectedKey = null;
+          syncControls();
+          renderDetail();
+          renderCatalog();
+          renderGraph(fullRegistry());
+          return;
+        }
+        if (d.kind && d.id) {
+          selectedKey = d.kind + ':' + d.id;
+          renderDetail();
+          renderCatalog();
+          renderGraph(fullRegistry());
+        }
+      },
     });
 
-    function buildGraphData() {
-      if (!model || !model.nodes.length) return { nodes: [], edges: [] };
+    document.querySelectorAll('[data-zoom]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!graphCtrl) return;
+        const act = btn.dataset.zoom;
+        if (act === 'in') graphCtrl.zoomBy(1.2);
+        else if (act === 'out') graphCtrl.zoomBy(0.83);
+        else graphCtrl.resetView();
+      });
+    });
 
+    async function getJson(path, opts) {
+      const res = await fetch(path, Object.assign({ cache: 'no-store' }, opts || {}));
+      let data = {};
+      let raw = {};
+      try { raw = await res.json(); } catch {}
+      data = raw && raw.data !== undefined ? raw.data : raw;
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    async function fetchAllSkills() {
+      const first = await getJson('/api/r9/skills?limit=500&offset=0');
+      const total = Math.max(0, Number(first.total || first.filteredTotal || 0));
+      let rows = Array.isArray(first.skills) ? first.skills.slice() : [];
+      const jobs = [];
+      for (let off = rows.length; off < total; off += 500) {
+        jobs.push(getJson('/api/r9/skills?limit=500&offset=' + off));
+      }
+      const chunks = await Promise.all(jobs);
+      for (const chunk of chunks) rows = rows.concat(Array.isArray(chunk.skills) ? chunk.skills : []);
+      return { skills: rows, total: Math.max(total, rows.length) };
+    }
+
+    async function refreshRegistry() {
+      if (registry.loading) return;
+      registry.loading = true;
+      registry.error = null;
+      try {
+        const [skills, kap] = await Promise.all([
+          fetchAllSkills(),
+          getJson('/api/r9/kapabilitas?skills=1').catch(() => null),
+        ]);
+        registry.skills = skills.skills;
+        registry.total = skills.total;
+        registry.loaded = true;
+        if (kap) liveKap = kap;
+      } catch (e) {
+        registry.error = String(e && e.message || e);
+      } finally {
+        registry.loading = false;
+      }
+      if (lastTruth) renderAll(lastTruth);
+    }
+
+    // Merge real Core capability events from the Presence bridge and /api/presence
+    // so skill/plugin transfers show up promptly without waiting for the 20s poll.
+    function absorbCapabilityEvents(list) {
+      let changed = false;
+      for (const ev of (Array.isArray(list) ? list : [])) {
+        if (!ev || !ev.capability || !ev.capabilityId) continue;
+        const key = [ev.seq ?? '', ev.capability, ev.capabilityId, ev.phase ?? ''].join('|');
+        if (capEventKeys.has(key)) continue;
+        capEventKeys.add(key);
+        capEvents.push(ev);
+        changed = true;
+      }
+      if (capEvents.length > 60) capEvents = capEvents.slice(-60);
+      return changed;
+    }
+
+    function mergedActivityEvents() {
+      const base = Array.isArray(lastTruth?.activityEvents) ? lastTruth.activityEvents : [];
+      const seen = new Set();
+      const out = [];
+      for (const ev of base.concat(capEvents)) {
+        if (!ev) continue;
+        const key = (ev.capability && ev.capabilityId)
+          ? [ev.seq ?? '', ev.capability, ev.capabilityId, ev.phase ?? ''].join('|')
+          : [ev.seq ?? '', ev.kind || '', ev.at ?? '', ev.tool || '', ev.file || ''].join('|');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(ev);
+      }
+      return out;
+    }
+
+    function activeCapabilityMap() {
+      const events = mergedActivityEvents().filter(ev => ev && ev.capability && ev.capabilityId);
+      const latest = new Map();
+      for (const ev of events) {
+        const key = String(ev.capability).toLowerCase() + ':' + String(ev.capabilityId).toLowerCase();
+        const at = Number(ev.at) || 0;
+        const prev = latest.get(key);
+        if (!prev || at >= prev.at) {
+          latest.set(key, { capability: String(ev.capability), id: String(ev.capabilityId), name: String(ev.name || ev.capabilityId), phase: String(ev.phase || ''), at });
+        }
+      }
+      const now = Date.now();
+      const out = new Map();
+      for (const [key, v] of latest) {
+        const live = v.phase === 'start' || (v.phase === 'done' && now - v.at >= 0 && now - v.at <= 1800);
+        if (live) out.set(key, v);
+      }
+      return out;
+    }
+
+    async function pollCapabilityEvents() {
+      if (document.hidden || pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const r = await fetch('/api/presence', { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json().catch(() => null);
+          const evs = j && j.view && j.view.activity ? j.view.activity.capabilityEvents : null;
+          const changed = absorbCapabilityEvents(evs);
+          if (changed && lastTruth) renderAll(lastTruth);
+        }
+      } catch {}
+      finally { pollInFlight = false; }
+    }
+    setInterval(pollCapabilityEvents, 1500);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollCapabilityEvents(); });
+
+    let regCache = { key: '', value: null };
+    function fullRegistry() {
+      const cacheKey = [
+        registry.loaded ? registry.total : -1,
+        registry.skills.length,
+        model ? model.totalCalls : -1,
+        model ? model.pulsingNodesCount : -1,
+        lastTruth?.presence?.asOf || '',
+        capEvents.length,
+        capEvents.length ? (capEvents[capEvents.length - 1].seq || '') : '',
+        localEnabled.size,
+      ].join('|');
+      if (regCache.value && regCache.key === cacheKey) return regCache.value;
+      const base = liveKap || lastTruth?.extras?.kapabilitas || {};
+      const skills = registry.loaded ? registry.skills : (Array.isArray(base.skills) ? base.skills : []);
+      const plugins = Array.isArray(base.plugins) ? base.plugins : [];
+      const tools = Array.isArray(base.tools) ? base.tools : [];
+      const mcpServers = Array.isArray(base.mcpServers) ? base.mcpServers : [];
+      const skillsTotal = registry.loaded ? registry.total : (Number(base.skillsTotal) || skills.length);
+      const modelByKey = new Map((model?.nodes || []).map(n => [String(n.id || '').toLowerCase(), n]));
+      const trace = capabilityTrace();
+      const items = [];
+      for (const sk of skills) {
+        const id = sk.id || sk.name;
+        const key = 'skill:' + id;
+        const override = localEnabled.get(key);
+        const enabled = override != null ? override : sk.enabled !== false;
+        const mn = modelByKey.get(key.toLowerCase());
+        const tr = traceFor(trace, 'skill', id, sk.name);
+        items.push({
+          kind: 'skill', id, key, name: sk.name || id,
+          description: sk.description || '', source: sk.source || 'disk',
+          path: sk.path || '', enabled, running: enabled,
+          invokedCount: (mn?.invokedCount || 0) + tr.count,
+          pulsing: Boolean(mn?.pulsing || tr.pulsing),
+        });
+      }
+      for (const p of plugins) {
+        const id = p.id || p.name;
+        const key = 'plugin:' + id;
+        const override = localEnabled.get(key);
+        const enabled = override != null ? override : p.enabled !== false;
+        const mn = modelByKey.get(key.toLowerCase());
+        const tr = traceFor(trace, 'plugin', id, p.name);
+        items.push({
+          kind: 'plugin', id, key, name: p.name || id,
+          description: p.description || '', source: p.source || 'builtin',
+          path: p.path || '', version: p.version || '',
+          enabled, running: enabled && p.loaded !== false,
+          toolCount: p.toolCount || 0,
+          invokedCount: (mn?.invokedCount || 0) + tr.count,
+          pulsing: Boolean(mn?.pulsing || tr.pulsing),
+        });
+      }
+      for (const t of tools) {
+        const id = t.id || t.name;
+        const key = 'tool:' + id;
+        const mn = modelByKey.get(key.toLowerCase());
+        items.push({
+          kind: 'tool', id, key, name: t.name || id,
+          description: t.description || '', source: t.source || 'core',
+          enabled: t.enabled !== false, running: t.enabled !== false,
+          invokedCount: mn?.invokedCount || 0, pulsing: Boolean(mn?.pulsing),
+        });
+      }
+      for (const s of mcpServers) {
+        const id = s.id;
+        const key = 'mcp:' + id;
+        const mn = modelByKey.get(key.toLowerCase());
+        const mcpTools = Array.isArray(s.tools) ? s.tools : [];
+        items.push({
+          kind: 'mcp', id, key, name: id,
+          description: mcpTools.length ? ('Tool: ' + mcpTools.join(', ')) : 'Server MCP',
+          source: s.transport || 'http', path: s.url || '',
+          enabled: s.running !== false, running: s.running === true,
+          toolCount: mcpTools.length,
+          invokedCount: mn?.invokedCount || 0, pulsing: Boolean(mn?.pulsing),
+        });
+        for (const toolName of mcpTools) {
+          items.push({
+            kind: 'mcp', id: id + ':' + toolName, key: 'mcp:' + id + ':' + toolName,
+            name: toolName, description: 'Tool MCP pada server ' + id,
+            source: s.transport || 'http', path: s.url || '',
+            enabled: s.running !== false, running: s.running === true,
+            invokedCount: 0, pulsing: Boolean(mn?.pulsing), parent: key,
+          });
+        }
+      }
+      const value = { skills, plugins, tools, mcpServers, skillsTotal, items, trace, modelByKey };
+      regCache = { key: cacheKey, value };
+      return value;
+    }
+
+    function capabilityTrace() {
+      const events = mergedActivityEvents().filter(ev => ev && ev.capability && ev.capabilityId);
+      const state = new Map();
+      const counts = new Map();
+      const now = Date.now();
+      for (const ev of events) {
+        const key = String(ev.capability).toLowerCase() + ':' + String(ev.capabilityId).toLowerCase();
+        const at = Date.parse(ev.at);
+        if (ev.phase === 'start') {
+          counts.set(key, (counts.get(key) || 0) + 1);
+          state.set(key, { active: true, endedAt: null, at: Number.isFinite(at) ? at : now });
+        } else if (ev.phase === 'done') {
+          state.set(key, { active: false, endedAt: Number.isFinite(at) ? at : now, at: Number.isFinite(at) ? at : now });
+        }
+      }
+      return { state, counts, now };
+    }
+
+    function traceFor(trace, kind, ...ids) {
+      let count = 0, pulsing = false, lastAt = null;
+      for (const raw of ids) {
+        if (!raw) continue;
+        const key = String(kind).toLowerCase() + ':' + String(raw).toLowerCase();
+        const st = trace.state.get(key);
+        if (st) {
+          if (st.at && (!lastAt || st.at > lastAt)) lastAt = st.at;
+          const settling = st.endedAt != null && trace.now - st.endedAt >= 0 && trace.now - st.endedAt <= 1800;
+          if (st.active || settling) pulsing = true;
+        }
+        count += trace.counts.get(key) || 0;
+      }
+      return { count, pulsing, lastAt };
+    }
+
+    function filteredItems(reg, includeBucket) {
+      let rows = reg.items.slice();
+      if (listState.group !== 'all') rows = rows.filter(i => i.kind === listState.group);
+      if (listState.source) rows = rows.filter(i => String(i.source || '').toLowerCase() === listState.source);
+      if (includeBucket && listState.bucket && listState.group === 'skill') {
+        rows = rows.filter(i => i.kind === 'skill' && bucketFor(i.id) === listState.bucket);
+      }
+      const terms = listState.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (terms.length) {
+        rows = rows.filter(i => {
+          const hay = (i.name + ' ' + i.id + ' ' + i.description + ' ' + i.source).toLowerCase();
+          return terms.every(t => hay.includes(t));
+        });
+      }
+      return rows;
+    }
+
+    // Cluster hierarchy: core Damar -> registry hubs (plugin bawaan/pengguna, tool, skill, MCP)
+    // -> skill letter buckets -> only active / invoked / selected items. Never fabricates nodes.
+    function buildGraphData(reg) {
       const nodes = [];
       const edges = [];
+      const keySet = new Set(['core:damar']);
+      const activeCaps = activeCapabilityMap();
+      const sum = model?.summary || {};
+      const skillsTotal = sum.skillsTotal != null ? Number(sum.skillsTotal) : reg.skillsTotal;
+      const pBuiltin = sum.pluginBuiltin != null ? Number(sum.pluginBuiltin) : reg.plugins.filter(p => String(p.source || 'builtin').toLowerCase() === 'builtin').length;
+      const pUser = sum.pluginUser != null ? Number(sum.pluginUser) : reg.plugins.filter(p => String(p.source || '').toLowerCase() === 'user').length;
+      const toolsTotal = sum.toolsTotal != null ? Number(sum.toolsTotal) : reg.tools.length;
+      const mcpList = reg.mcpServers;
+      const anyPulse = Boolean(model?.isPulsing || activeCaps.size > 0);
 
-      // Simpul inti graf kemampuan bernama "Damar"
       nodes.push({
-        id: 'core:damar',
-        label: 'Damar',
-        group: 'core',
-        isCore: true,
-        radius: 20,
-        color: '#e5c158',
-        pulseColor: '#20E5A0',
-        active: Boolean(model.isPulsing),
-        labelAlways: true,
+        id: 'core:damar', label: 'Damar', group: 'core', isCore: true, radius: 19,
+        color: '#e5c158', pulseColor: '#e5c158', active: anyPulse, faded: false,
+        labelAlways: true, anchorX: 0.5, anchorY: 0.48,
+        data: { kind: 'core', id: 'damar' },
       });
 
-      const capNodes = model.nodes.slice(0, 32);
-      const presentIds = new Set(['core:damar']);
-      for (const n of capNodes) {
-        const isPulsing = Boolean(n.pulsing);
-        const col = n.group === 'mcp' ? '#e5c158' : (n.group === 'plugin' ? '#39C6ED' : '#a69d8e');
-        nodes.push({
-          id: n.id,
-          label: String(n.name).slice(0, 18) + (n.invoked ? ` (${n.invokedCount})` : ''),
-          group: n.group,
-          radius: isPulsing ? 9.5 : (n.invoked ? 7.5 : 5.5),
-          color: n.invoked ? '#20E5A0' : col,
-          pulseColor: '#20E5A0',
-          active: isPulsing,
-          faded: !n.invoked && !isPulsing,
-          labelAlways: isPulsing || n.invoked,
-          data: n,
-        });
-        presentIds.add(n.id);
-
-        edges.push({
-          id: `damar->${n.id}`,
-          source: 'core:damar',
-          target: n.id,
-          active: isPulsing,
-          faded: !n.invoked && !isPulsing,
-          dashed: !n.invoked && !isPulsing,
-          color: n.invoked ? '#f9e498' : '#6e6659',
-          pulseColor: '#20E5A0',
-          restLength: n.group === 'mcp' ? 92 : (n.group === 'plugin' ? 106 : 118),
-          width: isPulsing ? 1.8 : (n.invoked ? 1.35 : 1),
+      // Root children (hubs + MCP server nodes) get explicit cluster anchors.
+      const rootSpecs = [];
+      if (pBuiltin > 0) {
+        rootSpecs.push({ id: 'hub:plugins-builtin', label: `Plugin Bawaan ${pBuiltin}`, kind: 'hub', group: 'plugin', source: 'builtin', color: '#b8a472', radius: 11, data: { kind: 'hub', group: 'plugin', source: 'builtin' } });
+      }
+      if (pUser > 0) {
+        rootSpecs.push({ id: 'hub:plugins-user', label: `Plugin Pengguna ${pUser}`, kind: 'hub', group: 'plugin', source: 'user', color: '#a69d8e', radius: 10, data: { kind: 'hub', group: 'plugin', source: 'user' } });
+      }
+      for (const s of mcpList) {
+        const it = reg.items.find(x => x.key === 'mcp:' + s.id);
+        const pulse = Boolean(it?.pulsing);
+        rootSpecs.push({
+          id: 'mcp:' + s.id, label: String('MCP ' + s.id).slice(0, 22), kind: 'mcp', color: '#e5c158', radius: pulse ? 11 : 9,
+          active: pulse, item: it, data: { kind: 'mcp', id: s.id },
         });
       }
-
-      // Real files touched during Core activity (never fabricated)
-      for (const f of (model.activeFiles || []).slice(0, 10)) {
-        const parent = presentIds.has(f.parentId) ? f.parentId : 'core:damar';
-        const isPulsing = Boolean(f.pulsing);
+      if (toolsTotal > 0) {
+        rootSpecs.push({ id: 'hub:tools', label: `Tool ${toolsTotal}`, kind: 'hub', group: 'tool', color: '#d4af37', radius: 11, data: { kind: 'hub', group: 'tool' } });
+      }
+      if (skillsTotal > 0) {
+        rootSpecs.push({ id: 'hub:skills', label: `Skill ${formatNum(skillsTotal)}`, kind: 'hub', group: 'skill', color: '#e5c158', radius: 13, data: { kind: 'hub', group: 'skill' } });
+      }
+      const slotSets = {
+        1: [[0.5, 0.72]],
+        2: [[0.3, 0.62], [0.7, 0.62]],
+        3: [[0.24, 0.36], [0.76, 0.36], [0.5, 0.76]],
+        4: [[0.22, 0.34], [0.78, 0.34], [0.32, 0.76], [0.7, 0.72]],
+        5: [[0.2, 0.32], [0.8, 0.32], [0.2, 0.72], [0.5, 0.76], [0.8, 0.74]],
+        6: [[0.18, 0.3], [0.5, 0.22], [0.82, 0.3], [0.22, 0.74], [0.5, 0.8], [0.8, 0.74]],
+      };
+      const slots = slotSets[rootSpecs.length] || slotSets[6];
+      rootSpecs.forEach((sp, idx) => {
+        const pos = slots[idx] || { x: 0.5, y: 0.75 };
+        keySet.add(sp.id);
         nodes.push({
-          id: f.id,
-          label: String(f.name).slice(0, 20),
-          group: 'file',
-          radius: isPulsing ? 6.5 : 4.5,
-          color: '#39C6ED',
-          pulseColor: '#39C6ED',
-          active: isPulsing,
-          faded: !isPulsing,
-          labelAlways: isPulsing,
-          data: f,
+          id: sp.id, label: sp.label, group: sp.kind === 'hub' ? 'hub' : 'mcp',
+          radius: sp.radius, color: sp.active ? '#e5c158' : sp.color, pulseColor: '#e5c158',
+          active: Boolean(sp.active), faded: false, labelAlways: true,
+          anchorX: pos[0], anchorY: pos[1],
+          data: sp.data,
         });
         edges.push({
-          id: `${parent}->${f.id}`,
-          source: parent,
-          target: f.id,
-          active: isPulsing,
-          faded: !isPulsing,
-          dashed: !isPulsing,
-          color: '#39C6ED',
-          pulseColor: '#39C6ED',
-          pulseDir: f.kind === 'read' ? -1 : 1,
-          restLength: 62,
-          width: isPulsing ? 1.5 : 1,
+          id: 'core:damar->' + sp.id, source: 'core:damar', target: sp.id,
+          active: Boolean(sp.active), faded: false, dashed: false,
+          color: sp.active ? '#f9e498' : '#d4af37', pulseColor: '#e5c158',
+          restLength: 122, width: sp.active ? 1.7 : 1.05, strength: 1.25,
         });
+      });
+      if (mcpList.length) {
+        const it = reg.items.find(x => x.key === 'mcp:' + mcpList[0].id);
+        if (it?.pulsing) {
+          const n = nodes.find(x => x.id === 'mcp:' + mcpList[0].id);
+          if (n) n.active = true;
+        }
       }
 
+      // Skill buckets under hub:skills once the full registry is loaded
+      const bucketCounts = new Map();
+      for (const sk of reg.skills) {
+        const b = bucketFor(sk.id || sk.name);
+        bucketCounts.set(b, (bucketCounts.get(b) || 0) + 1);
+      }
+      const bucketIds = new Map();
+      if (keySet.has('hub:skills') && registry.loaded) {
+        for (const b of BUCKETS) {
+          const count = bucketCounts.get(b.id) || 0;
+          if (!count) continue;
+          const id = 'skillhub:' + b.id;
+          keySet.add(id);
+          bucketIds.set(b.id, id);
+          nodes.push({
+            id, label: `${b.label} ${formatNum(count)}`, group: 'skillhub', radius: 7.5,
+            color: '#d4af37', pulseColor: '#e5c158', active: false, faded: false,
+            labelAlways: true, anchorX: null, anchorY: null,
+            data: { kind: 'skillhub', id, bucket: b.id },
+          });
+          edges.push({
+            id: 'hub:skills->' + id, source: 'hub:skills', target: id,
+            active: false, faded: false, dashed: false,
+            color: '#d4af37', pulseColor: '#e5c158',
+            restLength: 70, width: 0.85, strength: 1.15,
+          });
+        }
+      }
+
+      const parentFor = (item) => {
+        if (item.kind === 'skill') {
+          const bid = bucketIds.get(bucketFor(item.id));
+          return bid || (keySet.has('hub:skills') ? 'hub:skills' : 'core:damar');
+        }
+        if (item.kind === 'plugin') {
+          return String(item.source || 'builtin').toLowerCase() === 'user'
+            ? (keySet.has('hub:plugins-user') ? 'hub:plugins-user' : 'core:damar')
+            : (keySet.has('hub:plugins-builtin') ? 'hub:plugins-builtin' : 'core:damar');
+        }
+        if (item.kind === 'tool') return keySet.has('hub:tools') ? 'hub:tools' : 'core:damar';
+        if (item.kind === 'mcp') return keySet.has('mcp:' + item.id) ? 'mcp:' + item.id : 'core:damar';
+        return 'core:damar';
+      };
+
+      const addChild = (item, forceLabel) => {
+        const id = item.key || (item.kind + ':' + item.id);
+        if (keySet.has(id)) return;
+        if (nodes.length >= 44) return;
+        keySet.add(id);
+        const pulsing = Boolean(item.pulsing);
+        const invoked = (item.invokedCount || 0) > 0;
+        const parent = parentFor(item);
+        const isSelected = id === selectedKey;
+        nodes.push({
+          id, label: String(item.name || item.id).slice(0, 24), group: item.kind,
+          radius: pulsing ? 8.2 : (invoked ? 6.8 : 5.6),
+          color: pulsing ? '#e5c158' : (isSelected ? '#f9e498' : (item.kind === 'plugin' ? '#b8a472' : (item.kind === 'tool' ? '#d4af37' : '#e5c158'))),
+          pulseColor: '#e5c158', active: pulsing, faded: false,
+          labelAlways: Boolean(forceLabel || pulsing || invoked || isSelected),
+          anchorX: null, anchorY: null,
+          data: { kind: item.kind, id: item.id, bucket: item.bucket || null },
+        });
+        edges.push({
+          id: parent + '->' + id, source: parent, target: id,
+          active: pulsing, faded: false, dashed: false,
+          color: pulsing ? '#e5c158' : '#d4af37', pulseColor: '#e5c158',
+          restLength: 62, width: pulsing ? 1.7 : (invoked ? 1.15 : 0.8),
+          strength: 1.35,
+        });
+      };
+
+      // Real active / invoked registry items first (bound the count to keep the graph breathable)
+      const activeItems = reg.items.filter(i => i.kind !== 'mcp' && (i.pulsing || (i.invokedCount || 0) > 0));
+      for (const item of activeItems.slice(0, 20)) addChild(item, false);
+      // Selected catalog item appears attached to its cluster so click -> graph transition is visible
+      if (selectedKey && !keySet.has(selectedKey)) {
+        const sel = reg.items.find(i => i.key === selectedKey);
+        if (sel && sel.kind !== 'mcp') addChild(sel, true);
+      }
+      // Active capability events whose node is not part of the registry page yet
+      for (const cap of activeCaps.values()) {
+        const key = String(cap.capability).toLowerCase() + ':' + String(cap.id);
+        const existing = reg.items.find(i => i.key === key);
+        if (existing) addChild(existing, true);
+        else if (cap.capability === 'skill' || cap.capability === 'plugin') {
+          addChild({
+            kind: cap.capability, id: cap.id, key, name: cap.name,
+            invokedCount: 1, pulsing: true, source: cap.capability === 'plugin' ? 'builtin' : 'disk',
+          }, true);
+        }
+      }
+
+      // Live files attach to their matched capability node or Damar core
+      for (const f of (model?.activeFiles || []).slice(0, 10)) {
+        if (keySet.has(f.id)) continue;
+        const parent = keySet.has(f.parentId) ? f.parentId : 'core:damar';
+        keySet.add(f.id);
+        const pulsing = Boolean(f.pulsing);
+        nodes.push({
+          id: f.id, label: String(f.name).slice(0, 24), group: 'file',
+          radius: pulsing ? 6.8 : 4.6, color: pulsing ? '#e5c158' : '#b8a472', pulseColor: '#e5c158',
+          active: pulsing, faded: !pulsing, labelAlways: pulsing,
+          anchorX: null, anchorY: null,
+          data: { kind: 'file', id: f.id, name: f.name },
+        });
+        edges.push({
+          id: parent + '->' + f.id, source: parent, target: f.id, active: pulsing,
+          faded: !pulsing, dashed: !pulsing, color: '#b8a472', pulseColor: '#e5c158',
+          pulseDir: f.kind === 'read' ? -1 : 1, restLength: 64, width: pulsing ? 1.5 : 0.85, strength: 1.1,
+        });
+      }
       return { nodes, edges };
     }
 
+    function renderGraph(reg) {
+      if (graphCtrl) graphCtrl.setData(buildGraphData(reg || fullRegistry()));
+    }
+
+    function renderTags(reg, filtered) {
+      const groups = [
+        ['all', 'Semua'], ['skill', 'Skill'], ['plugin', 'Plugin'], ['tool', 'Tool'], ['mcp', 'MCP'],
+      ];
+      const el = document.getElementById('capTags');
+      let html = groups.map(([id, label]) => {
+        const count = id === 'all' ? reg.items.length : reg.items.filter(i => i.kind === id).length;
+        return `<button type="button" class="cap-tag ${listState.group === id && !listState.source ? 'active' : ''}" data-group="${id}">${label} ${formatNum(count)}</button>`;
+      }).join('');
+      if (listState.source) {
+        html += `<button type="button" class="cap-tag active" data-clear-source="1">Sumber ${esc(listState.source)} x</button>`;
+      }
+      if (listState.bucket) {
+        html += `<button type="button" class="cap-tag active" data-clear-bucket="1">Bucket ${esc(listState.bucket)} x</button>`;
+      }
+      el.innerHTML = html;
+      document.getElementById('nodeCount').textContent = `${formatNum(filtered)} / ${formatNum(reg.items.length)} item`;
+    }
+
+    function renderCatalog() {
+      if (!lastTruth || !model) return;
+      const reg = fullRegistry();
+      const rows = filteredItems(reg, true);
+      const pages = Math.max(1, Math.ceil(rows.length / listState.pageSize));
+      if (listState.page >= pages) listState.page = pages - 1;
+      if (listState.page < 0) listState.page = 0;
+      const start = listState.page * listState.pageSize;
+      const pageRows = rows.slice(start, start + listState.pageSize);
+      renderTags(reg, rows.length);
+      const list = document.getElementById('capList');
+      const prevScroll = list.scrollTop;
+      if (!pageRows.length) {
+        list.innerHTML = `<div class="empty"><strong>Tidak ada kemampuan cocok</strong><span>Ubah kata kunci atau pilih jenis lain.</span>${registry.error ? `<div class="row-sub">${esc(registry.error)}</div>` : ''}</div>`;
+      } else {
+        list.innerHTML = pageRows.map(n => {
+          const active = n.key === selectedKey;
+          const badgeCls = n.pulsing ? 'ok' : (n.enabled ? 'ok' : 'muted');
+          const badgeTxt = n.pulsing ? 'Aktif' : (n.enabled ? (n.kind === 'tool' ? 'Siap' : 'Aktif') : 'Nonaktif');
+          return `<div class="cap-row${n.enabled ? '' : ' faded'}${active ? ' selected' : ''}" role="button" tabindex="0" data-key="${esc(n.key)}" title="Klik untuk detail">
+            <div class="row-top">
+              <span class="row-main">${esc(n.name)} <span class="ctrl-tag">${esc(n.kind.toUpperCase())}</span></span>
+              <span class="badge ${badgeCls}"><span class="dot"></span>${badgeTxt}${n.invokedCount ? ' / ' + n.invokedCount + 'x' : ''}</span>
+            </div>
+            <div class="row-sub">${esc(n.id)}${n.version ? ' / v' + esc(n.version) : ''}${n.source ? ' / ' + esc(n.source) : ''}${n.description ? ' / ' + esc(String(n.description).slice(0, 110)) : ''}</div>
+          </div>`;
+        }).join('');
+      }
+      list.scrollTop = prevScroll;
+      const pager = document.getElementById('capPager');
+      const from = rows.length ? start + 1 : 0;
+      const to = Math.min(rows.length, start + pageRows.length);
+      pager.innerHTML = `<span>${formatNum(from)}-${formatNum(to)} dari ${formatNum(rows.length)} / halaman ${listState.page + 1} dari ${pages}${registry.loading ? ' / memuat registry...' : ''}</span>
+        <span><button type="button" class="cap-btn" data-page="${listState.page - 1}"${listState.page <= 0 ? ' disabled' : ''}>Sebelumnya</button>
+        <button type="button" class="cap-btn" data-page="${listState.page + 1}"${listState.page + 1 >= pages ? ' disabled' : ''}>Berikutnya</button></span>`;
+    }
+
+    function renderDetail() {
+      const el = document.getElementById('capDetail');
+      if (!selectedKey || !lastTruth || !model) { el.className = 'cap-detail'; el.innerHTML = ''; return; }
+      const reg = fullRegistry();
+      const item = reg.items.find(x => x.key === selectedKey);
+      if (!item) { el.className = 'cap-detail'; el.innerHTML = ''; return; }
+      const canToggle = item.kind === 'skill' || (item.kind === 'plugin' && !item.parent);
+      el.className = 'cap-detail on';
+      el.innerHTML = `
+        <div class="cap-detail-title">${esc(item.name)} <span class="ctrl-tag">${esc(item.kind.toUpperCase())}</span></div>
+        <div class="cap-detail-desc"><strong>ID:</strong> ${esc(item.id)} / <strong>Sumber:</strong> ${esc(item.source || '-')} / <strong>Status:</strong> ${item.enabled ? 'aktif' : 'nonaktif'}${item.invokedCount ? ' / ' + item.invokedCount + 'x dipakai' : ''}</div>
+        ${item.description ? `<div class="cap-detail-desc">${esc(item.description)}</div>` : ''}
+        ${item.path ? `<div class="cap-detail-desc" style="word-break:break-all;opacity:.78;">${esc(item.path)}</div>` : ''}
+        <div class="cap-detail-actions">
+          ${item.kind === 'skill' ? `<button type="button" class="cap-btn" data-load-skill="${esc(item.id)}"${actionBusy ? ' disabled' : ''}>Muat Skill</button>` : ''}
+          ${canToggle ? `<button type="button" class="cap-btn" data-toggle="${esc(item.key)}" data-enabled="${item.enabled ? 'true' : 'false'}"${actionBusy ? ' disabled' : ''}>${item.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
+          <button type="button" class="cap-btn" data-close-detail="1">Tutup</button>
+        </div>`;
+    }
+
+    async function toggleItem(key, enabled) {
+      if (actionBusy) return;
+      const idx = key.indexOf(':');
+      const kind = key.slice(0, idx);
+      const id = key.slice(idx + 1);
+      if (kind !== 'skill' && kind !== 'plugin') return;
+      actionBusy = true;
+      try {
+        await getJson('/api/r9/kapabilitas/' + kind + 's/enabled', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, enabled }),
+        });
+        localEnabled.set(key, enabled);
+        if (kind === 'skill' && registry.loaded) {
+          const row = registry.skills.find(s => (s.id || s.name) === id);
+          if (row) row.enabled = enabled;
+        }
+      } catch (e) {
+        selectedKey = key;
+      } finally {
+        actionBusy = false;
+        if (lastTruth) renderAll(lastTruth);
+      }
+    }
+
+    function setTransferMsg(text, tone) {
+      transferMsg = text || '';
+      transferMsgTone = tone || '';
+    }
+
+    async function loadSkill(id) {
+      if (actionBusy || !id) return;
+      actionBusy = true;
+      const reg = fullRegistry();
+      const item = reg.items.find(i => i.key === 'skill:' + id);
+      const name = item?.name || id;
+      setTransferMsg('Memuat skill ' + name + '...', '');
+      if (lastTruth) renderAll(lastTruth);
+      try {
+        const res = await fetch('/api/r9/kapabilitas/skills/load', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+        const raw = await res.json().catch(() => ({}));
+        const data = raw && raw.data !== undefined ? raw.data : raw;
+        if (!res.ok || data.error || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+        const bytes = data.skill && data.skill.contentBytes != null ? data.skill.contentBytes : null;
+        setTransferMsg('Skill dimuat: ' + name + (bytes != null ? ' (' + formatNum(bytes) + ' byte)' : ''), 'ok');
+        await pollCapabilityEvents();
+      } catch (e) {
+        setTransferMsg('Gagal memuat skill: ' + String(e && e.message || e), 'alert');
+      } finally {
+        actionBusy = false;
+        if (lastTruth) renderAll(lastTruth);
+      }
+    }
+
+    function syncControls() {
+      const s = document.getElementById('capSearch');
+      const g = document.getElementById('capGroup');
+      if (s && s.value !== listState.q) s.value = listState.q;
+      if (g && g.value !== listState.group) g.value = listState.group;
+    }
+
+    function renderTransferStrip() {
+      const el = document.getElementById('transferStatus');
+      if (!el) return;
+      const now = Date.now();
+      const capEventsSorted = mergedActivityEvents()
+        .filter(ev => ev && ev.capability && ev.capabilityId)
+        .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+      const active = capEventsSorted.find(ev => ev.phase === 'start' || (ev.phase === 'done' && now - (Number(ev.at) || 0) >= 0 && now - (Number(ev.at) || 0) <= 1800)) || null;
+      const last = capEventsSorted[0] || null;
+      let main;
+      if (active) {
+        const isStart = active.phase === 'start';
+        main = `Transfer ${esc(active.capability)} ${isStart ? 'berjalan' : 'selesai'}: ${esc(active.name || active.capabilityId)} · ${esc(formatTime(Number(active.at) || now))}`;
+      } else if (last) {
+        main = `Transfer terakhir: ${esc(last.capability)} ${esc(last.name || last.capabilityId)} (${esc(last.phase === 'done' ? 'selesai' : String(last.phase || 'selesai'))}) · ${esc(formatTime(Number(last.at) || now))}`;
+      } else {
+        main = 'Belum ada transfer skill/plugin. Pilih skill di Katalog lalu klik Muat Skill untuk menjalankan transfer nyata.';
+      }
+      el.innerHTML = `<div class="transfer-row${active ? ' live' : ''}">
+          <span class="transfer-dot"></span>
+          <span class="transfer-text">${main}</span>
+        </div>${transferMsg ? `<div class="transfer-msg" style="color:${transferMsgTone === 'alert' ? '#ffc69e' : (transferMsgTone === 'ok' ? 'var(--gold-pale)' : 'var(--text-muted)')};">${esc(transferMsg)}</div>` : ''}`;
+    }
+
     function renderAll(truth) {
+      if (!truth) return;
+      absorbCapabilityEvents(truth.activityEvents);
       lastTruth = truth;
       const now = Date.now();
-      model = mapCapabilities(truth, now);
+      const mergedTruth = Object.assign({}, truth, { activityEvents: mergedActivityEvents() });
+      model = mapCapabilities(mergedTruth, now);
+      const reg = fullRegistry();
       const fb = freshnessBadge(model.connected, model.asOf, 30000, now);
       const freshEl = document.getElementById('freshBadge');
       freshEl.className = 'badge ' + fb.cls;
       freshEl.innerHTML = `<span class="dot"></span>${esc(fb.label)}`;
-
       const cb = document.getElementById('callBadge');
       cb.className = 'badge ' + (model.totalCalls > 0 ? 'ok' : 'muted');
       cb.innerHTML = `<span class="dot"></span>${model.totalCalls} panggilan`;
 
-      document.getElementById('kTools').textContent = model.summary.toolsExposed != null ? `${model.summary.toolsExposed}/${model.summary.toolsTotal ?? '-'}` : '—';
-      document.getElementById('kMcp').textContent = model.connected ? `${model.summary.mcpConnected}/${model.summary.mcpServers}` : '—';
-      document.getElementById('kPlug').textContent = model.connected ? String(model.summary.plugins + model.nodes.filter(n => n.group === 'skill').length) : '—';
-      document.getElementById('kLit').textContent = model.connected ? `${model.activeInvokedNodes}/${model.nodes.length}` : '—';
+      // Stable registry KPIs: mirror real /api/r9/kapabilitas counts, never jump with registry lazy load.
+      const sum = model.summary;
+      const kTools = document.getElementById('kTools');
+      const kMcp = document.getElementById('kMcp');
+      const kPlug = document.getElementById('kPlug');
+      const kSkill = document.getElementById('kSkill');
+      const kLit = document.getElementById('kLit');
+      kTools.textContent = model.connected && sum.toolsExposed != null ? `${sum.toolsExposed}/${sum.toolsTotal ?? '-'}` : '-';
+      kTools.title = `Tool terpapar dari ${sum.toolsTotal ?? '-'} tool Core`;
+      const mcpRun = sum.mcpRunning != null ? sum.mcpRunning : sum.mcpConnected;
+      kMcp.textContent = model.connected ? String(mcpRun ?? '-') : '-';
+      kMcp.title = `${mcpRun ?? '-'} MCP berjalan dari ${sum.mcpServers ?? '-'} server`;
+      kPlug.textContent = model.connected ? String(sum.pluginBuiltin != null ? sum.pluginBuiltin : '-') : '-';
+      kPlug.title = `${sum.pluginBuiltin ?? '-'} plugin bawaan${sum.pluginUser ? ' + ' + sum.pluginUser + ' plugin pengguna' : ''}`;
+      kSkill.textContent = model.connected ? formatNum(sum.skillsTotal != null ? sum.skillsTotal : reg.skillsTotal) : '-';
+      kSkill.title = `${formatNum(sum.skillsTotal != null ? sum.skillsTotal : reg.skillsTotal)} skill bawaan dari /api/r9/skills`;
+      const invokedNow = model.nodes.filter(n => n.invoked || n.pulsing).length + (model.activeFiles || []).filter(f => f.pulsing).length;
+      kLit.textContent = model.connected ? String(invokedNow) : '-';
+      kLit.title = 'Jumlah simpul yang aktif atau pernah dipakai pada sesi ini';
 
       document.getElementById('reactCount').textContent = model.reactStream.length + ' langkah';
+      renderTransferStrip();
       const rList = document.getElementById('reactList');
       if (!model.reactStream.length) {
-        rList.innerHTML = '<div class="empty"><strong>Belum ada langkah ReAct</strong></div>';
+        rList.innerHTML = '<div class="empty"><strong>Belum ada langkah ReAct</strong><span>Panggilan tool dan transfer skill akan tampil di sini secara nyata.</span></div>';
       } else {
-        rList.innerHTML = model.reactStream.slice(0, 24).map(r => `
-          <div class="row">
+        rList.innerHTML = model.reactStream.slice(0, 24).map(r => {
+          const live = Boolean(r.capability) && (r.capabilityPhase === 'start' || ((Number(r.at) || 0) && now - (Number(r.at) || 0) <= 1800));
+          return `<div class="row react-row${live ? ' cap-live' : ''}">
             <div class="row-top">
               <span class="phase ${esc(r.phase)}">${esc(r.phase)}</span>
               <span class="mono" style="font-size:10px;color:var(--text-muted);">${r.at ? esc(formatTime(r.at)) : ''}</span>
             </div>
             <div class="row-main">${esc(r.summary)}</div>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
       }
-
-      document.getElementById('nodeCount').textContent = model.nodes.length + ' simpul';
-      const cList = document.getElementById('capList');
-      if (!model.nodes.length) {
-        cList.innerHTML = '<div class="empty"><strong>Belum ada kapabilitas</strong></div>';
-      } else {
-        cList.innerHTML = model.nodes.map(n => `
-          <div class="row ${n.invoked ? '' : 'faded'}">
-            <div class="row-top">
-              <span class="row-main">${esc(n.name)} <span class="ctrl-tag">${esc(n.control)}</span></span>
-              <span class="badge ${n.pulsing ? 'ok' : (n.invoked ? 'warn' : 'muted')}"><span class="dot"></span>${n.pulsing ? 'Aktif · ' + n.invokedCount + 'x' : (n.invoked ? n.invokedCount + 'x' : 'Siaga')}</span>
-            </div>
-            <div class="row-sub">${esc(n.group.toUpperCase())} · ${esc(n.transport)} · ${n.running ? 'aktif' : 'nonaktif'}${n.lastError ? ' · ' + esc(n.lastError) : ''}</div>
-          </div>
-        `).join('');
-      }
-
-      document.getElementById('provMeta').textContent = model.asOf ? `Sinkron ${formatAge(model.asOf, now)}` : 'Menunggu snapshot';
-      graphCtrl.setData(buildGraphData());
-
+      renderDetail();
+      renderCatalog();
+      renderGraph(reg);
+      document.getElementById('provMeta').textContent = model.asOf ? `Sinkron ${formatAge(model.asOf, now)} · registry ${formatNum(reg.skillsTotal)} skill` : 'Menunggu snapshot';
+      if (!registry.loaded && !registry.loading) refreshRegistry();
       if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
-      if (model.isPulsing) {
-        settleTimer = setTimeout(() => { if (lastTruth) renderAll(lastTruth); }, 15500);
+      if (model.isPulsing || reg.items.some(i => i.pulsing) || activeCapabilityMap().size > 0) {
+        settleTimer = setTimeout(() => { if (lastTruth) renderAll(lastTruth); }, 1900);
       }
     }
+
+    document.getElementById('capSearch').addEventListener('input', (e) => {
+      listState.q = e.target.value || '';
+      listState.page = 0;
+      renderCatalog();
+      renderGraph(fullRegistry());
+    });
+    document.getElementById('capGroup').addEventListener('change', (e) => {
+      listState.group = e.target.value || 'all';
+      listState.source = null;
+      listState.bucket = null;
+      listState.page = 0;
+      renderCatalog();
+      renderGraph(fullRegistry());
+    });
+    document.getElementById('capTags').addEventListener('click', (e) => {
+      const clearSource = e.target.closest('[data-clear-source]');
+      if (clearSource) { listState.source = null; listState.page = 0; renderCatalog(); renderGraph(fullRegistry()); return; }
+      const clear = e.target.closest('[data-clear-bucket]');
+      if (clear) { listState.bucket = null; listState.page = 0; renderCatalog(); renderGraph(fullRegistry()); return; }
+      const tag = e.target.closest('[data-group]');
+      if (!tag) return;
+      listState.group = tag.dataset.group || 'all';
+      listState.source = null;
+      listState.bucket = null;
+      listState.page = 0;
+      syncControls();
+      renderCatalog();
+      renderGraph(fullRegistry());
+    });
+    document.getElementById('capPager').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-page]');
+      if (!b || b.disabled) return;
+      listState.page = Math.max(0, Number(b.dataset.page) || 0);
+      renderCatalog();
+    });
+    function selectItemKey(key) {
+      if (!key) return;
+      selectedKey = key;
+      renderDetail();
+      renderCatalog();
+      renderGraph(fullRegistry());
+    }
+    document.getElementById('capList').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-key]');
+      if (row) selectItemKey(row.dataset.key);
+    });
+    document.getElementById('capList').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const row = e.target.closest('[data-key]');
+      if (!row) return;
+      e.preventDefault();
+      selectItemKey(row.dataset.key);
+    });
+    document.getElementById('capDetail').addEventListener('click', (e) => {
+      const close = e.target.closest('[data-close-detail]');
+      if (close) { selectedKey = null; renderDetail(); renderCatalog(); renderGraph(fullRegistry()); return; }
+      const load = e.target.closest('[data-load-skill]');
+      if (load) { loadSkill(load.dataset.loadSkill); return; }
+      const tgl = e.target.closest('[data-toggle]');
+      if (tgl) toggleItem(tgl.dataset.toggle, tgl.dataset.enabled !== 'true');
+    });
 
     connect('capabilities', renderAll);
   </script>

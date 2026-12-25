@@ -51,9 +51,9 @@
       font-weight: 700;
       text-transform: uppercase;
     }
-    .phase.Thought { background: rgba(57, 198, 237, 0.14); color: #9ce6fa; }
+    .phase.Thought { background: rgba(184, 164, 114, 0.16); color: #e6d5a3; }
     .phase.Action { background: rgba(229, 193, 88, 0.18); color: var(--gold-pale); }
-    .phase.Observation { background: rgba(32, 229, 160, 0.14); color: #9cf5d5; }
+    .phase.Observation { background: rgba(212, 175, 55, 0.14); color: #f3e4b0; }
   </style>
 </head>
 <body>
@@ -66,7 +66,7 @@
         <span class="topbar-sub">Golden Signals SRE (Latency · Traffic · Errors · Saturation) · ECG Detak Core Asli</span>
       </div>
       <div class="topbar-right">
-        <span class="badge muted" id="ecgBadge"><span class="dot"></span>ECG: —</span>
+        <span class="badge muted" id="ecgBadge"><span class="dot"></span>ECG: -</span>
         <span class="badge muted" id="freshBadge"><span class="dot"></span>Menunggu Core…</span>
       </div>
     </header>
@@ -155,7 +155,7 @@
         ctx.fillStyle = 'rgba(255, 179, 183, 0.85)';
         ctx.font = '700 11px "Cascadia Code", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('FLATLINE — DATA DETAK CORE BERHENTI / TERPUTUS', w / 2, midY - 12);
+        ctx.fillText('FLATLINE - DATA DETAK CORE BERHENTI / TERPUTUS', w / 2, midY - 12);
         return;
       }
 

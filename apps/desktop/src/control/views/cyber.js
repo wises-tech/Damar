@@ -4,10 +4,10 @@
 // the canonical daemon, which owns the single detection engine. Categories
 // without real records render their honest empty state; nothing here is
 // simulated. UI language follows the shared CLI language setting
-// (GET /api/r9/cli/settings, cli.language; null -> English).
+// (GET /api/r9/cli/settings, cli.language; null -> Indonesian).
 (function (root) {
   'use strict';
-  var cy = { data: null, error: null, loading: false, lastLoad: 0, lastSuccess: 0, lang: 'en', radar: null, message: '' };
+  var cy = { data: null, error: null, loading: false, lastLoad: 0, lastSuccess: 0, lang: 'id', radar: null, message: '' };
   var H = null;
 
   var STR = {
@@ -69,7 +69,7 @@
   function load() {
     if (!H || cy.loading) return;
     cy.loading = true;
-    H.get('/api/r9/cli/settings').then(function (r) { if (r.ok && r.data && r.data.cli) cy.lang = r.data.cli.language === 'id' ? 'id' : 'en'; });
+    H.get('/api/r9/cli/settings').then(function (r) { if (r.ok && r.data && r.data.cli) cy.lang = r.data.cli.language === 'en' ? 'en' : 'id'; });
     H.get('/api/r9/cyber/radar-key').then(function (r) { if (r.ok && r.data) { cy.radar = r.data; if (H) H.refresh(); } });
     H.get('/api/r9/cyber').then(function (r) {
       cy.loading = false; cy.lastLoad = Date.now();

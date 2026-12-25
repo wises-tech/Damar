@@ -82,9 +82,8 @@ def parse(argv):
         return None
     sep = argv.index("--")
     opts, command = argv[:sep], argv[sep + 1:]
-    ledger, rw, rx, rx_flat = None, [], [], []
+    ledger, rw, rx = None, [], []
     allow_job_fallback = False
-    force_job_fallback = False
     mode_file = None
     i = 0
     while i < len(opts):
@@ -93,27 +92,21 @@ def parse(argv):
             allow_job_fallback = True
             i += 1
             continue
-        if key == "--force-job-fallback":
-            force_job_fallback = True
-            i += 1
-            continue
-        if i + 1 >= len(opts) or key not in ("--ledger", "--grant-rw", "--grant-rx", "--grant-rx-flat", "--mode-file"):
+        if i + 1 >= len(opts) or key not in ("--ledger", "--grant-rw", "--grant-rx", "--mode-file"):
             return None
         value = os.path.abspath(opts[i + 1])
         if key == "--ledger":
             ledger = value
         elif key == "--grant-rw":
             rw.append(value)
-        elif key == "--grant-rx-flat":
-            rx_flat.append(value)
         elif key == "--mode-file":
             mode_file = value
         else:
             rx.append(value)
         i += 2
-    if not ledger or len(rw) != 1 or not command or not all(os.path.isdir(p) for p in rw + rx) or not all(os.path.exists(p) for p in rx_flat):
+    if not ledger or len(rw) != 1 or not command or not all(os.path.isdir(p) for p in rw + rx):
         return None
-    return ledger, rw[0], rx, command, allow_job_fallback, mode_file, rx_flat, force_job_fallback
+    return ledger, rw[0], rx, command, allow_job_fallback, mode_file
 
 
 def write_mode(mode_file, payload):
@@ -168,7 +161,7 @@ def has_acl_rights(path, sid_text, rights):
     return sid_allow or pkg_allow
 
 
-def grant(ledger, sid_text, path, rights, inherit=True):
+def grant(ledger, sid_text, path, rights):
     """Idempotent: icacls merges an existing ACE, so the grant is applied when needed and recorded once per
     (sid, path, rights) until a revocation row follows it. If the folder ALREADY grants the container SID (or, for
     read-only interpreter dirs, ALL APPLICATION PACKAGES) the required rights, skip mutating its DACL so medium-
@@ -189,8 +182,7 @@ def grant(ledger, sid_text, path, rights, inherit=True):
                     continue
     except OSError:
         pass
-    ace = "*%s:(OI)(CI)%s" % (sid_text, rights) if inherit else "*%s:%s" % (sid_text, rights)
-    result = subprocess.run(["icacls", path, "/grant", ace, "/Q"], capture_output=True, text=True)
+    result = subprocess.run(["icacls", path, "/grant", "*%s:(OI)(CI)%s" % (sid_text, rights), "/Q"], capture_output=True, text=True)
     if result.returncode != 0:
         # The caller may not hold WRITE_DAC on the folder (e.g. a bundled runtime created by an elevated installer or a
         # drive root owned by Administrators while Core runs at medium integrity: icacls answers "Access is denied").
@@ -240,10 +232,9 @@ def main() -> int:
     parsed = parse(sys.argv[1:])
     if not parsed:
         return fail("SANDBOX_ARGUMENTS_INVALID")
-    ledger, workspace, readable, command, allow_job_fallback, mode_file, readable_flat, force_job_fallback = parsed
+    ledger, workspace, readable, command, allow_job_fallback, mode_file = parsed
     if os.environ.get("DAMAR_SANDBOX_REQUIRE_APPCONTAINER") == "1":
         allow_job_fallback = False
-        force_job_fallback = False
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     userenv = ctypes.WinDLL("userenv", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -262,8 +253,6 @@ def main() -> int:
         return fail("JOB_CONTAINMENT_UNAVAILABLE")
     if not kernel32.AssignProcessToJobObject(w.HANDLE(job), w.HANDLE(kernel32.GetCurrentProcess())):
         return fail("JOB_CONTAINMENT_UNAVAILABLE")
-    if force_job_fallback and allow_job_fallback:
-        return run_job_fallback(kernel32, job, command, mode_file, "WORKSPACE_UNDER_PROFILE")
 
     # 2. AppContainer identity and the exact grants. Creating an AppContainer process reads %LOCALAPPDATA% (fails with
     # ERROR_ENVVAR_NOT_FOUND 203 when the caller stripped it); restore it from the known folder or the process token's
@@ -289,7 +278,7 @@ def main() -> int:
     if not sid:
         return fail("SANDBOX_UNAVAILABLE")
     ws_granted = grant(ledger, sid_text, workspace, "(M)")
-    rx_granted = ws_granted and all(grant(ledger, sid_text, p, "(RX)") for p in readable) and all(grant(ledger, sid_text, p, "(RX)", inherit=False) for p in readable_flat)
+    rx_granted = ws_granted and all(grant(ledger, sid_text, p, "(RX)") for p in readable)
     if not ws_granted or not rx_granted:
         reason = "SANDBOX_GRANT_DENIED_WORKSPACE" if not ws_granted else "SANDBOX_GRANT_DENIED_READABLE"
         if allow_job_fallback:
@@ -302,9 +291,8 @@ def main() -> int:
         os.environ["TEMP"] = os.environ["TMP"] = folder.value
 
     # 3. Start the command in the container (no capabilities), inheriting stdio, cwd and environment.
-    # lpDesktop="WinSta0\\Default" + CREATE_NO_WINDOW: an empty desktop makes Node exit -1 with no output inside
-    # the no-capability AppContainer (verified 2026-12-15, node --version/-p both died), while the default
-    # window station lets Node, Python and cmd all start; CREATE_NO_WINDOW keeps any window from appearing.
+    # lpDesktop="" + CREATE_NO_WINDOW prevents user32.dll initialization inside the no-capability AppContainer from
+    # failing with STATUS_DLL_INIT_FAILED (0xC0000142) when the parent runs on a restricted/non-interactive desktop.
     attribute_security_capabilities = 0x00020009
     extended_startupinfo_present, create_no_window, startf_usestdhandles = 0x00080000, 0x08000000, 0x100
     size = ctypes.c_size_t()
@@ -318,7 +306,7 @@ def main() -> int:
         return fail("SANDBOX_UNAVAILABLE")
     startup = StartupInfoEx()
     startup.StartupInfo.cb = ctypes.sizeof(startup)
-    startup.StartupInfo.lpDesktop = "WinSta0\\Default"
+    startup.StartupInfo.lpDesktop = ""
     startup.lpAttributeList = ctypes.cast(attributes, ctypes.c_void_p)
     startup.StartupInfo.dwFlags = startf_usestdhandles
     kernel32.GetStdHandle.restype = w.HANDLE

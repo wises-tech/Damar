@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DAMAR AUTOMATION | Initiative Ledger &amp; Active Watches</title>
   <link rel="stylesheet" href="/modules/module-shell.css" />
+  <style>
+    .acontrol { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; align-items: center; }
+    .acontrol input[type="text"], .acontrol select {
+      background: rgba(8, 9, 12, 0.72); color: var(--text-primary);
+      border: 1px solid rgba(212, 175, 55, 0.22); border-radius: 6px;
+      font-size: 11px; padding: 4px 6px; min-width: 0;
+    }
+    .acontrol input[type="text"] { flex: 1 1 110px; }
+    .acontrol label { font-size: 10.5px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+    .acontrol .btn { padding: 4px 8px; font-size: 10.5px; }
+    .acontrol .amsg { margin-left: auto; font-size: 10px; color: var(--text-secondary); }
+    .arow-actions { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+    .arow-actions .btn { padding: 2px 7px; font-size: 10px; }
+  </style>
 </head>
 <body>
   <div class="env-bg"></div>
@@ -16,16 +30,33 @@
         <span class="topbar-sub">Buku Besar Inisiatif Otomasi · Jadwal &amp; Watch Asli · Non-Tindakan Disengaja</span>
       </div>
       <div class="topbar-right">
-        <span class="badge muted" id="daemonBadge"><span class="dot"></span>Daemon: —</span>
+        <span class="badge muted" id="daemonBadge"><span class="dot"></span>Daemon: -</span>
         <span class="badge muted" id="freshBadge"><span class="dot"></span>Menunggu Core…</span>
       </div>
     </header>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kActive">—</div><div class="kpi-lbl">Jadwal / Watch Aktif</div><div class="kpi-sub" id="kTotSub">—</div></div>
-      <div class="kpi"><div class="kpi-val" id="kBriefs">—</div><div class="kpi-lbl">Riwayat Brief Asli</div><div class="kpi-sub">Dari daemon otomasi</div></div>
-      <div class="kpi"><div class="kpi-val" id="kNonAct">—</div><div class="kpi-lbl">Non-Tindakan Disengaja</div><div class="kpi-sub">Tercatat dengan alasan</div></div>
-      <div class="kpi"><div class="kpi-val" id="kNext">—</div><div class="kpi-lbl">Eksekusi Berikutnya</div><div class="kpi-sub">Dihitung dari jadwal aktif</div></div>
+      <div class="kpi"><div class="kpi-val" id="kActive">-</div><div class="kpi-lbl">Jadwal / Watch Aktif</div><div class="kpi-sub" id="kTotSub">-</div></div>
+      <div class="kpi"><div class="kpi-val" id="kBriefs">-</div><div class="kpi-lbl">Riwayat Brief Asli</div><div class="kpi-sub">Dari daemon otomasi</div></div>
+      <div class="kpi"><div class="kpi-val" id="kNonAct">-</div><div class="kpi-lbl">Non-Tindakan Disengaja</div><div class="kpi-sub">Tercatat dengan alasan</div></div>
+      <div class="kpi"><div class="kpi-val" id="kNext">-</div><div class="kpi-lbl">Eksekusi Berikutnya</div><div class="kpi-sub">Dihitung dari jadwal aktif</div></div>
+    </section>
+
+    <section class="panel" style="flex-shrink:0;">
+      <div class="panel-head">
+        <span class="panel-title">Kelola Jadwal &amp; Watch</span>
+        <span class="panel-sub" id="autoMsg">CRUD ke /api/r9/otomasi</span>
+      </div>
+      <div class="acontrol">
+        <input id="aId" type="text" placeholder="ID (kosong = baru)" autocomplete="off" />
+        <input id="aName" type="text" placeholder="Nama jadwal / watch" autocomplete="off" />
+        <input id="aCadence" type="text" placeholder="Irama, mis. Harian 08:00" autocomplete="off" />
+        <select id="aKind"><option value="schedule">Jadwal</option><option value="watch">Watch</option></select>
+        <label><input id="aEnabled" type="checkbox" checked /> Aktif</label>
+        <button type="button" class="btn" id="aSave">Simpan</button>
+        <button type="button" class="btn" id="aReset">Baru</button>
+        <span class="amsg" id="aStatus"></span>
+      </div>
     </section>
 
     <main class="grid grid-2">
@@ -60,8 +91,87 @@
     'use strict';
     const { esc, formatAge, formatTime, freshnessBadge, connect } = window.DamarModuleShell;
     const { mapAutomation } = window.DamarModuleMappers;
+    let lastTruth = null;
+    let bridge = null;
+
+    async function readJSON(url, opts) {
+      const res = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {}));
+      const raw = await res.json().catch(() => ({}));
+      const data = raw && raw.data !== undefined ? raw.data : raw;
+      if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    function resetForm() {
+      document.getElementById('aId').value = '';
+      document.getElementById('aName').value = '';
+      document.getElementById('aCadence').value = '';
+      document.getElementById('aKind').value = 'schedule';
+      document.getElementById('aEnabled').checked = true;
+    }
+
+    function fillForm(row) {
+      const raw = row.raw || {};
+      document.getElementById('aId').value = raw.id || '';
+      document.getElementById('aName').value = raw.name || raw.title || '';
+      document.getElementById('aCadence').value = raw.cadence || raw.schedule || raw.cron || '';
+      document.getElementById('aKind').value = raw.kind === 'watch' ? 'watch' : 'schedule';
+      document.getElementById('aEnabled').checked = raw.enabled !== false;
+      document.getElementById('aId').readOnly = true;
+    }
+
+    async function refreshAutomation() {
+      const data = await readJSON('/api/r9/otomasi');
+      if (lastTruth) { lastTruth.otomasi = data; renderAll(lastTruth); }
+      if (bridge) bridge.requestData();
+    }
+
+    async function saveAutomation() {
+      const msg = document.getElementById('aStatus');
+      const id = document.getElementById('aId').value.trim();
+      const name = document.getElementById('aName').value.trim();
+      if (!name) { msg.textContent = 'Nama wajib diisi'; return; }
+      const payload = {
+        name,
+        cadence: document.getElementById('aCadence').value.trim(),
+        kind: document.getElementById('aKind').value,
+        enabled: document.getElementById('aEnabled').checked,
+        updatedAt: Date.now(),
+      };
+      try {
+        msg.textContent = 'Menyimpan...';
+        if (id) {
+          await readJSON('/api/r9/otomasi/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        } else {
+          payload.createdAt = Date.now();
+          await readJSON('/api/r9/otomasi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        }
+        msg.textContent = 'Tersimpan di Core';
+        resetForm();
+        document.getElementById('aId').readOnly = false;
+        await refreshAutomation();
+      } catch (e) {
+        msg.textContent = 'Gagal: ' + String(e.message || e);
+      }
+    }
+
+    async function mutateAutomation(id, method, payload) {
+      const msg = document.getElementById('aStatus');
+      try {
+        msg.textContent = 'Memproses...';
+        await readJSON('/api/r9/otomasi/' + encodeURIComponent(id), {
+          method, headers: { 'Content-Type': 'application/json' },
+          body: payload ? JSON.stringify(payload) : undefined,
+        });
+        msg.textContent = 'Tersimpan di Core';
+        await refreshAutomation();
+      } catch (e) {
+        msg.textContent = 'Gagal: ' + String(e.message || e);
+      }
+    }
 
     function renderAll(truth) {
+      lastTruth = truth;
       const m = mapAutomation(truth, Date.now());
       const fb = freshnessBadge(m.connected, m.asOf, 45000);
       const freshEl = document.getElementById('freshBadge');
@@ -72,19 +182,22 @@
       db.className = 'badge ' + (m.available ? 'ok' : 'warn');
       db.innerHTML = `<span class="dot"></span>Otomasi: ${m.available ? 'Terbaca' : (m.reason || 'Belum terbaca')}`;
 
-      document.getElementById('kActive').textContent = m.connected ? String(m.activeSchedules) : '—';
+      document.getElementById('kActive').textContent = m.connected ? String(m.activeSchedules) : '-';
       document.getElementById('kTotSub').textContent = `dari ${m.schedules.length} jadwal/watch`;
-      document.getElementById('kBriefs').textContent = m.connected ? String(m.briefs.length) : '—';
-      document.getElementById('kNonAct').textContent = m.connected ? String(m.nonActionCount) : '—';
+      document.getElementById('kBriefs').textContent = m.connected ? String(m.briefs.length) : '-';
+      document.getElementById('kNonAct').textContent = m.connected ? String(m.nonActionCount) : '-';
       const nextTs = m.schedules.map(s => s.nextRunAt).filter(Boolean).sort((a, b) => a - b)[0] || null;
-      document.getElementById('kNext').textContent = nextTs ? new Date(nextTs).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '—';
+      document.getElementById('kNext').textContent = nextTs ? new Date(nextTs).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
 
       document.getElementById('schedCount').textContent = m.schedules.length + ' jadwal';
       const sList = document.getElementById('scheduleList');
       if (!m.schedules.length) {
         sList.innerHTML = `<div class="empty"><strong>Belum ada otomasi aktif</strong><span>${m.available ? 'Belum ada jadwal atau watch yang dikonfigurasi.' : 'Proyeksi daemon otomasi belum tersedia (' + esc(m.reason || 'DAEMON_TIDAK_TERJANGKAU') + ').'}</span></div>`;
       } else {
-        sList.innerHTML = m.schedules.map(s => `
+        sList.innerHTML = m.schedules.map(s => {
+          const raw = s.raw || null;
+          const custom = raw && raw.id ? raw : null;
+          return `
           <div class="row ${s.active ? '' : 'faded'}">
             <div class="row-top">
               <span class="row-main">${esc(s.name)}</span>
@@ -93,8 +206,13 @@
             <div class="row-sub">Irama: ${esc(s.cadence)}</div>
             <div class="row-sub">Terakhir: ${esc(s.lastRunText)}${s.nextRunAt ? ' · Berikutnya: ' + esc(formatTime(s.nextRunAt)) : ''}</div>
             ${s.nonActionReason ? `<div class="row-sub" style="color:var(--text-muted);">Alasan non-tindakan: ${esc(s.nonActionReason)}</div>` : ''}
+            ${custom ? `<div class="arow-actions">
+              <button type="button" class="btn" data-auto-toggle="${esc(custom.id)}" data-enabled="${raw.enabled !== false ? 'true' : 'false'}">${raw.enabled !== false ? 'Nonaktifkan' : 'Aktifkan'}</button>
+              <button type="button" class="btn" data-auto-edit="${esc(custom.id)}">Edit</button>
+              <button type="button" class="btn danger" data-auto-delete="${esc(custom.id)}">Hapus</button>
+            </div>` : ''}
           </div>
-        `).join('');
+        `; }).join('');
       }
 
       document.getElementById('ledgerCount').textContent = m.ledger.length + ' catatan';
@@ -116,7 +234,25 @@
       document.getElementById('provMeta').textContent = m.asOf ? `Sinkron ${formatAge(m.asOf)}` : 'Menunggu snapshot';
     }
 
-    connect('otomasi', renderAll);
+    bridge = connect('otomasi', renderAll);
+    document.getElementById('aSave').addEventListener('click', saveAutomation);
+    document.getElementById('aReset').addEventListener('click', () => {
+      resetForm();
+      document.getElementById('aId').readOnly = false;
+      document.getElementById('aStatus').textContent = 'Form baru';
+    });
+    document.getElementById('scheduleList').addEventListener('click', (e) => {
+      const tgl = e.target.closest('[data-auto-toggle]');
+      if (tgl) { mutateAutomation(tgl.dataset.autoToggle, 'PATCH', { enabled: tgl.dataset.enabled !== 'true' }); return; }
+      const del = e.target.closest('[data-auto-delete]');
+      if (del) { mutateAutomation(del.dataset.autoDelete, 'DELETE', null); return; }
+      const edit = e.target.closest('[data-auto-edit]');
+      if (edit) {
+        const m = mapAutomation(lastTruth, Date.now());
+        const row = m.schedules.find(x => x.raw && String(x.raw.id) === String(edit.dataset.autoEdit));
+        if (row) { fillForm(row); document.getElementById('aStatus').textContent = 'Edit ' + edit.dataset.autoEdit; }
+      }
+    });
   </script>
 </body>
 </html>

@@ -156,7 +156,7 @@
     .worker-chip {
       background: linear-gradient(135deg, rgba(18, 30, 48, 0.78) 0%, rgba(11, 19, 32, 0.58) 100%);
       border-bottom: 1px solid rgba(116, 164, 218, 0.22);
-      border-left: 2px solid rgba(52, 211, 153, 0.70);
+      border-left: 2px solid rgba(212, 175, 55, 0.70);
       transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease;
     }
     .worker-chip:hover {
@@ -791,10 +791,38 @@
     // =========================================================================
     let relicRenderer, relicScene, relicCam, relicMaster, relicOuterCage, relicGyroA, relicGyroB, relicGyroC, relicCore, relicSatGroup, relicPedestal, relicSparks;
     let relicHover = 0;
+    let relicInitAttempts = 0;
+    let relicContextLost = false;
+
+    function scheduleRelicRetry() {
+      if (relicRenderer || relicInitAttempts >= 12) return;
+      const delay = Math.min(3000, 250 * Math.max(1, relicInitAttempts));
+      setTimeout(() => { try { initRelicWebGL(); } catch {} }, delay);
+    }
 
     function initRelicWebGL() {
+      if (relicRenderer) { resizeRelicWebGL(); return true; }
+      relicInitAttempts += 1;
       const canvas = document.getElementById('relic-webgl-canvas');
-      relicRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+      if (!canvas || !window.THREE) { scheduleRelicRetry(); return false; }
+      try {
+        relicRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+      } catch {
+        relicRenderer = null;
+        scheduleRelicRetry();
+        return false;
+      }
+      if (!canvas.dataset.contextGuard) {
+        canvas.dataset.contextGuard = '1';
+        canvas.addEventListener('webglcontextlost', (ev) => {
+          ev.preventDefault();
+          relicContextLost = true;
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+          relicContextLost = false;
+          try { resizeRelicWebGL(); } catch {}
+        });
+      }
       relicRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       relicRenderer.toneMapping = THREE.ACESFilmicToneMapping;
       relicRenderer.toneMappingExposure = 1.24;
@@ -951,6 +979,8 @@
       relicScene.add(relicSparks);
 
       resizeRelicWebGL();
+      relicContextLost = false;
+      return true;
     }
 
     function resizeRelicWebGL() {
@@ -967,7 +997,7 @@
     }
 
     function renderRelicWebGL(t, dt) {
-      if (!relicRenderer || !relicMaster) return;
+      if (!relicRenderer || !relicMaster || relicContextLost) return;
       relicHover += ((state.coreHover ? 1 : 0) - relicHover) * 0.08;
       const spd = (state.animRunning ? (state.activeExecMode === 'rnd' ? 1.55 : 1.0) : 0.15) * (1 + relicHover * 1.25);
       const nx = (pointer.x / window.innerWidth - 0.5) * 2;
@@ -1010,7 +1040,7 @@
     const CH_META = {
       mcp:   { label: 'MCP SERVER HEALTH',  color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.34)',  fade: 'rgba(245, 158, 11, 0.0)',  sla: 95 },
       queue: { label: 'COUNCIL QUEUE FREE', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.32)',  fade: 'rgba(56, 189, 248, 0.0)',  sla: 90 },
-      cpu:   { label: 'CPU HEADROOM',       color: '#34d399', glow: 'rgba(52, 211, 153, 0.30)',  fade: 'rgba(16, 185, 129, 0.0)',  sla: 75 },
+      cpu:   { label: 'CPU HEADROOM',       color: '#d4af37', glow: 'rgba(212, 175, 55, 0.30)',  fade: 'rgba(212, 175, 55, 0.0)',  sla: 75 },
       disk:  { label: 'STORAGE HEADROOM',   color: '#c084fc', glow: 'rgba(192, 132, 252, 0.30)', fade: 'rgba(168, 85, 247, 0.0)',  sla: 80 }
     };
 
@@ -1318,7 +1348,7 @@
       lbl.textContent = state.hasReceivedTruth ? `${activeCnt}/${state.workers.length} AKTIF` : '—';
       lbl.className = activeCnt > 0 ? 'text-emerald-400' : 'text-ember-300';
       document.getElementById('mcp-wing-dot').className = activeCnt > 0
-        ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]'
+        ? 'w-1.5 h-1.5 rounded-full bg-gold-dot shadow-[0_0_8px_#d4af37]'
         : 'w-1.5 h-1.5 rounded-full bg-ember-400 shadow-[0_0_8px_#fbbf24]';
 
       if (!state.workers.length) {
@@ -1330,7 +1360,7 @@
         const badgeCol = w.active ? 'text-amber-300' : (w.connected ? 'text-emerald-400' : 'text-ember-500/70');
         const dotCls = w.active
           ? 'bg-amber-300 shadow-[0_0_8px_#fde68a]'
-          : (w.connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-ember-700');
+          : (w.connected ? 'bg-gold-dot shadow-[0_0_8px_#d4af37]' : 'bg-ember-700');
         const hasRealLat = w.connected && typeof w.latencyMs === 'number' && Number.isFinite(w.latencyMs);
         const rightText = !w.connected
           ? 'OFF'
@@ -1523,7 +1553,7 @@
         document.getElementById('core-status-word').textContent = 'OFFLINE';
       } else {
         liveDot.className = state.animRunning
-          ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]'
+          ? 'w-2 h-2 rounded-full bg-gold-dot shadow-[0_0_10px_#d4af37]'
           : 'w-2 h-2 rounded-full bg-amber-500';
         document.getElementById('core-status-word').textContent = 'CORE';
       }
@@ -1761,10 +1791,10 @@
     hitZone.addEventListener('click', () => launchTimePortalTransition());
 
     // 3D WebGL Raycaster backup on Relic Cube / Astrolabe Rings / Pedestal so clicking any visible part of the hologram enters Foundry!
-    const relicRaycaster = new THREE.Raycaster();
-    const relicNdc = new THREE.Vector2();
+    const relicRaycaster = window.THREE ? new THREE.Raycaster() : null;
+    const relicNdc = window.THREE ? new THREE.Vector2() : null;
     window.addEventListener('click', (e) => {
-      if (state.warping || !relicCam || !relicMaster) return;
+      if (state.warping || !relicCam || !relicMaster || !relicRaycaster || !relicNdc) return;
       const tgt = e.target;
       if (tgt && tgt.closest && (tgt.closest('#relic-hit-zone') || tgt.closest('.hud-interactive') || tgt.closest('#spatial-modals > :not(.hidden)'))) return;
       relicNdc.x = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
@@ -1993,7 +2023,19 @@
     updateClock();
     setInterval(updateClock, 1000);
 
-    initRelicWebGL();
+    window.__damarTeardownModule = () => {
+      try {
+        if (relicScene) relicScene.traverse((obj) => {
+          try { obj.geometry?.dispose?.(); } catch {}
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => { try { m?.map?.dispose?.(); m?.dispose?.(); } catch {} });
+        });
+      } catch {}
+      try { relicRenderer?.dispose?.(); } catch {}
+      try { relicRenderer?.forceContextLoss?.(); } catch {}
+      relicRenderer = null; relicScene = null; relicCam = null; relicMaster = null;
+    };
+    try { initRelicWebGL(); } catch { scheduleRelicRetry(); }
     resizeChartCanvas();
     renderAll();
 
@@ -2003,9 +2045,9 @@
       const dt = Math.min(0.05, (now - prevNow) / 1000);
       prevNow = now;
       const t = now * 0.001;
-      drawLivingGrid(t);
-      renderRelicWebGL(t, dt);
-      drawModernHealthChart(t);
+      try { drawLivingGrid(t); } catch {}
+      try { renderRelicWebGL(t, dt); } catch {}
+      try { drawModernHealthChart(t); } catch {}
     }
     requestAnimationFrame(frame);
   </script>

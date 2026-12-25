@@ -61,18 +61,23 @@
   var EXPR_DUR = 1950;
   var POKE_REACTIONS = ['expr-01', 'expr-05', 'expr-07', 'expr-09', 'expr-02']; // owner 2026-12-02: klik karakter = reaksi bergiliran (love dicabut)
   var pokeIdx = -1;
-  function clipUrl(stem) { return BASE + stem + '.webp'; }
+  function clipUrl(stem) {
+    // All 160 source frames at stage resolution. Keep the master for high DPI.
+    if (stem === 'intro' && (window.devicePixelRatio || 1) <= 1.5) return BASE + 'intro-stage.webp';
+    return BASE + stem + '.webp';
+  }
 
   function createPlayer(ctx) {
     var views = []; // {wrap, img, kind}
+    var speakingOn = false, speechLevel = 0;
     var emote = 'idle';
     var mediaOn = false;
     var costume = null;
     var seq = 0; // bumped on every show(); stale one-shot timers check it
     var onceUntil = 0; // a one-shot is playing until this timestamp
-    var timer = null;
+    var host = null;
     var destroyed = false;
-    var suspended = false;
+    var suspended = !ctx.isVisible();
     var sfxOn = true;
     var sfxVol = 1;
     var audioEl = null;
@@ -89,10 +94,20 @@
     // the wake intro is voiced even when no pointer event reached the
     // page first. Cold boot never leaves the orb on its own before the
     // greet, so the boot stays silent.
-    window.addEventListener('damar-island-state', function (e) {
+    function onIslandState(e) {
       if (e && e.detail && e.detail.from === 'orb') voiceArmed = true;
-      if (e && e.detail && e.detail.to) islandState = e.detail.to;
-    }, true);
+      if (!e || !e.detail || !e.detail.to) return;
+      islandState = e.detail.to;
+      suspended = islandState === 'hidden' || islandState === 'orb';
+      if (suspended) {
+        ++seq;
+        onceUntil = 0;
+        setAll(BASE + 'poster.png');
+      } else {
+        playLoop();
+      }
+    }
+    window.addEventListener('damar-island-state', onIslandState, true);
 
     // Character voice: play the original audio of the clip's source
     // video. Only one-shots and the intro voice; loops never voice, so
@@ -172,11 +187,14 @@
       img.className = 'dnvc-img';
       img.alt = '';
       img.draggable = false;
-      img.style.cssText = 'height:100%;width:auto;max-width:100%;object-fit:contain;display:block;filter:drop-shadow(0 2px 6px rgba(0,0,0,.45));';
-      img.addEventListener('error', function () { img.src = BASE + 'poster.png'; });
+      img.style.cssText = 'height:100%;width:auto;max-width:100%;object-fit:contain;display:block;';
+      img.addEventListener('error', function () {
+        if (img.src.includes('/intro-stage.webp')) img.src = BASE + 'intro.webp';
+        else if (!img.src.endsWith('/poster.png')) img.src = BASE + 'poster.png';
+      });
       wrap.appendChild(img);
       container.appendChild(wrap);
-      var view = { wrap: wrap, img: img, kind: container.getAttribute('data-slot') || '', url: '', fadeSeq: 0 };
+      var view = { wrap: wrap, img: img, kind: container.getAttribute('data-slot') || '', url: '' };
       views.push(view);
       return view;
     }
@@ -192,27 +210,15 @@
       return EMOTE_CLIP[emote] || 'expr-02';
     }
 
-    // Dip transition (owner 2026-12-02): clip changes fade out briefly,
-    // swap, then fade in, instead of a hard cut. A crossfade between
-    // clips of different canvas sizes would ghost, so a short dip is
-    // the neat option. Superseded swaps are dropped by the url check.
-    var FADE_OUT_MS = 90, FADE_IN_MS = 160;
+    // Keep the same img throughout the morph. Chromium retains its
+    // current frame until the replacement request has a drawable image.
     function setAll(url) {
+      if (suspended || ctx.reducedMotion()) url = BASE + 'poster.png';
       for (var i = 0; i < views.length; i++) {
-        (function (view) {
-          if (view.url === url) return;
-          view.url = url;
-          var img = view.img;
-          var my = ++view.fadeSeq;
-          img.style.transition = 'opacity ' + FADE_OUT_MS + 'ms ease';
-          img.style.opacity = '0';
-          setTimeout(function () {
-            if (destroyed || view.fadeSeq !== my || view.url !== url) return;
-            img.src = url;
-            img.style.transition = 'opacity ' + FADE_IN_MS + 'ms ease';
-            img.style.opacity = '1';
-          }, FADE_OUT_MS);
-        })(views[i]);
+        var view = views[i];
+        if (view.url === url) continue;
+        view.url = url;
+        view.img.src = url;
       }
     }
 
@@ -226,6 +232,7 @@
     }
 
     function playOnce(stem, voiced) {
+      if (suspended) return;
       var my = ++seq;
       var dur = DUR[stem] || EXPR_DUR;
       onceUntil = Date.now() + dur;
@@ -242,33 +249,17 @@
 
     var api = {
       attach: function (container) {
-        if (!container) return;
-        var view = makeView(container);
-        view.url = ctx.reducedMotion() ? BASE + 'poster.png' : clipUrl(currentLoopStem());
-        view.img.src = view.url;
+        if (!container || container.getAttribute('data-slot') !== 'stage') return;
+        host = container.closest?.('#damarIsland');
+        if (host) {
+          host.dataset.video = 'true';
+          islandState = host.dataset.state;
+          suspended = islandState === 'hidden' || islandState === 'orb';
+        }
+        makeView(container);
+        setAll(clipUrl(currentLoopStem()));
       },
-      start: function () {
-        ensureAudioData();
-        if (ctx.reducedMotion()) { setAll(BASE + 'poster.png'); return; }
-        playLoop();
-        // Preload the intro so playIntro does not pop in late.
-        var pre = new Image(); pre.src = clipUrl('intro');
-        // Preload the costume clips too: a costume switch is a calm
-        // context change and should not wait on a cold cache.
-        for (var ck in COSTUME_CLIP) { var ci = new Image(); ci.src = clipUrl(COSTUME_CLIP[ck]); }
-        timer = setInterval(function () {
-          if (destroyed) return;
-          var vis = true;
-          try { vis = ctx.isVisible(); } catch (e) {}
-          if (!vis && !suspended) {
-            suspended = true;
-            setAll(BASE + 'poster.png');
-          } else if (vis && suspended) {
-            suspended = false;
-            playLoop();
-          }
-        }, 700);
-      },
+      start: function () { ensureAudioData(); playLoop(); },
       greet: function () { playOnce('expr-01'); },
       playIntro: function (voiced) { playOnce('intro', voiced === true); },
       playGreet: function () { playOnce('expr-01'); },
@@ -291,6 +282,9 @@
         playLoop();
       },
       setSpeaking: function (on) {
+        if (speakingOn === !!on) return;
+        speakingOn = !!on;
+        if (!on) speechLevel = 0;
         for (var i = 0; i < views.length; i++) {
           views[i].wrap.style.transform = on ? 'scale(1.03)' : '';
           views[i].wrap.style.transition = 'transform .25s ease';
@@ -325,11 +319,25 @@
         sfxVol = Math.max(0, Math.min(1, n > 1 ? n / 100 : n));
         if (audioEl) audioEl.volume = sfxVol;
       },
-      setSpeechLevel: function () {},
+      // Pilihan A: the pre-rendered WebM mouth cannot follow audio,
+      // so the body moves with the real speech envelope instead.
+      // Level arrives from the island every 90 ms while TTS plays.
+      setSpeechLevel: function (v) {
+        speechLevel = Math.max(0, Math.min(1, Number(v) || 0));
+        if (!speakingOn) return;
+        var s = 1.03 + speechLevel * 0.05;
+        var y = speechLevel * 2.5;
+        for (var i = 0; i < views.length; i++) {
+          views[i].wrap.style.transition = 'transform .09s linear';
+          views[i].wrap.style.transform =
+            'translateY(' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
+        }
+      },
       destroy: function () {
         destroyed = true;
         stopClipAudio();
-        if (timer) clearInterval(timer);
+        window.removeEventListener('damar-island-state', onIslandState, true);
+        if (host) delete host.dataset.video;
         for (var i = 0; i < views.length; i++) {
           if (views[i].wrap.parentNode) views[i].wrap.parentNode.removeChild(views[i].wrap);
         }

@@ -89,6 +89,7 @@ class BrowserOpenTool {
             }
 
             await page.goto(url, {
+                waitUntil: "domcontentloaded",
                 timeout: DEFAULT_NAV_TIMEOUT_MS
             });
 

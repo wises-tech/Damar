@@ -34,6 +34,7 @@
             <span class="sidebar-footer-text" data-i18n="Idle Presence Surface">Tampilan Idle Presence</span>
           </span>
         </button>
+        <button type="button" id="endOwnerSession" class="btn btn-ghost sidebar-footer-text" data-i18n="Sign out">Keluar dari sesi</button>
         <div class="sidebar-endpoint-meta sidebar-footer-text">
           <span data-i18n="Core Host">Host Core</span>
           <span id="sidebarEndpointLabel">-</span>
@@ -65,7 +66,7 @@
         <div class="topbar-right">
           <button type="button" class="runtime-truth-pill" id="runtimeTruthBadgeBtn" aria-label="Buka status runtime" data-i18n-aria="Open runtime status" title="Status siklus hidup Core DAMAR" data-i18n-title="Live DAMAR Core lifecycle state">
             <span class="status-dot dot-neutral" id="runtimeTruthDot"></span>
-            <span id="runtimeTruthState">CONNECTING</span><span class="hide-xs">CORE</span>
+            <span id="runtimeTruthState" role="status" aria-live="polite">CONNECTING</span><span class="hide-xs">CORE</span>
             <span class="hide-xs" style="color:var(--text-secondary);font-weight:400;" id="runtimeTruthDetail">Sesi Owner</span>
           </button>
           <button type="button" class="btn btn-secondary btn-sm" id="topbarNewTaskBtn" title="Delegasikan run Pandawa melalui Core" data-i18n-title="Delegate a Pandawa run through Core" aria-label="Delegasikan run Pandawa" data-i18n-aria="Delegate Pandawa run">
@@ -137,5 +138,14 @@
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
   <script src="support-links.js"></script>
   <script src="control.js"></script>
+  <script src="views/automations.js"></script>
+  <script src="views/cyber.js"></script>
+  <script src="views/damar-notch.js"></script>
+  <script src="views/finance.js"></script>
+  <script src="views/evolution.js"></script>
+  <script src="views/mata-dewa.js"></script>
+  <script src="views/mcp-harnesses.js"></script>
+  <script src="views/mcp-productivity.js"></script>
+  <script src="views/norma.js"></script>
 </body>
 </html>

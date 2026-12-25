@@ -3,11 +3,11 @@
 // gods-eye-view (MIT, see src/mata-dewa/THIRD_PARTY_NOTICES.md). Control's CSP is same-origin only: no external tiles
 // or images; the map is inline SVG and camera frames arrive as JSON and are drawn on <canvas> via createImageBitmap.
 // Settings (mataDewa.*) are written only here, by the Owner, through Core's /api/r9/settings; Core validates them.
-// UI language follows the shared CLI language setting (GET /api/r9/cli/settings, cli.language; null -> English).
+// UI language follows the shared CLI language setting (GET /api/r9/cli/settings, cli.language; null -> Indonesian).
 (function (root) {
   'use strict';
   var FEED_ORDER = ['bmkgEarthquakes', 'earthquakes', 'disasters', 'cyclones', 'weather', 'openMeteo', 'openaq', 'airQuality', 'flights', 'opensky', 'military', 'vessels', 'fires', 'lightning', 'traffic', 'satellites', 'launches', 'imagery'];
-  var md = { status: null, statusError: null, feeds: {}, loading: false, lastLoad: 0, draft: null, awaitingStatus: false, saving: false, message: '', lang: 'en',
+  var md = { status: null, statusError: null, feeds: {}, loading: false, lastLoad: 0, draft: null, awaitingStatus: false, saving: false, message: '', lang: 'id',
     cams: {}, camPage: {}, own: [], alpr: null, filter: '', frames: {}, frameLoading: {}, camForm: { kind: 'snapshot' }, proactive: null, importUrl: '', importProfile: 'asset',
     keyTest: {}, keyTesting: {}, pasteInput: '', pastePreview: null, pasteError: '' };
   var H = null;
@@ -53,7 +53,7 @@
       testKey: 'Uji kunci', testing: 'Menguji…', testOk: 'Kunci berfungsi: penyedia menerimanya.', testFail: 'Uji gagal', strikesNow: 'sambaran dalam 5 menit terakhir',
       pasteLabel: 'Tempel tautan Maps, Plus Code, atau koordinat', pasteBtn: 'Periksa', pasteAdd: 'Tambahkan titik ini', pasteErr: 'Masukan itu tidak dapat dikenali',
        pasteHint: 'Tautan pin Google Maps, Plus Code, atau koordinat biasa (lat, lon). Core menguraikannya dan menampilkan pratinjau; belum ada yang tersimpan sampai titik ditambahkan lalu Anda menekan Simpan ke Core.',
-       feed: 'Umpan', feedSource: 'Sumber', licenceTerms: 'Lisensi / ketentuan', seeTerms: 'lihat ketentuan', attributionNote: 'Kapabilitas diadaptasi dari God\'s Eye View karya Bilawal Sidhu (MIT).' }
+       feed: 'Umpan', feedSource: 'Sumber', licenceTerms: 'Lisensi / ketentuan', seeTerms: 'lihat ketentuan', attributionNote: 'Kemampuan diadaptasi dari God\'s Eye View karya Bilawal Sidhu (MIT).' }
   };
   function T(k) { return (STR[md.lang] && STR[md.lang][k]) || STR.en[k] || k; }
   function esc(v) { return H.escapeHtml(String(v == null ? '-' : v).replace(/—/g, ' - ')); }
@@ -62,7 +62,7 @@
 
   function load() {
     if (md.loading) return; md.loading = true; md.lastLoad = Date.now();
-    H.get('/api/r9/cli/settings').then(function (r) { md.lang = r.ok && r.data && r.data.cli && r.data.cli.language === 'id' ? 'id' : 'en'; });
+    H.get('/api/r9/cli/settings').then(function (r) { md.lang = r.ok && r.data && r.data.cli && r.data.cli.language === 'en' ? 'en' : 'id'; });
     H.get('/api/r9/mata-dewa/status').then(function (r) {
       md.status = r.ok ? r.data : null; md.statusError = r.ok ? null : r; md.awaitingStatus = false;
       if (!r.ok) return;

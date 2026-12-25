@@ -96,7 +96,7 @@ function defaultRunner(script) {
 }
 
 function createMediaSession({ runner = defaultRunner, now = Date.now, cacheMs = CACHE_MS } = {}) {
-  let cached = null, cachedAt = 0;
+  let cached = null, cachedAt = 0, pending = null, generation = 0;
   async function run(op) {
     const method = OPS[op];
     const script = SCRIPT.replace('__OP__', op).replace('__METHOD__', method || '');
@@ -106,30 +106,39 @@ function createMediaSession({ runner = defaultRunner, now = Date.now, cacheMs = 
     if (!parsed || typeof parsed !== 'object') throw Error('MEDIA_BAD_OUTPUT');
     return parsed;
   }
+  async function load(version) {
+    try {
+      const raw = await run('get');
+      if (version !== generation) return null;
+      cached = raw && raw.available === true
+        ? { available: true, sourceApp: String(raw.sourceApp || ''), title: String(raw.title || ''), artist: String(raw.artist || ''), album: String(raw.album || ''), status: String(raw.status || ''),
+            positionSec: Number.isFinite(raw.positionSec) ? Math.max(0, raw.positionSec) : 0,
+            durationSec: Number.isFinite(raw.durationSec) ? Math.max(0, raw.durationSec) : 0,
+            artwork: typeof raw.artwork === 'string' && raw.artwork ? 'data:' + (raw.artwork.startsWith('/9j/') ? 'image/jpeg' : raw.artwork.startsWith('iVBOR') ? 'image/png' : raw.artwork.startsWith('UklGR') ? 'image/webp' : (typeof raw.artworkType === 'string' && raw.artworkType.startsWith('image/') ? raw.artworkType : 'image/jpeg')) + ';base64,' + raw.artwork : '' }
+        : { available: false, reason: typeof raw?.reason === 'string' ? raw.reason : 'UNAVAILABLE' };
+    } catch {
+      if (version !== generation) return null;
+      cached = { available: false, reason: 'SMTC_UNREACHABLE' };
+    }
+    cachedAt = now();
+    return cached;
+  }
   return Object.freeze({
     ACTIONS,
     async getSession() {
       if (cached && now() - cachedAt < cacheMs) return cached;
-      try {
-        const raw = await run('get');
-        cached = raw && raw.available === true
-          ? { available: true, sourceApp: String(raw.sourceApp || ''), title: String(raw.title || ''), artist: String(raw.artist || ''), album: String(raw.album || ''), status: String(raw.status || ''),
-              positionSec: Number.isFinite(raw.positionSec) ? Math.max(0, raw.positionSec) : 0,
-              durationSec: Number.isFinite(raw.durationSec) ? Math.max(0, raw.durationSec) : 0,
-              artwork: typeof raw.artwork === 'string' && raw.artwork ? 'data:' + (raw.artwork.startsWith('/9j/') ? 'image/jpeg' : raw.artwork.startsWith('iVBOR') ? 'image/png' : raw.artwork.startsWith('UklGR') ? 'image/webp' : (typeof raw.artworkType === 'string' && raw.artworkType.startsWith('image/') ? raw.artworkType : 'image/jpeg')) + ';base64,' + raw.artwork : '' }
-          : { available: false, reason: typeof raw?.reason === 'string' ? raw.reason : 'UNAVAILABLE' };
-      } catch {
-        cached = { available: false, reason: 'SMTC_UNREACHABLE' };
+      if (!pending) {
+        const version = generation;
+        pending = load(version).finally(() => { if (version === generation) pending = null; });
       }
-      cachedAt = now();
-      return cached;
+      return pending;
     },
     async control(action) {
       if (!ACTIONS.includes(action)) {
         const err = Error('MEDIA_ACTION_INVALID'); err.code = 'MEDIA_ACTION_INVALID'; throw err;
       }
       const raw = await run(action);
-      cached = null; // playback state changed; next read must be fresh
+      generation++; pending = null; cached = null; // playback state changed; next read must be fresh
       return { ok: raw?.controlled === true, available: raw?.available === true };
     },
   });

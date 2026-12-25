@@ -55,7 +55,7 @@ function shouldUnignoreForFileDrag({ rendererIgnore, inTopZone, mouseButtonDown,
 function windowOptions({ bounds, icon, show = true }) {
   return {
     ...bounds, show, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
-    resizable: true, minimizable: true, maximizable: true, alwaysOnTop: false, skipTaskbar: false,
+    resizable: false, minimizable: true, maximizable: false, alwaysOnTop: false, skipTaskbar: false,
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

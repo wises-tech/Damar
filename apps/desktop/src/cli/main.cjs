@@ -151,7 +151,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  // UI language (profile `language`, default Indonesian). Status codes and receipts stay untranslated.
  if(rl.language!=='id')rl.language='en';
  const tr=(id,en)=>rl.language==='id'?id:en;
- startupNotice=tr('Baru di sini? Ketik help, tekan Tab untuk melihat perintah, atau klik Setting (kanan atas) / ketik settings.','New here? Type help, press Tab to browse commands, or click Setting (top right) / type settings.');
+ startupNotice=tr('Tab · Perintah   /sessions · Sesi   /settings · Pengaturan   help · Bantuan','Tab · Commands   /sessions · Sessions   /settings · Settings   help · Help');
  if(prototype)rl.notice=startupNotice;else print('DAMAR CLI pre-acceptance | 127.0.0.1:29623 | NOT REVIEW READY\n'+startupNotice);
   // Restore the last provider/model saved in the private profile (an earlier Owner-confirmed choice).
  // New session, `resume <id>` or the startup picker (`resume`); history failures are reported, never hidden.
@@ -280,7 +280,9 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
 function safeError(error){return typeof error?.message==='string'&&/^[A-Z][A-Z0-9_]{0,95}$/.test(error.message)?error.message:'CLI_FAILED: check runtime and private session; diagnostic details suppressed';}
 // Beginner-facing recovery: a next step for common errors and closest-command suggestions. Text only.
 const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This needs a running private Core session: start START_DAMAR_CORE.ps1 -Session <dir>, then RUN_DAMAR_CLI.ps1 -Session <same dir>.',
- SERVICE_RESPONSE_UNAVAILABLE:'Core did not answer. Is START_DAMAR_CORE.ps1 still running for this session?',RUNTIME_OFFLINE:'Core is offline. Start it with START_DAMAR_CORE.ps1, then retry.',
+ SESSION_NOT_ATTACHED:'This session expired. Use damar resume <id> to reconnect before continuing.',
+ SESSION_ATTACHED_ELSEWHERE:'Another terminal holds this session. Close it before retrying.',
+ SERVICE_RESPONSE_UNAVAILABLE:'Core did not answer. Check damar core status and the session history before repeating work.',RUNTIME_OFFLINE:'Core is offline. Start it with START_DAMAR_CORE.ps1, then retry.',
  OWNER_CONFIRMATION_CANCELLED:'Nothing was changed.',TURN_STREAM_LOST:'Core stopped answering this turn. It may still be running in Core: type /continue once Core is reachable, or `damar resume` after a restart. Nothing was run twice.',TURN_LOST:'Core no longer knows this turn (its records were not found). Nothing was run twice.',CORE_CATALOG_LIST_ONLY:'Use the listed form, e.g. tools list, safety status, memory stats, context status.',
  SUBAGENT_USAGE:'Usage: subagent run <puntadewa|werkudara|janaka|nakula|sadewa> <task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
  PROVIDER_USAGE:'Usage: provider status | provider use <provider-id> [model-id] | provider allow <provider-id> [days] | provider rename <provider-id> <label> | provider remove <provider-id>',CONNECT_USAGE:'Usage: connect | connect <name-or-preset> [base-url] [--key-env VARIABLE]  (e.g. connect openai --key-env OPENAI_API_KEY, connect ollama)',

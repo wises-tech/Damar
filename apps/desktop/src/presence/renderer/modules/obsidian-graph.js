@@ -103,11 +103,13 @@
           existing.radius = Number(rn.radius) > 0 ? Number(rn.radius) : (existing.radius || 6);
           existing.color = rn.color || existing.color || '#e5c158';
           existing.active = Boolean(rn.active);
-          existing.pulseColor = rn.pulseColor || rn.color || '#20E5A0';
+          existing.pulseColor = rn.pulseColor || rn.color || '#e5c158';
           existing.faded = Boolean(rn.faded);
           existing.isCore = Boolean(rn.isCore);
           existing.labelAlways = Boolean(rn.labelAlways || rn.isCore || rn.active);
           existing.ringBias = typeof rn.ringBias === 'number' ? rn.ringBias : null;
+          existing.anchorX = typeof rn.anchorX === 'number' ? rn.anchorX : null;
+          existing.anchorY = typeof rn.anchorY === 'number' ? rn.anchorY : null;
           existing.data = rn.data !== undefined ? rn.data : existing.data;
           nextNodes.push(existing);
         } else {
@@ -138,11 +140,13 @@
             radius: Number(rn.radius) > 0 ? Number(rn.radius) : 6,
             color: rn.color || '#e5c158',
             active: Boolean(rn.active),
-            pulseColor: rn.pulseColor || rn.color || '#20E5A0',
+            pulseColor: rn.pulseColor || rn.color || '#e5c158',
             faded: Boolean(rn.faded),
             isCore: Boolean(rn.isCore),
             labelAlways: Boolean(rn.labelAlways || rn.isCore || rn.active),
             ringBias: typeof rn.ringBias === 'number' ? rn.ringBias : null,
+            anchorX: typeof rn.anchorX === 'number' ? rn.anchorX : null,
+            anchorY: typeof rn.anchorY === 'number' ? rn.anchorY : null,
             data: rn.data,
             x,
             y,
@@ -179,7 +183,7 @@
           restLength: Number(re.restLength) > 10 ? Number(re.restLength) : cfg.defaultRestLength,
           strength: Number(re.strength) > 0 ? Number(re.strength) : 1,
           color: re.color || null,
-          pulseColor: re.pulseColor || '#20E5A0',
+          pulseColor: re.pulseColor || '#e5c158',
           pulseDir: re.pulseDir === -1 ? -1 : 1,
           width: Number(re.width) > 0 ? Number(re.width) : 1.15,
           seed: hashSeed(re.id || `${a.id}->${b.id}`),
@@ -256,9 +260,12 @@
           n.vy = 0;
           continue;
         }
-        const pull = n.isCore ? cfg.anchorPull : cfg.centerPull;
-        n.vx += (cx - n.x) * pull * dtScale;
-        n.vy += (cy - n.y) * pull * dtScale;
+        const hasAnchor = n.anchorX != null && n.anchorY != null;
+        const tx = hasAnchor ? n.anchorX * width : cx;
+        const ty = hasAnchor ? n.anchorY * height : cy;
+        const pull = n.isCore ? cfg.anchorPull : (hasAnchor ? cfg.anchorPull * 0.85 : cfg.centerPull);
+        n.vx += (tx - n.x) * pull * dtScale;
+        n.vy += (ty - n.y) * pull * dtScale;
 
         // Subtle low-frequency living buoyancy ("melayang pelan, tidak kaku")
         const t = nowMs;
@@ -339,6 +346,7 @@
     let viewX = 0;
     let viewY = 0;
     let zoom = 1;
+    let targetZoom = 1;
 
     let hoveredNode = null;
     let selectedNodeId = null;
@@ -422,8 +430,9 @@
         return;
       }
 
-      // Compute Obsidian hover neighborhood spotlight
-      const focusNode = draggingNode || hoveredNode;
+      // Compute Obsidian hover/selection neighborhood spotlight
+      const selectedNode = selectedNodeId != null ? nodes.find(n => n.id === selectedNodeId) : null;
+      const focusNode = draggingNode || hoveredNode || selectedNode;
       let neighborIds = null;
       if (focusNode) {
         neighborIds = new Set([focusNode.id]);
@@ -453,7 +462,7 @@
         if (e.dashed) ctx.setLineDash([4, 4]);
 
         if (e.active) {
-          const pCol = e.pulseColor || '#20E5A0';
+          const pCol = e.pulseColor || '#e5c158';
           ctx.strokeStyle = hexToRgba(pCol, dimByHover ? 0.28 : 0.72);
           ctx.lineWidth = (e.width || 1.2) + 0.85;
           ctx.stroke();
@@ -482,7 +491,7 @@
           const dy = to.y - from.y;
           const dist = Math.hypot(dx, dy);
           if (dist > 6) {
-            const pCol = e.pulseColor || '#20E5A0';
+            const pCol = e.pulseColor || '#e5c158';
             const beadCount = dist > 95 ? 3 : 2;
             const speed = sim.config.pulseSpeed;
             const phaseBase = (e.seed % 1000) / 1000;
@@ -521,20 +530,31 @@
       }
 
       // 3. Draw nodes (idle calm; active with soft radial heartbeat pulse)
+      const labelCandidates = [];
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
         const isHovered = focusNode && focusNode.id === n.id;
         const isNeighbor = neighborIds ? neighborIds.has(n.id) : true;
         const isSelected = selectedNodeId != null && selectedNodeId === n.id;
         const dim = Boolean(focusNode && !isNeighbor);
-        const r = n.radius + (isHovered ? 1.5 : 0);
+        const breathe = reducedMotion ? 0 : Math.sin(nowMs * 0.0013 + (n.seed % 100) * 0.13) * (n.active ? 0.9 : 0.35);
+        const r = Math.max(2, n.radius + (isHovered ? 1.6 : 0) + breathe);
 
         ctx.save();
         ctx.globalAlpha = dim ? 0.24 : (n.faded ? 0.42 : 0.98);
 
+        // Hover/selected halo ring lifts the node gently from the canvas
+        if (isHovered || isSelected) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r + 5, 0, Math.PI * 2);
+          ctx.strokeStyle = isHovered ? 'rgba(249, 228, 152, 0.58)' : 'rgba(249, 228, 152, 0.36)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+
         // Active node heartbeat halo & expanding pulse ring (ZERO on idle nodes)
         if (n.active) {
-          const pCol = n.pulseColor || n.color || '#20E5A0';
+          const pCol = n.pulseColor || n.color || '#e5c158';
           const auraR = r + 14;
           const aura = ctx.createRadialGradient(n.x, n.y, r * 0.4, n.x, n.y, auraR);
           aura.addColorStop(0, hexToRgba(pCol, 0.46));
@@ -560,9 +580,9 @@
         ctx.beginPath();
         ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
         if (n.isCore) {
-          ctx.fillStyle = n.active ? 'rgba(32, 229, 160, 0.22)' : 'rgba(212, 175, 55, 0.20)';
+          ctx.fillStyle = n.active ? 'rgba(229, 193, 88, 0.24)' : 'rgba(212, 175, 55, 0.20)';
           ctx.fill();
-          ctx.strokeStyle = n.active ? '#20E5A0' : '#f9e498';
+          ctx.strokeStyle = n.active ? '#d4af37' : '#f9e498';
           ctx.lineWidth = n.active ? 2.2 : 1.6;
           ctx.stroke();
         } else {
@@ -588,7 +608,7 @@
           }
         }
 
-        // Labels: centered inside core node, crisp caption beside/below satellite nodes
+        // Labels are deferred so all discs finish drawing first, then placed with collision avoidance.
         const showLabel = Boolean(
           n.label && (
             n.isCore ||
@@ -602,20 +622,56 @@
           )
         );
         if (showLabel) {
-          ctx.textAlign = 'center';
-          if (n.isCore) {
-            ctx.fillStyle = '#faf6ee';
-            ctx.font = '700 10.5px "Segoe UI", sans-serif';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(n.label.slice(0, 14), n.x, n.y + 0.5);
-          } else {
-            ctx.fillStyle = (n.active || isHovered || isSelected)
-              ? '#faf6ee'
-              : (n.faded ? 'rgba(166, 157, 142, 0.62)' : 'rgba(250, 246, 238, 0.80)');
-            ctx.font = ((n.active || isHovered || isSelected) ? '700 ' : '500 ') + '10px "Segoe UI", sans-serif';
-            ctx.textBaseline = 'top';
-            ctx.fillText(n.label.slice(0, 22), n.x, n.y + r + 5);
+          const strong = Boolean(isHovered || isSelected || n.active);
+          const priority = (isHovered || isSelected) ? 5
+            : (n.isCore ? 4 : (n.active ? 3 : ((n.labelAlways || (focusNode && isNeighbor)) ? 2 : 1)));
+          labelCandidates.push({ n, r, dim, isCore: Boolean(n.isCore), strong, priority });
+        }
+        ctx.restore();
+      }
+
+      // 4. Draw labels sorted by priority; skip non-essential labels that would overlap a placed label.
+      labelCandidates.sort((a, b) => b.priority - a.priority);
+      const placedBoxes = [];
+      ctx.textAlign = 'center';
+      for (let i = 0; i < labelCandidates.length; i++) {
+        const c = labelCandidates[i];
+        const n = c.n;
+        const text = c.isCore ? n.label.slice(0, 14) : n.label.slice(0, 22);
+        ctx.font = (c.isCore ? '700 10.5px "Segoe UI", sans-serif'
+          : ((c.strong ? '700 ' : '500 ') + '10px "Segoe UI", sans-serif'));
+        const tw = ctx.measureText(text).width;
+        const lx = n.x;
+        const ly = c.isCore ? n.y + 0.5 : n.y + c.r + 5;
+        const box = c.isCore
+          ? { x1: lx - tw / 2 - 2, y1: ly - 7, x2: lx + tw / 2 + 2, y2: ly + 7 }
+          : { x1: lx - tw / 2 - 2, y1: ly - 1, x2: lx + tw / 2 + 2, y2: ly + 12 };
+        const forced = c.priority >= 4;
+        if (!forced) {
+          let overlaps = false;
+          for (let k = 0; k < placedBoxes.length; k++) {
+            const p = placedBoxes[k];
+            if (box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1) {
+              overlaps = true;
+              break;
+            }
           }
+          if (overlaps) continue;
+        }
+        placedBoxes.push(box);
+
+        ctx.save();
+        ctx.globalAlpha = c.dim ? 0.24 : 1;
+        if (c.isCore) {
+          ctx.fillStyle = '#faf6ee';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, lx, ly);
+        } else {
+          ctx.fillStyle = c.strong
+            ? '#faf6ee'
+            : (n.faded ? 'rgba(166, 157, 142, 0.62)' : 'rgba(250, 246, 238, 0.80)');
+          ctx.textBaseline = 'top';
+          ctx.fillText(text, lx, ly);
         }
         ctx.restore();
       }
@@ -641,6 +697,11 @@
         const dt = lastStepMs ? Math.min(48, Math.max(8, nowMs - lastStepMs)) : 16;
         lastStepMs = nowMs;
         lastDrawMs = nowMs;
+        if (!reducedMotion && Math.abs(zoom - targetZoom) > 0.0015) {
+          zoom += (targetZoom - zoom) * Math.min(1, dt / 90);
+        } else if (Math.abs(zoom - targetZoom) <= 0.0015) {
+          zoom = targetZoom;
+        }
         sim.step(dt, nowMs);
         drawFrame(nowMs);
       }
@@ -771,6 +832,7 @@
       ev.preventDefault();
       const factor = ev.deltaY < 0 ? 1.1 : 0.91;
       zoom = Math.max(0.55, Math.min(2.2, zoom * factor));
+      targetZoom = zoom;
       drawFrame(performance.now());
     };
 
@@ -778,6 +840,7 @@
       viewX = 0;
       viewY = 0;
       zoom = 1;
+      targetZoom = 1;
       drawFrame(performance.now());
     };
 
@@ -835,6 +898,27 @@
       setSelectedId(id) {
         selectedNodeId = id;
         drawFrame(performance.now());
+      },
+      zoomBy(factor) {
+        const f = Number(factor);
+        if (!Number.isFinite(f) || f <= 0) return zoom;
+        targetZoom = Math.max(0.55, Math.min(2.2, targetZoom * f));
+        if (reducedMotion) zoom = targetZoom;
+        drawFrame(performance.now());
+        ensureRunning();
+        return targetZoom;
+      },
+      resetView() {
+        viewX = 0;
+        viewY = 0;
+        targetZoom = 1;
+        if (reducedMotion) zoom = 1;
+        drawFrame(performance.now());
+        ensureRunning();
+        return targetZoom;
+      },
+      getView() {
+        return { x: viewX, y: viewY, zoom };
       },
       getStats() {
         const ns = sim.getNodes();

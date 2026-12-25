@@ -34,7 +34,7 @@
       letter-spacing: 0.06em;
       text-transform: uppercase;
     }
-    .nist-pill.Twin { background: rgba(32, 229, 160, 0.16); color: #9cf5d5; border: 1px solid rgba(32, 229, 160, 0.45); }
+    .nist-pill.Twin { background: rgba(212, 175, 55, 0.16); color: #f3e4b0; border: 1px solid rgba(212, 175, 55, 0.45); }
     .nist-pill.Shadow { background: rgba(229, 193, 88, 0.16); color: var(--gold-pale); border: 1px solid rgba(229, 193, 88, 0.45); }
     .nist-pill.Model { background: rgba(110, 102, 89, 0.22); color: var(--text-secondary); border: 1px solid rgba(110, 102, 89, 0.45); }
     .age-track {
@@ -68,10 +68,10 @@
     </header>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kTot">—</div><div class="kpi-lbl">Perangkat Terdeteksi</div><div class="kpi-sub" id="kLiveSub">—</div></div>
-      <div class="kpi"><div class="kpi-val" id="kTwin">—</div><div class="kpi-lbl">Digital Twin (2-Arah)</div><div class="kpi-sub">Kendali + telemetri</div></div>
-      <div class="kpi"><div class="kpi-val" id="kShadow">—</div><div class="kpi-lbl">Digital Shadow (1-Arah)</div><div class="kpi-sub">Telemetri baca-saja</div></div>
-      <div class="kpi"><div class="kpi-val" id="kModel">—</div><div class="kpi-lbl">Model / Belum Sinkron</div><div class="kpi-sub">Tanpa heartbeat aktif</div></div>
+      <div class="kpi"><div class="kpi-val" id="kTot">-</div><div class="kpi-lbl">Perangkat Terdeteksi</div><div class="kpi-sub" id="kLiveSub">-</div></div>
+      <div class="kpi"><div class="kpi-val" id="kTwin">-</div><div class="kpi-lbl">Digital Twin (2-Arah)</div><div class="kpi-sub">Kendali + telemetri</div></div>
+      <div class="kpi"><div class="kpi-val" id="kShadow">-</div><div class="kpi-lbl">Digital Shadow (1-Arah)</div><div class="kpi-sub">Telemetri baca-saja</div></div>
+      <div class="kpi"><div class="kpi-val" id="kModel">-</div><div class="kpi-lbl">Model / Belum Sinkron</div><div class="kpi-sub">Tanpa heartbeat aktif</div></div>
     </section>
 
     <main class="dev-grid" id="deviceGrid"></main>
@@ -92,7 +92,7 @@
     let lastTruth = null;
 
     function ageColor(state) {
-      if (state === 'live') return 'linear-gradient(90deg, #20E5A0, #f9e498)';
+      if (state === 'live') return 'linear-gradient(90deg, #d4af37, #f9e498)';
       if (state === 'aging') return 'linear-gradient(90deg, #b38728, #FF8738)';
       return '#6e6659';
     }
@@ -130,7 +130,7 @@
             <div style="display:flex;flex-direction:column;gap:4px;margin-top:2px;">
               <div class="row-top">
                 <span class="row-sub" style="font-size:10px;">Garis Umur Sinkron (${esc(d.sync.label)})</span>
-                <span class="mono" style="font-size:10.5px;color:${d.sync.state === 'live' ? '#9cf5d5' : d.sync.state === 'aging' ? '#ffc69e' : 'var(--text-muted)'};">${esc(ageText)}</span>
+                <span class="mono" style="font-size:10.5px;color:${d.sync.state === 'live' ? '#f3e4b0' : d.sync.state === 'aging' ? '#ffc69e' : 'var(--text-muted)'};">${esc(ageText)}</span>
               </div>
               <div class="age-track"><div class="age-fill" style="width:${pct}%;background:${ageColor(d.sync.state)};"></div></div>
             </div>

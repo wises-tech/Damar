@@ -534,6 +534,93 @@ function createCouncilEngine({
     return projects.get(r.projectId);
   }
 
+  function requireProjectDir(raw) {
+    const resolved = typeof raw === 'string' ? raw.trim() : '';
+    if (!resolved || !path.isAbsolute(resolved)) throw Object.assign(Error('TARGET_FOLDER_REQUIRED'), { status: 400 });
+    let st;
+    try { st = fs.statSync(resolved); } catch { throw Object.assign(Error('TARGET_FOLDER_NOT_FOUND'), { status: 400 }); }
+    if (!st.isDirectory()) throw Object.assign(Error('TARGET_FOLDER_NOT_DIRECTORY'), { status: 400 });
+    if (isProtectedRoot(resolved)) throw Object.assign(Error('TARGET_FOLDER_PROTECTED'), { status: 403 });
+    return path.resolve(resolved);
+  }
+
+  function cleanProjectList(value, maxItems) {
+    if (!Array.isArray(value)) return null;
+    return value.slice(0, maxItems).map(item => {
+      if (typeof item === 'string') return clean(item, 500);
+      if (item && typeof item === 'object') return item;
+      return '';
+    }).filter(Boolean);
+  }
+
+  function projectStatus(raw) {
+    const value = clean(raw || 'ACTIVE', 32).toUpperCase();
+    if (!['ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED'].includes(value)) {
+      throw Object.assign(Error('PROJECT_STATUS_INVALID'), { status: 400 });
+    }
+    return value;
+  }
+
+  function createProject(input = {}) {
+    const title = clean(input.title, 240);
+    if (!title) throw Object.assign(Error('PROJECT_TITLE_REQUIRED'), { status: 400 });
+    const now = Date.now();
+    const projectId = 'proj_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    const project = writeProject({
+      projectId,
+      proposalId: null,
+      discussionId: null,
+      caseId: null,
+      title,
+      domain: clean(input.domain, 120) || 'Control',
+      projectKind: 'new',
+      existingProjectId: null,
+      targetDir: requireProjectDir(input.targetDir),
+      mission: clean(input.mission, 8000),
+      strategy: cleanProjectList(input.strategy, 40) || [],
+      dataRequirements: cleanProjectList(input.dataRequirements, 40) || [],
+      literature: [],
+      hypotheses: [],
+      ownerNote: clean(input.ownerNote, 1000) || null,
+      status: input.status == null ? 'ACTIVE' : projectStatus(input.status),
+      origin: 'control',
+      approvedAt: now,
+      createdAt: now,
+    });
+    try { activityJournal?.record?.({ source: 'control', actor: 'owner', kind: 'project_created', detail: `${projectId} -> ${project.targetDir}` }); } catch {}
+    return project;
+  }
+
+  function updateProject(projectId, input = {}) {
+    const prev = projects.get(projectId);
+    if (!prev || prev.deleted) throw Object.assign(Error('PROJECT_NOT_FOUND'), { status: 404 });
+    const next = { ...prev, projectId, deleted: false };
+    if (Object.prototype.hasOwnProperty.call(input, 'title')) {
+      const title = clean(input.title, 240);
+      if (!title) throw Object.assign(Error('PROJECT_TITLE_REQUIRED'), { status: 400 });
+      next.title = title;
+    }
+    if (Object.prototype.hasOwnProperty.call(input, 'domain')) next.domain = clean(input.domain, 120) || 'Control';
+    if (Object.prototype.hasOwnProperty.call(input, 'mission')) next.mission = clean(input.mission, 8000);
+    if (Object.prototype.hasOwnProperty.call(input, 'targetDir')) next.targetDir = requireProjectDir(input.targetDir);
+    if (Object.prototype.hasOwnProperty.call(input, 'ownerNote')) next.ownerNote = clean(input.ownerNote, 1000) || null;
+    if (Object.prototype.hasOwnProperty.call(input, 'status')) next.status = projectStatus(input.status);
+    if (Array.isArray(input.strategy)) next.strategy = cleanProjectList(input.strategy, 40) || [];
+    if (Array.isArray(input.dataRequirements)) next.dataRequirements = cleanProjectList(input.dataRequirements, 40) || [];
+    next.editedAt = Date.now();
+    const project = writeProject(next);
+    try { activityJournal?.record?.({ source: 'control', actor: 'owner', kind: 'project_updated', detail: `${projectId} ${project.title || ''}`.trim() }); } catch {}
+    return project;
+  }
+
+  function deleteProject(projectId) {
+    const prev = projects.get(projectId);
+    if (!prev || prev.deleted) throw Object.assign(Error('PROJECT_NOT_FOUND'), { status: 404 });
+    writeProject({ projectId, deleted: true, status: 'DELETED', deletedAt: Date.now() });
+    try { activityJournal?.record?.({ source: 'control', actor: 'owner', kind: 'project_deleted', detail: projectId }); } catch {}
+    return { ok: true, deleted: true, projectId };
+  }
+
   function buildOccurrenceFromCase(c, discussionId = null) {
     return {
       occurrenceId: c.id,
@@ -1135,7 +1222,7 @@ function createCouncilEngine({
     if (kind === 'improvement') {
       if (existingProjectId) {
         const baseProj = projects.get(existingProjectId);
-        if (!baseProj) throw Object.assign(Error('EXISTING_PROJECT_NOT_FOUND'), { status: 404 });
+        if (!baseProj || baseProj.deleted) throw Object.assign(Error('EXISTING_PROJECT_NOT_FOUND'), { status: 404 });
         resolvedDir = baseProj.targetDir;
       } else if (typeof targetDir === 'string' && targetDir.trim()) {
         resolvedDir = targetDir.trim();
@@ -1226,6 +1313,7 @@ function createCouncilEngine({
     .map(p => redactProposal(p, who));
 
   const listProjects = () => [...projects.values()]
+    .filter(p => !p.deleted)
     .sort((a, b) => (b.approvedAt || 0) - (a.approvedAt || 0))
     .slice(0, 64);
 
@@ -1267,8 +1355,28 @@ function createCouncilEngine({
       const data = decideProposal(mProp[1], input);
       return json(200, { success: true, data });
     }
-    if (p === '/api/r9/pandawa/projects' && req.method === 'GET' && !url.search) {
-      return json(200, { success: true, data: { projects: listProjects() } });
+    if (p === '/api/r9/pandawa/projects' && !url.search) {
+      if (req.method === 'GET') return json(200, { success: true, data: { projects: listProjects() } });
+      if (req.method === 'POST') {
+        if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+        const input = await body(req, 32768);
+        return json(200, { success: true, data: { project: createProject(input) } });
+      }
+      return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
+    }
+    const mProject = /^\/api\/r9\/pandawa\/projects\/(proj_[a-z0-9]{8,40})(?:\/(update|delete))?$/.exec(p);
+    if (mProject && !url.search) {
+      if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+      const projectId = mProject[1];
+      const op = mProject[2] || (req.method === 'DELETE' ? 'delete' : req.method === 'PATCH' || req.method === 'PUT' ? 'update' : '');
+      if (op === 'update' && ['POST', 'PATCH', 'PUT'].includes(req.method)) {
+        const input = await body(req, 32768);
+        return json(200, { success: true, data: { project: updateProject(projectId, input) } });
+      }
+      if (op === 'delete' && ['POST', 'DELETE'].includes(req.method)) {
+        return json(200, { success: true, data: deleteProject(projectId) });
+      }
+      return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
     }
     return false;
   }
@@ -1284,6 +1392,9 @@ function createCouncilEngine({
     listProposals,
     pendingProposals,
     listProjects,
+    createProject,
+    updateProject,
+    deleteProject,
     handle,
   };
 }

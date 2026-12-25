@@ -37,6 +37,15 @@ let notch3dModelCache = null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: files.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: false } }]);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// GPU fallback: on machines where the Electron GPU process cannot start (broken driver state,
+// virtualized display, remote session), hardware acceleration kills the whole app with
+// 'GPU process isn't usable. Goodbye.' DAMAR_PRESENCE_NO_GPU=1 or --no-gpu forces software
+// rendering so Presence and Notch still appear.
+if (process.env.DAMAR_PRESENCE_NO_GPU === '1' || process.argv.includes('--no-gpu')) {
+  app.disableHardwareAcceleration();
+  for (const sw of ['disable-gpu-sandbox', 'disable-software-rasterizer', 'disable-vulkan', 'in-process-gpu']) app.commandLine.appendSwitch(sw);
+  app.commandLine.appendSwitch('use-gl', 'swiftshader');
+}
 
 let win = null, tray = null, savedBounds = null, isClosingConfirmed = false, appQuitting = false, cliFocusYielded = false, brandIcon = null;
 let sessionDirectory = null, config = { source: 'defaults-not-loaded', ...DEFAULTS }, core = null, coreState = null, projection = project(null), lang = 'id', watcher = null, lastKnownTurnId = null;

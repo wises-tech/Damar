@@ -9,8 +9,7 @@
     "doc": "docs"
   },
   "scripts": {
-    "pretest": "node apps/desktop/scripts/build-core-snapshot.cjs test",
-    "test": "node --test --test-concurrency=4 \"apps/desktop/test/*.test.cjs\"",
+    "test": "node scripts/run-runtime-tests.cjs",
     "start": "node --use-system-ca src/server.js",
     "dev": "nodemon --exec \"node --use-system-ca\" src/server.js",
     "damar": "node scripts/launch.js",

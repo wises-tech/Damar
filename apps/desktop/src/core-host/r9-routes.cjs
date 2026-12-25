@@ -63,7 +63,7 @@ const tokenEq = (a, b) => typeof a === 'string' && typeof b === 'string' && cryp
 const clean = (s, n) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, ' ').slice(0, n);
 const cleanMultiline = (s, n) => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, '').slice(0, n);
 
-function createR9Routes({ directory, discussionsFile = null, credentials, hub, registry, canonicalUsageToday, turns = null, sandbox = () => null, checkpoints = null, memory = null, settings = null, budget = null, lifecycle = null, jobSnapshot = () => null, modelGrants = null, mataDewa = null, team = null, council = null, providerAdmin = null, media = null, oauthLogin = null, onboardingChat = null, cyber = null, cyberActions = null, otomasi = null, finance = null, norma = null, mcpWorkers = null, mcpProductivity = null, kapabilitas = null, voiceTts = null, voiceStt = null, skillCatalog = null, restoreNotice = null, parallelRuns = 3, activityJournal = null, werkudaraReview = null, keyStore = null, sabotage = null, toolContexts = null, turnContext = null, subagentTools = null }) {
+function createR9Routes({ directory, deployment = null, diagnostics = null, readJobs = null, discussionsFile = null, credentials, hub, registry, canonicalUsageToday, turns = null, sandbox = () => null, checkpoints = null, memory = null, settings = null, budget = null, lifecycle = null, jobSnapshot = () => null, modelGrants = null, mataDewa = null, team = null, council = null, providerAdmin = null, media = null, oauthLogin = null, onboardingChat = null, cyber = null, cyberActions = null, otomasi = null, finance = null, norma = null, mcpWorkers = null, mcpProductivity = null, kapabilitas = null, voiceTts = null, voiceStt = null, skillCatalog = null, restoreNotice = null, parallelRuns = 3, activityJournal = null, werkudaraReview = null, keyStore = null, sabotage = null, toolContexts = null, turnContext = null, subagentTools = null }) {
   if (!Number.isSafeInteger(parallelRuns) || parallelRuns < 1 || parallelRuns > 3) throw Error('PANDAWA_PARALLEL_INVALID');
   const runsFile = path.join(directory, 'pandawa-runs.jsonl'), receiptsFile = path.join(directory, 'usage-receipts.jsonl');
   const runs = new Map(), byRequest = new Map(), receipts = new Map();
@@ -181,9 +181,14 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
 
   // CLI session history: same ledger contract, same directory, same authentication; usage and runs joined by cliSession.
   const runsFor = id => [...runs.values()].filter(r => r.cliSession === id).map(view);
-  const lifecycleCounts = () => {
+  let readingJobs = null;
+  function jobsForDisplay() {
+    if (!readJobs) return jobSnapshot();
+    if (!readingJobs) readingJobs = readJobs().catch(() => null).finally(() => { readingJobs = null; });
+    return readingJobs;
+  }
+  const lifecycleCounts = (snapshot = jobSnapshot()) => {
     const turnCounts = turns?.counts?.() || { running: 0, pendingPermissions: 0 };
-    const snapshot = jobSnapshot();
     const jobs = Array.isArray(snapshot?.jobs) ? snapshot.jobs : null;
     const plans = Array.isArray(snapshot?.plans) ? snapshot.plans : null;
     const rows = [...(jobs || []), ...(plans || [])];
@@ -315,6 +320,10 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
       // Pandawa team discussions (pandawa-team.cjs): Owner writes with the CLI lease; requester reads are redacted.
       // Werkudara unified activity journal (Owner mandate 2026-12-05): the supervisor's single
       // read over Damar turns, Pandawa discussions and MCP worker traffic. Owner only.
+      if (p === '/api/r9/terminal-tail' && req.method === 'GET') {
+        if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+        return json(200, { success: true, data: activityJournal?.terminalTail?.() || [] });
+      }
       if (p === '/api/r9/werkudara/activity' && req.method === 'GET') {
         if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
         const lim = Number(url.searchParams.get('limit'));
@@ -376,7 +385,13 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
         return json(200, { success: true, data });
       }
       if (p === '/api/r9/lifecycle' && req.method === 'GET' && !url.search) {
-        return json(200, { success: true, data: { state: lifecycle?.status?.() || { state: 'UNMANAGED' }, outstanding: lifecycleCounts(), restartLimit: 3, restartWindowSeconds: 600 } });
+        const started = performance.now();
+        const outstanding = lifecycleCounts(await jobsForDisplay());
+        const info = who === 'owner' && deployment ? {
+          deployment, diagnostics: { ...diagnostics?.(), jobReadMs: Math.round(performance.now() - started) }
+        } : {};
+        return json(200, { success: true, data: { state: lifecycle?.status?.() || { state: 'UNMANAGED' }, outstanding,
+          ...info, restartLimit: 3, restartWindowSeconds: 600 } });
       }
       // Core session logs for Control's Log page (Owner 2026-11-28): the data
       // always existed as journals in this session directory; this route
@@ -386,6 +401,7 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
         if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
         const entries = [];
         const logSources = [
+          ['pandawa-runs.jsonl', runsFile],
           ['agent-turns.jsonl', path.join(directory, 'agent-turns.jsonl')],
           ['agent-turn-history.jsonl', path.join(directory, 'agent-turn-history.jsonl')],
           ['voice-tts.jsonl', path.join(directory, 'voice-tts.jsonl')],
@@ -878,6 +894,7 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
           if (input.action === 'list') return json(200, { success: true, data: memory.store.list(input.root) });
           try {
             if (input.action === 'add') return json(200, { success: true, data: memory.store.add(input.root, input.text) });
+            if (input.action === 'update') return json(200, { success: true, data: memory.store.update(input.root, input.id, input.text) });
             if (input.action === 'forget') return json(200, { success: true, data: memory.store.forget(input.root, input.id) });
             if (input.action === 'clear') return json(200, { success: true, data: memory.store.clear(input.root) });   // privacy: delete all notes of the workspace
             if (input.action === 'export') return json(200, { success: true, data: memory.store.exportAll() });       // privacy: every workspace's notes
@@ -898,6 +915,10 @@ function createR9Routes({ directory, discussionsFile = null, credentials, hub, r
         return json(400, { success: false, error: 'ACTION_INVALID' });
       }
       // Redacted activity of agent turns (requester or owner; command/prompt text only for owner). Read-only.
+      if (turns && p === '/api/r9/activity' && req.method === 'GET' && url.search === '?approvals=1') {
+        if (who !== 'owner') return json(403, { success: false, error: 'OWNER_REQUIRED' });
+        return json(200, { success: true, data: { events: turns.recentApprovals() } });
+      }
       if (turns && p === '/api/r9/activity') {
         if (req.method !== 'GET') return json(405, { success: false, error: 'METHOD_NOT_ALLOWED' });
         const keys = [...url.searchParams.keys()], from = url.searchParams.get('from') ?? '0';

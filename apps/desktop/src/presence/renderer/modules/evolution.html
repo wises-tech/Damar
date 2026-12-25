@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DAMAR EVOLUTION / DNOI</title>
+  <link rel="stylesheet" href="/modules/module-shell.css" />
+  <style>
+    .evo-main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .evo-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .evo-title { font-size: 15px; font-weight: 650; color: var(--text-primary); letter-spacing: .02em; }
+    .evo-sub { font-size: 11px; color: var(--text-muted); }
+    .evo-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+    .evo-stat { border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel-bg); padding: 9px 10px; min-width: 0; }
+    .evo-stat b { display: block; font-size: 18px; color: var(--gold-pale); font-family: var(--font-mono); }
+    .evo-stat span { display: block; margin-top: 2px; font-size: 10px; color: var(--text-secondary); }
+    .evo-panel { border: 1px solid var(--panel-border); border-radius: 11px; background: var(--panel-bg); padding: 10px 12px; }
+    .evo-panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--gold-imperial); margin-bottom: 8px; }
+    .evo-actions { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+    .evo-actions input { width: 88px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--panel-border); background: rgba(7,7,9,.8); color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; }
+    .evo-note { margin-top: 8px; font-size: 11px; color: var(--text-secondary); line-height: 1.45; }
+    .evo-list { display: flex; flex-direction: column; gap: 5px; }
+    .evo-row { display: grid; grid-template-columns: minmax(64px, 105px) 76px minmax(80px, 1fr); gap: 7px; padding: 6px 8px; border-radius: 7px; background: rgba(7,7,9,.5); border: 1px solid rgba(212,175,55,.12); font-size: 10.5px; align-items: start; }
+    .evo-row .id { font-family: var(--font-mono); color: var(--gold-pale); }
+    .evo-row .st { color: var(--ember-orange); }
+    .evo-row .why { color: var(--text-secondary); overflow-wrap: anywhere; }
+    .evo-empty { padding: 9px; text-align: center; color: var(--text-muted); font-size: 11px; }
+    @media (max-width: 560px) { .evo-main { padding: 8px; } .evo-row { grid-template-columns: 1fr; gap: 2px; } }
+  </style>
+</head>
+<body>
+  <main class="evo-main" id="evoMain">
+    <div class="evo-head">
+      <div>
+        <div class="evo-title">Evolution / DNOI</div>
+        <div class="evo-sub">Registry deterministik dan pembelajaran advisory dari Core</div>
+      </div>
+      <span class="badge" id="evoBadge">Menunggu Core</span>
+    </div>
+    <div id="evoBody"><div class="evo-panel"><div class="evo-empty">Menunggu data DNOI dari Core...</div></div></div>
+  </main>
+  <script src="/modules/module-shell.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var state = { truth: null, notice: '', noticeOk: true };
+      var bridge = null;
+      function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+      function send(action, payload) {
+        if (!bridge) return;
+        state.notice = 'Memproses...';
+        state.noticeOk = true;
+        render();
+        bridge.postAction('evolution-action', Object.assign({ action: action }, payload || {}));
+      }
+      document.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-evo-click]') : null;
+        if (!btn) return;
+        var action = btn.getAttribute('data-evo-click');
+        var ex = state.truth && state.truth.extras && state.truth.extras.evolution;
+        if (action === 'learning') send('learning', { enabled: !(ex && ex.learning) });
+        else if (action === 'run') send('run', {});
+        else if (action === 'replay') {
+          var seq = Number(document.getElementById('evoSeq') && document.getElementById('evoSeq').value);
+          if (!Number.isInteger(seq) || seq < 0) { state.notice = 'Nomor urut event replay tidak valid.'; state.noticeOk = false; render(); return; }
+          send('replay', { seq: seq });
+        }
+      });
+      window.addEventListener('message', function (ev) {
+        if (ev.origin !== window.location.origin) return;
+        if (!ev.data || ev.data.type !== 'damar-module-action-result' || ev.data.action !== 'evolution-action') return;
+        if (ev.data.ok) {
+          var d = ev.data.data || {};
+          if (ev.data.mode === 'run') state.notice = 'Suite selesai: ' + (d.passed ?? 0) + ' lulus, ' + (d.failed ?? 0) + ' gagal, ' + (d.unsupported ?? 0) + ' unsupported, ' + (d.belum ?? 0) + ' belum.';
+          else if (ev.data.mode === 'replay') state.notice = 'Snapshot #' + ((d.event && d.event.seq) ?? '-') + ' dimuat (historical only).';
+          else if (ev.data.mode === 'learning') state.notice = d.learning ? 'Pembelajaran DNOI aktif.' : 'Pembelajaran DNOI dinonaktifkan.';
+          else state.notice = 'Aksi selesai.';
+          state.noticeOk = true;
+        } else {
+          state.notice = 'Gagal: ' + (ev.data.error || 'CORE_UNAVAILABLE');
+          state.noticeOk = false;
+        }
+        render();
+        if (bridge) bridge.requestData();
+      });
+      function render() {
+        var body = document.getElementById('evoBody');
+        var badge = document.getElementById('evoBadge');
+        if (!body) return;
+        var truth = state.truth || {};
+        var ex = truth.extras && truth.extras.evolution;
+        if (!ex) {
+          badge.textContent = truth.status === 'CONNECTED' ? 'Belum terbaca' : (truth.status || 'Menunggu Core');
+          body.innerHTML = '<div class="evo-panel"><div class="evo-empty">Ringkasan DNOI belum terbaca dari Core.</div></div>';
+          return;
+        }
+        var reg = (ex.evolution && ex.evolution.registry) || {};
+        var counts = (reg.counts && reg.counts.by_status) || {};
+        var live = (ex.evolution && ex.evolution.live) || {};
+        var total = (reg.counts && reg.counts.total) ?? 0;
+        var passed = counts.LULUS_SINTETIS ?? 0;
+        var unsupported = counts.UNSUPPORTED ?? 0;
+        var belum = counts.BELUM ?? 0;
+        badge.textContent = ex.learning === false ? 'Belajar nonaktif' : 'Advisory';
+        var stat = function (label, value) { return '<div class="evo-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; };
+        var nonpass = Array.isArray(reg.nonpass) ? reg.nonpass : [];
+        var nonpassHtml = nonpass.length ? nonpass.map(function (r) {
+          return '<div class="evo-row"><span class="id">' + esc(r.id) + '</span><span class="st">' + esc(r.status) + '</span><span class="why">' + esc(r.reason || '') + '</span></div>';
+        }).join('') : '<div class="evo-empty">Tidak ada skenario UNSUPPORTED atau BELUM.</div>';
+        var procs = Array.isArray(live.procedures) ? live.procedures : [];
+        var procHtml = procs.length ? procs.map(function (p) {
+          return '<div class="evo-row"><span class="id">' + esc(p.id || '-') + '</span><span class="st">v' + esc(p.version ?? '-') + '</span><span class="why">' + (p.active ? 'aktif' : 'nonaktif') + ' - trial ' + esc(p.trials ?? 0) + ' - mismatch ' + esc(p.mismatches ?? 0) + '</span></div>';
+        }).join('') : '<div class="evo-empty">Belum ada procedure tervalidasi dari observasi tool nyata.</div>';
+        body.innerHTML = '<div class="evo-stats">'
+          + stat('Pembelajaran', ex.learning === false ? 'Nonaktif' : 'Aktif')
+          + stat('Registry ID', total)
+          + stat('Lulus sintetis', passed)
+          + stat('Unsupported', unsupported)
+          + stat('Belum', belum)
+          + stat('Belief DNOI', ex.beliefs ?? 0)
+          + stat('Event live', live.events ?? 0)
+          + stat('Procedure', procs.length)
+          + stat('Skill terpelajar', (ex.skills || []).length)
+          + '</div>'
+          + '<div class="evo-panel"><h3>Kontrol DNOI</h3><div class="evo-actions">'
+          + '<button type="button" class="btn" data-evo-click="learning">' + (ex.learning === false ? 'Aktifkan pembelajaran' : 'Nonaktifkan pembelajaran') + '</button>'
+          + '<button type="button" class="btn" data-evo-click="run">Jalankan suite sintetis</button>'
+          + '<input id="evoSeq" type="number" min="0" step="1" value="' + esc(live.sequence ?? 0) + '" aria-label="Sequence replay" />'
+          + '<button type="button" class="btn" data-evo-click="replay">Replay snapshot</button></div>'
+          + (state.notice ? '<div class="evo-note" style="color:' + (state.noticeOk ? 'var(--gold-pale)' : 'var(--sec-suspicious)') + ';">' + esc(state.notice) + '</div>' : '')
+          + '<div class="evo-note">Mode ' + esc((ex.evolution && ex.evolution.mode) || 'advisory') + ' - ' + esc(reg.prior_p0_note || reg.note || '') + '</div></div>'
+          + '<div class="evo-panel"><h3>Skenario belum lulus (' + nonpass.length + ')</h3><div class="evo-list">' + nonpassHtml + '</div></div>'
+          + '<div class="evo-panel"><h3>Procedure live (' + procs.length + ')</h3><div class="evo-list">' + procHtml + '</div></div>'
+          + '<div class="evo-note">Sumber: /api/ui/presence/extras, /api/r9/evolution, /api/r9/evolution/run, /api/r9/evolution/replay.</div>';
+      }
+      bridge = window.DamarModuleShell.connect('evolution', function (truth) { state.truth = truth; render(); });
+    })();
+  </script>
+</body>
+</html>

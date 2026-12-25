@@ -1,0 +1,779 @@
+use super::*;
+use serde_json::{json, Value};
+
+const MAP: &str = include_str!("../../../../apps/desktop/src/core-host/self-model.json");
+const ACTIONS:&str="projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.learning (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
+const MODULES:&str="presence, voice, mata-dewa, council, cybersec, control, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
+fn map() -> Value {
+    serde_json::from_str::<Value>(MAP).unwrap_or_default()["layer1_map"].clone()
+}
+pub(super) fn context() -> String {
+    let lines = map()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            format!(
+                "{} = {}",
+                m["id"].as_str().unwrap_or(""),
+                m["fungsi"].as_str().unwrap_or("")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("Kamu Damar dari Wises Technology. Core Rust lokal port {}. Peta organ untuk navigasi (cek kemampuan aktif dengan damar_inspect, jangan anggap semua layanan siap):\n{lines}\nPakai organ sendiri dahulu. Cari fungsi melalui damar_find. Periksa receipt.verified: null berarti belum terbukti. Untuk pekerjaan tertunda laporkan ID dan cek damar_receipt, jangan ulangi aksi. Bedakan hasil pemeriksaan file dari kualitas isinya. Untuk pertanyaan tentang dirimu, fitur, konfigurasi, dan kemampuan, gunakan damar_inspect. Untuk operasi gunakan damar_control atau tool khusus dan periksa hasilnya. Membuka halaman tidak membuktikan operasi selesai. Jika tidak ada aksi langsung, periksa skill_search dan plugins, lalu organ_open dan computer_use_observe/ground/act sesuai mandat. Jangan mengganti kontrol dengan shell. Jangan mengarang izin atau status. Untuk cuaca, petir, gempa, banjir, udara dan data geografis pakai mata_dewa_query lebih dulu. Cantumkan lokasi, sumber, waktu dan kesegaran. Cuaca saat ini bukan prakiraan besok. Jangan browsing kecuali diminta atau hasil internal tidak mencukupi dan izin memungkinkan. Bila lokasi tidak dikenal minta klarifikasi. Hormati penolakan izin.",core_port())
+}
+pub(super) fn schemas() -> Vec<Value> {
+    let s = |d: &str| json!({"type":"string","description":d});
+    vec![
+        tool_schema("damar_find","Search modules, controls, panels, tools, skill and plugin candidates. Empty query lists routes.",json!({"query":s("keyword")}),&[]),
+        tool_schema("damar_receipt","Recheck a stored Council, media or 3D job by ID. No job resubmission.",json!({"id":s("job ID")}),&["id"]),
+        tool_schema(
+            "damar_inspect",
+            "Inspect Damar itself, registered tools and a module's runtime state. No mutation.",
+            json!({"module":s(MODULES)}),
+            &[],
+        ),
+        tool_schema(
+            "damar_control",
+            "Perform a named internal action with owner approval. Do not retry denied actions.",
+            json!({"action":s(ACTIONS),"value":s("mode or stock/crypto"),"enabled":{"type":"boolean"},"text":s("topic or generation prompt"),"id":s("patrol automation ID"),"seq":{"type":"integer","description":"evolution live event sequence to replay"}}),
+            &["action"],
+        ),
+    ]
+}
+fn mata_config() -> Value {
+    let v = read_json_file(&data_dir().join("core-settings.json"));
+    let m = &v["mataDewa"];
+    json!({"consent":m["consent"]==true,"configured_areas":m["areas"].as_array().map_or(0,Vec::len),"configured_feeds":m["feeds"],"bridge":repo_root().join("apps/desktop/src/rust-mata-query.cjs").is_file()})
+}
+pub(super) fn inspect(module: &str) -> Result<Value, String> {
+    let id = module.trim().to_ascii_lowercase().replace('_', "-");
+    let result = match id.as_str() {
+        "" | "all" | "damar" | "self" => {
+            json!({"identity":"Damar / Wises Technology","core":status(),"navigation":map(),"modules":MODULES,"actions":ACTIONS,"tools":agent_tools().iter().map(|x|x["function"]["name"].clone()).collect::<Vec<_>>(),"provider":provider_status_label(),"mata_dewa":mata_config(),"dnoi":{"learning":!data_dir().join("dnoi-disabled").exists(),"mode":"advisory","inspect":"dnoi"},"plugins":plugins_runtime().len(),"skills":skills_runtime(0,0).1,"collections":control_status()["collections"]})
+        }
+        "checkpoints" => {
+            json!({"items":checkpoints_load().iter().rev().take(20).map(|c|json!({"id":c["id"],"path":c["path"]})).collect::<Vec<_>>()})
+        }
+        "jobs" => {
+            let mut rows = Vec::new();
+            for (kind, list) in [
+                ("media", media_jobs_load()),
+                ("3d", wises3d_jobs_load()),
+                ("council", council_history()),
+            ] {
+                for j in list {
+                    let at = j["created_ms"]
+                        .as_u64()
+                        .or_else(|| j["at_ms"].as_u64())
+                        .unwrap_or_default();
+                    rows.push(json!({"id":j["id"],"kind":kind,"state":j.get("status").unwrap_or(&j["state"]),"created_ms":at}));
+                }
+            }
+            rows.sort_by_key(|r| std::cmp::Reverse(r["created_ms"].as_u64().unwrap_or_default()));
+            rows.truncate(30);
+            json!({"jobs":rows,"verify_with":"damar_receipt"})
+        }
+        "cognition" | "kognisi" => cognition_v5::status(),
+        "runtime" => json!(status()),
+        "presence" | "orb" | "notch" => notch_status(),
+        "voice" => voice_status(),
+        "mata-dewa" | "matadewa" => {
+            json!({"configuration":mata_config(),"native":mata_status(),"globe":gods_eye_status()})
+        }
+        "council" | "pandawa" => {
+            json!({"members":pandawa_status(),"autonomous":council_autonomous_status()})
+        }
+        "cybersec" | "cyber" => {
+            json!({"patrol":werkudara_patrol_status(),"verdict":cyber_value()["verdict"]})
+        }
+        "provider" | "models" => provider_status_label(),
+        "control" => control_status(),
+        "memory" => {
+            json!({"archive":memory_stats_value(),"chat":recall::request(&data_dir(),json!({"op":"status"})).ok()})
+        }
+        "norma" => {
+            json!({"rules":norma_list().as_array().map_or(0,Vec::len),"active":norma_context()})
+        }
+        "projects" => {
+            json!({"mode":projects_exec_mode(),"projects":projects_value().iter().take(50).map(|p|json!({"id":p["id"],"name":p["name"],"status":p["status"]})).collect::<Vec<_>>()})
+        }
+        "otomasi" | "automations" => {
+            json!({"councilAuto":council_auto_enabled(),"werkudaraPatrol":werkudara_patrol_enabled(),"items":coll("automations").iter().take(50).map(|a|json!({"id":a["id"],"kind":a["kind"],"enabled":a["enabled"]})).collect::<Vec<_>>()})
+        }
+        "finance" => {
+            let f = finance::summary_value();
+            json!({"entries":f["entryCount"],"source":f["source"],"actions":["finance.summary","finance.watch"]})
+        }
+        "media" => media_status(),
+        "wises" => json!(wises_runtime::registry()),
+        "3d" => wises_3d_status(),
+        "computer-use" => computer_use_status(),
+        "skills" => {
+            json!({"installed":skills_runtime(0,0).1,"learned":dnoi::learning::catalog(&data_dir()),"search":"skill_search"})
+        }
+        "plugins" => {
+            json!({"plugins":plugins_runtime().iter().map(|p|json!({"id":p["id"],"loaded":p["loaded"],"toolCount":p["toolCount"]})).collect::<Vec<_>>()})
+        }
+        "mcp" => {
+            json!({"sessions":mcp_health()["sessions"],"tools":mcp_tool_list().iter().map(|x|x["name"].clone()).collect::<Vec<_>>()})
+        }
+        "evolution" | "dnoi" => {
+            dnoi::summary(&data_dir())
+        }
+        _ if COLLECTIONS.contains(&id.as_str()) => {
+            json!({"collection":id,"count":control_status()["collections"][&id]})
+        }
+        _ => return Err("UNKNOWN_DAMAR_MODULE".into()),
+    };
+    Ok(mask_secrets(&result))
+}
+fn dispatch_control(a: &Value, approved: bool) -> Result<Value, String> {
+    if !approved {
+        return Err("OWNER_APPROVAL_REQUIRED".into());
+    }
+    let text = a["text"].as_str().unwrap_or("").trim();
+    let enabled = || a["enabled"].as_bool().ok_or("ENABLED_REQUIRED");
+    match a["action"].as_str().unwrap_or("") {
+        "projects.mode" => {
+            let r = council_action("projects-set-exec-mode", &json!({"mode":a["value"]}));
+            if r["ok"] != true {
+                return Err(r["error"].as_str().unwrap_or("PROJECT_MODE_FAILED").into());
+            }
+            Ok(r)
+        }
+        "automation.set" => set_automation(a["value"].as_str().unwrap_or(""), enabled()?),
+        "presence.mode" => {
+            set_notch_state(a["value"].as_str().ok_or("MODE_REQUIRED")?)?;
+            Ok(notch_status())
+        }
+        "finance.summary" => {
+            let f = finance::summary_value();
+            Ok(
+                json!({"currency":f["currency"],"month":f["month"],"totals":f["totals"],"netWorth":f["netWorth"]}),
+            )
+        }
+        "finance.watch" => finance::watchlist_upsert(&json!({"kind":a["value"],"symbol":text})),
+        "voice.set" => {
+            let mut p = load_profile();
+            p.voice_enabled = enabled()?;
+            save_profile(p)?;
+            Ok(json!({"voice_enabled":voice_enabled()}))
+        }
+        "evolution.learning" => {
+            dnoi::set_learning(&data_dir(), enabled()?)?;
+            inspect("evolution")
+        }
+        "evolution.run" => Ok(evolution::run_summary()),
+        "evolution.replay" => {
+            let seq = a["seq"].as_u64().ok_or("SEQ_REQUIRED")?;
+            dnoi::learning_snapshot(&data_dir(), seq)
+        }
+        "council.start" => {
+            council_start_async(text, json!({"kind":"owner","source":"damar_control"}))
+        }
+        "cyber.patrol" => Ok(cybersec_patrol()),
+        "media.image" => media_image_job(&json!({"prompt":text})),
+        "media.video" => media_text_to_video_job(&json!({"prompt":text})),
+        "wises.3d" => wises_3d_job(&json!({"prompt":text,"backend":"procedural"})),
+        "automation.patrol" => {
+            let id = a["id"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or("ID_REQUIRED")?;
+            let items = coll("automations");
+            let item = items
+                .iter()
+                .find(|i| i["id"] == id && i["enabled"] == true)
+                .ok_or("NO_ENABLED_AUTOMATION")?;
+            if !matches!(item["kind"].as_str(), Some("patrol" | "cyber")) {
+                return Err("NOT_A_PATROL".into());
+            }
+            Ok(json!({"id":id,"result":cybersec_patrol()}))
+        }
+        _ => Err("UNKNOWN_DAMAR_ACTION".into()),
+    }
+}
+pub(super) fn query(a: &Value) -> Result<Value, String> {
+    let script = repo_root().join("apps/desktop/src/rust-mata-query.cjs");
+    let mut cmd = cmd_new(std::env::var("DAMAR_NODE").unwrap_or_else(|_| "node".into()));
+    cmd.arg(script).arg(data_dir());
+    let body = json!({"kind":a["kind"],"place":a["place"].as_str().unwrap_or("").chars().take(120).collect::<String>()});
+    let raw = run_cmd_stdin(cmd, body.to_string().as_bytes(), Duration::from_secs(22))?;
+    let v: Value = serde_json::from_str(&raw).map_err(|_| "MATA_BRIDGE_INVALID")?;
+    if v["ok"] != true {
+        return Err(v["error"]
+            .as_str()
+            .unwrap_or("MATA_FEED_UNAVAILABLE")
+            .into());
+    }
+    Ok(v)
+}
+
+pub(super) fn panel(id: &str) -> Result<String, String> {
+    let view = match id {
+        "control" | "dashboard" => "overview",
+        "council" => "discussions",
+        "cybersec" => "cyber",
+        "otomasi" => "automations",
+        "dnoi" => "evolution",
+        "provider" => "providers",
+        "mata-dewa-settings" => "matadewa",
+        "overview" | "activity" | "tasks" | "capabilities" | "skills" | "plugins" | "mcp"
+        | "models" | "providers" | "pandawa" | "discussions" | "projects" | "memory" | "cli"
+        | "runtime" | "diagnostics" | "security" | "settings" | "matadewa" | "cyber"
+        | "automations" | "logs" | "norma" | "finance" | "evolution" => id,
+        _ => return Err("BAD_ORGAN".into()),
+    };
+    Ok(format!(
+        "http://127.0.0.1:{}/control/#view={view}",
+        core_port()
+    ))
+}
+
+/// Maps an organ name to the Presence UI action understood by executeOrganOpen.
+pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
+    let key = organ.trim().to_ascii_lowercase().replace(' ', "-");
+    let (label, action, workspace): (&str, &str, Option<&str>) = match key.as_str() {
+        "presence" => ("Presence", "presence", None),
+        "orb" => ("Orb", "orb", None),
+        "notch" => ("Notch", "notch", None),
+        "cli" => ("CLI", "cli", None),
+        "control" | "dashboard" | "kontrol" => ("Control", "control", None),
+        "voice" | "suara" => ("Voice", "workspace", Some("presence")),
+        "authority" | "otoritas" => ("Authority", "workspace", Some("authority")),
+        "memory" | "memori" => ("Memory", "workspace", Some("memory")),
+        "models" | "model" => ("Models", "workspace", Some("models")),
+        "capabilities" | "kemampuan" => ("Capabilities", "workspace", Some("capabilities")),
+        "devices" | "perangkat" => ("Devices", "workspace", Some("devices")),
+        "diagnostics" | "diagnostik" => ("Diagnostics", "workspace", Some("diagnostics")),
+        "mata-dewa" | "matadewa" | "mata-dewa-settings" => ("Mata Dewa", "workspace", Some("matadewa")),
+        "council" | "pandawa" | "pandawa-council" => ("Pandawa Council", "workspace", Some("missions")),
+        "cybersec" | "cyber" | "dcd" => ("Cybersec", "workspace", Some("dcd")),
+        "otomasi" | "automation" | "automations" => ("Otomasi", "workspace", Some("otomasi")),
+        "finance" | "keuangan" => ("Finance", "workspace", Some("money")),
+        "evolution" | "dnoi" | "evolusi" => ("Evolution / DNOI", "workspace", Some("evolution")),
+        "projects" | "project" | "proyek" | "developer" => ("Projects", "workspace", Some("developer")),
+        "browser" | "peramban" => ("Browser", "workspace", Some("browser")),
+        _ => return None,
+    };
+    Some(json!({"type":"open_organ","organ":key,"label":label,
+        "action":action,"workspace":workspace,"id":id}))
+}
+pub(super) fn first(text: &str) -> Option<Value> {
+    let lower = text.trim().trim_end_matches(['?', '!', '.']).to_lowercase();
+    let mut t = lower.as_str();
+    for lead in [
+        "coy ",
+        "damar ",
+        "tolong ",
+        "coba ",
+        "bantu ",
+        "cek ",
+        "lihat ",
+        "tampilkan ",
+    ] {
+        t = t.strip_prefix(lead).unwrap_or(t);
+    }
+    if let Some(target) = t.strip_prefix("buka ") {
+        let cleaned = target.strip_prefix("panel ").unwrap_or(target);
+        if matches!(cleaned, "browser" | "browser damar") {
+            return Some(json!({"tool":"browser_open","args":{"url":"about:blank"}}));
+        }
+        let organ = cleaned.replace(' ', "-");
+        if panel(&organ).is_ok()
+            || matches!(organ.as_str(), "mata-dewa" | "presence" | "orb" | "notch")
+        {
+            return Some(json!({"tool":"organ_open","args":{"organ":organ}}));
+        }
+    }
+    // "buka cuaca Semarang" asks Damar to use its own Mata Dewa organ,
+    // not an external weather site. Let the weather matcher below treat
+    // it the same as "cek cuaca Semarang".
+    let want_open = t.starts_with("buka ");
+    let t = t.strip_prefix("buka ").unwrap_or(t);
+    if let Some(q) = t
+        .strip_prefix("cari kemampuan ")
+        .or_else(|| t.strip_prefix("cari fitur "))
+    {
+        return Some(json!({"tool":"damar_find","args":{"query":q}}));
+    }
+    if matches!(
+        t,
+        "status pekerjaan" | "daftar pekerjaan" | "pekerjaan terakhir"
+    ) {
+        return Some(json!({"tool":"damar_inspect","args":{"module":"jobs"}}));
+    }
+    if let Some(id) = t.strip_prefix("status pekerjaan ") {
+        return Some(json!({"tool":"damar_receipt","args":{"id":id}}));
+    }
+    if let Some(mode) = t
+        .strip_prefix("ubah mode proyek ke ")
+        .filter(|v| matches!(*v, "build" | "rnd" | "maint"))
+    {
+        return Some(
+            json!({"tool":"damar_control","args":{"action":"projects.mode","value":mode}}),
+        );
+    }
+    for (prefix, enabled) in [("aktifkan ", true), ("nonaktifkan ", false)] {
+        if let Some(item) = t.strip_prefix(prefix) {
+            let key = match item {
+                "patroli werkudara" => "werkudaraPatrol",
+                "council otomatis" => "councilAuto",
+                _ => continue,
+            };
+            return Some(
+                json!({"tool":"damar_control","args":{"action":"automation.set","value":key,"enabled":enabled}}),
+            );
+        }
+    }
+    if let Some(seq) = t
+        .strip_prefix("replay evolution ")
+        .or_else(|| t.strip_prefix("putar ulang evolution "))
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    {
+        return Some(json!({"tool":"damar_control","args":{"action":"evolution.replay","seq":seq}}));
+    }
+    if matches!(
+        t,
+        "jalankan suite evolution" | "jalankan suite dnoi" | "uji evolution" | "uji dnoi"
+    ) {
+        return Some(json!({"tool":"damar_control","args":{"action":"evolution.run"}}));
+    }
+    let action = match t {
+        "aktifkan suara" | "nyalakan suara" => Some(("voice.set", true)),
+        "matikan suara" | "nonaktifkan suara" => Some(("voice.set", false)),
+        "aktifkan pembelajaran dnoi" => Some(("evolution.learning", true)),
+        "nonaktifkan pembelajaran dnoi" => Some(("evolution.learning", false)),
+        _ => None,
+    };
+    if let Some((name, enabled)) = action {
+        return Some(json!({"tool":"damar_control","args":{"action":name,"enabled":enabled}}));
+    }
+    let inspect = |id: &str| json!({"tool":"damar_inspect","args":{"module":id}});
+    if matches!(
+        t,
+        "siapa kamu"
+            | "siapa dirimu"
+            | "kamu bisa apa"
+            | "apa saja kemampuanmu"
+            | "kemampuanmu"
+            | "kemampuan damar"
+            | "fitur damar"
+            | "status damar"
+            | "status dirimu"
+    ) {
+        return Some(inspect("all"));
+    }
+    if let Some(id) = t.strip_prefix("status ") {
+        if MODULES
+            .split(", ")
+            .chain(["mata dewa", "pandawa", "dnoi"])
+            .any(|m| m == id)
+        {
+            return Some(inspect(&id.replace(' ', "-")));
+        }
+    }
+    for (word, kind) in [
+        ("cuaca", "cuaca"),
+        ("weather", "cuaca"),
+        ("kualitas udara", "udara"),
+        ("petir", "petir"),
+        ("banjir", "banjir"),
+        ("gempa", "gempa"),
+    ] {
+        if t != word && !t.starts_with(&format!("{word} ")) {
+            continue;
+        }
+        let mut loc = t[word.len()..].trim();
+        loc = loc.strip_prefix("di ").unwrap_or(loc);
+        for suffix in ["sekarang", "hari ini", "saat ini"] {
+            loc = loc.strip_suffix(suffix).unwrap_or(loc).trim();
+        }
+        if loc.split_whitespace().count() > 3
+            || !loc.chars().all(|c| c.is_alphabetic() || c == ' ')
+            || loc.split_whitespace().any(|w| {
+                matches!(
+                    w,
+                    "web"
+                        | "bmkg"
+                        | "google"
+                        | "besok"
+                        | "dan"
+                        | "atau"
+                        | "jangan"
+                        | "tanpa"
+                        | "browsing"
+                        | "dari"
+                        | "pakai"
+                        | "untuk"
+                        | "kemarin"
+                        | "website"
+                        | "via"
+                        | "sumber"
+                )
+            })
+        {
+            return None;
+        }
+        return Some(json!({"tool":"mata_dewa_query","args":{"kind":kind,"place":loc,"open":want_open}}));
+    }
+    None
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn self_map_and_routes() {
+        assert!(context().contains("mata-dewa =") && context().contains("finance"));
+        assert_eq!(
+            first("Cek cuaca di Semarang sekarang?").unwrap()["args"]["place"],
+            "semarang"
+        );
+        assert_eq!(
+            first("buka cuaca Semarang").unwrap()["tool"],
+            "mata_dewa_query"
+        );
+        assert_eq!(
+            first("buka cuaca Semarang").unwrap()["args"]["place"],
+            "semarang"
+        );
+        assert_eq!(
+            first("buka browser").unwrap()["tool"],
+            "browser_open"
+        );
+        assert_eq!(
+            open_action("browser", "ui-1").unwrap()["workspace"],
+            "browser"
+        );
+        assert_eq!(first("status voice").unwrap()["args"]["module"], "voice");
+        assert!(first("cek cuaca via BMKG").is_none());
+        assert!(first("buat aplikasi cuaca").is_none());
+        assert_eq!(
+            first("buka panel finance").unwrap()["args"]["organ"],
+            "finance"
+        );
+        assert_eq!(first("matikan suara").unwrap()["args"]["enabled"], false);
+        assert!(first("jangan matikan suara").is_none());
+        assert!(panel("finance").unwrap().ends_with("#view=finance"));
+        assert!(panel("council").unwrap().ends_with("#view=discussions"));
+        assert!(panel("control&other").is_err());
+        assert!(inspect("all").unwrap()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "damar_control"));
+        assert!(first("jangan cek cuaca").is_none());
+        assert_eq!(
+            execute_tool(
+                "damar_control",
+                &json!({"action":"voice.set","enabled":false})
+            )["ok"],
+            false
+        );
+        assert_eq!(
+            execute_tool("damar_inspect", &json!({"module":"runtime"}))["ok"],
+            true
+        );
+        assert_eq!(
+            execute_tool("mata_dewa_query", &json!({"kind":"invalid"}))["ok"],
+            false
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn isolated_controls() {
+    if std::env::var_os("DAMAR_SELF_TEST").is_none() {
+        let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        fs::create_dir(&dir).unwrap();
+        let status = cmd_new(std::env::current_exe().unwrap())
+            .args(["--exact", "self_model::isolated_controls"])
+            .env("DAMAR_SELF_TEST", "child")
+            .env("DAMAR_RUST_DATA_DIR", &dir)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(dir.join("profile.json").is_file());
+        fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    assert!(data_dir().starts_with(std::env::temp_dir()));
+    assert!(!profile_path().exists());
+    for enable in [true, false, true] {
+        let voice = json!({"action":"voice.set","enabled":enable});
+        let before = voice_enabled();
+        assert_eq!(execute_tool("damar_control", &voice)["ok"], false);
+        assert_eq!(voice_enabled(), before);
+        assert_eq!(
+            execute_tool_approved("damar_control", &voice, true)["ok"],
+            true
+        );
+        assert_eq!(voice_enabled(), enable);
+        let learning = json!({"action":"evolution.learning","enabled":enable});
+        assert_eq!(
+            execute_tool_approved("damar_control", &learning, true)["ok"],
+            true
+        );
+        assert_eq!(inspect("evolution").unwrap()["learning"], enable);
+    }
+    for mode in ["presence", "orb", "notch", "presence"] {
+        assert!(control(&json!({"action":"presence.mode","value":mode}), true).is_ok());
+        assert_eq!(notch_state(), mode);
+    }
+    assert!(control(
+        &json!({"action":"finance.watch","value":"stock","text":"MSFT"}),
+        true
+    )
+    .is_ok());
+    assert_eq!(
+        finance::watchlist_list()["items"].as_array().unwrap().len(),
+        1
+    );
+    for key in ["werkudaraPatrol", "councilAuto"] {
+        let change = json!({"action":"automation.set","value":key,"enabled":false});
+        assert!(control(&change, false).is_err());
+        assert_eq!(control(&change, true).unwrap()["receipt"]["verified"], true);
+    }
+    assert!(!werkudara_patrol_enabled() && !council_auto_enabled());
+    let route = first("ubah mode proyek ke rnd").unwrap();
+    assert_eq!(
+        control(&route["args"], true).unwrap()["receipt"]["verified"],
+        true
+    );
+    assert_eq!(inspect("projects").unwrap()["mode"], "rnd");
+    assert!(control(&json!({"action":"projects.mode","value":"bad"}), true).is_err());
+    let job = control(&json!({"action":"wises.3d","text":"damar orb"}), true).unwrap();
+    assert_eq!(job["receipt"]["verified"], true);
+    let id = job["id"].as_str().unwrap();
+    fs::write(wises3d_output_dir().join(format!("{id}.glb")), b"broken").unwrap();
+    assert_eq!(receipt(id).unwrap()["verified"], false);
+    assert_eq!(
+        execute_tool("damar_receipt", &json!({"id":id}))["ok"],
+        false
+    );
+    assert!(receipt("../settings").is_err());
+    assert_eq!(inspect("jobs").unwrap()["jobs"][0]["id"], id);
+    assert_eq!(find("suara")["inspect"][0], "voice");
+    assert_eq!(find("keuangan")["inspect"][0], "finance");
+    assert_eq!(find("gambar")["inspect"][0], "media");
+    assert!(find("projects")["owner_actions"].as_array().unwrap().len() > 0);
+    for id in PANELS.split(", ") {
+        assert!(panel(id).is_ok(), "{id}");
+    }
+    assert!(control(&json!({"action":"unknown"}), true).is_err());
+}
+
+// Only persisted receipts can confirm an asynchronous action. Polling is read-only.
+pub(super) fn receipt(id: &str) -> Result<Value, String> {
+    if id.is_empty() || id.len() > 80 {
+        return Err("JOB_ID_REQUIRED".into());
+    }
+    if id.starts_with("council-") {
+        let r = council_history()
+            .into_iter()
+            .find(|r| r["id"] == id)
+            .ok_or("DISCUSSION_NOT_FOUND")?;
+        let state = r["state"].as_str().unwrap_or("UNKNOWN");
+        let verified = match state {
+            "COMPLETED" => Some(
+                r["synthesis"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty()),
+            ),
+            "FAILED" | "CANCELLED" => Some(false),
+            _ => None,
+        };
+        return Ok(
+            json!({"id":id,"state":state,"verified":verified,"scope":"stored_synthesis_present"}),
+        );
+    }
+    if id.starts_with("w3d-") {
+        let j = wises_3d_job_get(id)?;
+        let metrics = if j["status"] == "completed" {
+            wises_3d_output_bytes(id)
+                .and_then(|b| wises_3d_inspect_glb(&b))
+                .ok()
+        } else {
+            None
+        };
+        let checked = match j["status"].as_str() {
+            Some("completed") => Some(metrics.is_some()),
+            Some("failed") => Some(false),
+            _ => None,
+        };
+        return Ok(
+            json!({"id":id,"state":j["status"],"verified":checked,"scope":"reopened_glb","metrics":metrics}),
+        );
+    }
+    let j = media_job_get(id)?;
+    let mut verified = None;
+    if j["status"] == "failed" {
+        verified = Some(false)
+    }
+    if j["status"] == "completed" {
+        let ext = if j["kind"] == "text-to-image" {
+            "jpg"
+        } else {
+            "mp4"
+        };
+        let root = data_dir().join("media");
+        let file = root.join(format!("{id}.{ext}"));
+        let mut args = json!({"width":j["width"],"height":j["height"]});
+        if let Some(duration) = j["duration_sec"].as_u64() {
+            args["durationMs"] = json!(duration.saturating_mul(1000));
+        }
+        if file.is_file() {
+            let probe = dnoi::runtime::export(&root, &file, args);
+            verified = probe["dnoi"]["verified"].as_bool();
+        } else {
+            verified = Some(false)
+        }
+    }
+    Ok(json!({"id":id,"state":j["status"],"verified":verified,"scope":"media_metadata_only"}))
+}
+
+fn set_automation(key: &str, enabled: bool) -> Result<Value, String> {
+    if !matches!(key, "councilAuto" | "werkudaraPatrol") {
+        return Err("UNKNOWN_AUTOMATION".into());
+    }
+    // Preserve sibling values, including settings not exposed by the agent.
+    static WRITE: Mutex<()> = Mutex::new(());
+    let _guard = WRITE.lock().map_err(|_| "SETTINGS_BUSY")?;
+    let mut rows: Vec<Value> = match fs::read(store_path("settings")) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "INVALID_SETTINGS")?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+        _ => return Err("SETTINGS_UNAVAILABLE".into()),
+    };
+    let mut row = rows
+        .drain(..)
+        .find(|r| r["id"] == "/api/r9/settings")
+        .unwrap_or_else(|| json!({"id":"/api/r9/settings","values":{}}));
+    if !row["values"].is_object()
+        || (!row["values"]["automation"].is_null() && !row["values"]["automation"].is_object())
+    {
+        return Err("INVALID_AUTOMATION_SETTINGS".into());
+    }
+    row["values"]["automation"][key] = json!(enabled);
+    control_upsert("settings", row)?;
+    Ok(json!({"key":key,"enabled":automation_bool(key,!enabled)}))
+}
+
+pub(super) fn control(a: &Value, approved: bool) -> Result<Value, String> {
+    let mut out = dispatch_control(a, approved)?;
+    let action = a["action"].as_str().unwrap_or("");
+    let evidence = match action {
+        "council.start" | "media.image" | "media.video" | "wises.3d" => {
+            let id = out["id"].as_str().unwrap_or("");
+            receipt(id).unwrap_or_else(
+                |e| json!({"id":id,"verified":null,"error":e,"scope":"receipt_unavailable"}),
+            )
+        }
+        "voice.set" => {
+            json!({"scope":"profile_flag","verified":voice_enabled()==a["enabled"].as_bool().unwrap()})
+        }
+        "presence.mode" => json!({"scope":"core_state_only","verified":a["value"]==notch_state()}),
+        "projects.mode" => {
+            json!({"scope":"stored_mode","verified":read_json_file(&data_dir().join("projects-ui-state.json"))["execMode"]==a["value"]})
+        }
+        "automation.set" => {
+            json!({"scope":"stored_switch","verified":out["enabled"]==a["enabled"]})
+        }
+        "evolution.learning" => {
+            json!({"scope":"learning_marker","verified":data_dir().join("dnoi-disabled").try_exists().ok().map(|b|a["enabled"]==!b)})
+        }
+        "evolution.run" => {
+            json!({"scope":"synthetic_suite","verified":out["failed"].as_u64()==Some(0)&&out["executed"].as_u64().unwrap_or(0)>0})
+        }
+        "evolution.replay" => {
+            json!({"scope":"historical_snapshot_present","verified":out["event"].is_object()})
+        }
+        "finance.watch" => {
+            let found = finance::watchlist_list()["items"]
+                .as_array()
+                .is_some_and(|rows| rows.contains(&out["item"]));
+            out = json!({"item":out["item"]});
+            json!({"scope":"stored_watchlist_entry","verified":found})
+        }
+        "finance.summary" => {
+            json!({"scope":"local_summary_read","verified":out["totals"].is_object()})
+        }
+        "automation.patrol" | "cyber.patrol" => {
+            let report = if action == "cyber.patrol" {
+                &out
+            } else {
+                &out["result"]
+            };
+            if report["source"] == "unavailable" {
+                return Err("PATROL_UNAVAILABLE".into());
+            }
+            json!({"scope":"socket_inventory_only","verified":report["listeners"].is_array()})
+        }
+        _ => return Err("UNREGISTERED_ACTION".into()),
+    };
+    let result = evidence["verified"].as_bool();
+    let scope = evidence["scope"].as_str().unwrap_or("unknown");
+    out["dnoi"] = dnoi::runtime::record(&data_dir(), action, scope, "self_control", result);
+    out["receipt"] = evidence;
+    Ok(out)
+}
+
+pub(super) fn find(query: &str) -> Value {
+    let q = query.trim().to_lowercase();
+    let aliases: &[&str] = match q.as_str() {
+        "suara" | "mikrofon" | "bicara" => &["voice"],
+        "proyek" | "project" => &["projects"],
+        "keuangan" | "saham" | "kripto" | "saldo" => &["finance"],
+        "gambar" | "foto" => &["media.image", "media_verify"],
+        "video" => &["media.video", "media_verify"],
+        "3d" => &["wises"],
+        "memori" | "ingatan" => &["memory"],
+        "patroli" | "keamanan" => &["cyber", "patrol", "security"],
+        "otomasi" | "jadwal" => &["automation", "otomasi"],
+        "cuaca" | "hujan" | "gempa" | "petir" | "mata dewa" => {
+            &["mata_dewa", "mata-dewa", "matadewa"]
+        }
+        "pembelajaran" | "belajar" | "dnoi" | "evolution" | "evolusi" => &["evolution", "dnoi", "skill"],
+        "pekerjaan" => &["jobs", "damar_receipt"],
+        _ => &[],
+    };
+    let hit = |s: &str| {
+        let v = s.to_lowercase();
+        q.is_empty() || v.contains(&q) || aliases.iter().any(|a| v.contains(a))
+    };
+    let tools = agent_tools()
+        .into_iter()
+        .filter_map(|t| {
+            let f = &t["function"];
+            if hit(&f.to_string()) {
+                Some(f["name"].clone())
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    let plugins = plugins_runtime()
+        .into_iter()
+        .filter(|p| hit(&format!("{} {} {}", p["id"], p["name"], p["description"])))
+        .take(30)
+        .map(|p| json!({"id":p["id"],"entry_present":p["loaded"],"declared_tools":p["toolCount"]}))
+        .collect::<Vec<_>>();
+    let actions = ACTIONS.split(", ").filter(|s| hit(s)).collect::<Vec<_>>();
+    let modules = MODULES
+        .split(", ")
+        .filter(|s| hit(s) || aliases.iter().any(|a| a.starts_with(&format!("{}.", s))))
+        .collect::<Vec<_>>();
+    let panels = PANELS.split(", ").filter(|s| hit(s)).collect::<Vec<_>>();
+    let skills = if q.is_empty() {
+        vec![]
+    } else {
+        skill_search(&q, 8)
+            .into_iter()
+            .map(|s| s["id"].clone())
+            .collect()
+    };
+    json!({"inspect":modules,"owner_actions":actions,"tools":tools,"open_only":panels,"plugin_candidates":plugins,"skill_candidates":skills,"availability":"registered only; check runtime before claiming success"})
+}
+const PANELS:&str="overview, activity, tasks, capabilities, skills, plugins, mcp, models, providers, pandawa, discussions, projects, memory, cli, runtime, diagnostics, security, settings, matadewa, cyber, automations, logs, norma, finance";

@@ -101,5 +101,59 @@
     };
   }
 
+  document.addEventListener('scroll', (ev) => {
+    const t = ev.target;
+    if (!t || !t.classList || t === document) return;
+    t.classList.add('is-scrolling');
+    clearTimeout(t._scrollHintTimer);
+    t._scrollHintTimer = setTimeout(() => t.classList.remove('is-scrolling'), 700);
+  }, true);
+  const scrollableFrom = (el) => {
+    for (let n = el && el.nodeType === 1 ? el : null; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) return n;
+    }
+    return null;
+  };
+  document.addEventListener('mouseover', (ev) => { const t = scrollableFrom(ev.target); if (t) t.classList.add('is-hovering'); });
+  document.addEventListener('mouseout', (ev) => {
+    const t = scrollableFrom(ev.target);
+    if (t && (!ev.relatedTarget || !t.contains(ev.relatedTarget))) t.classList.remove('is-hovering');
+  });
+
+  // Core mutations require the persistent Owner token. Modules run in
+  // same-origin iframes, so recover the token once and attach it to
+  // same-origin mutations. Reads stay plain fetches.
+  const rawFetch = root.fetch.bind(root);
+  let ownerTok = '';
+  async function recoverOwner(force) {
+    if (ownerTok && !force) return ownerTok;
+    try {
+      const r = await rawFetch('/api/r9/control/session-recover', { method: 'POST',
+        headers: { 'x-damar-control-recover': '1' }, cache: 'no-store' });
+      const j = r.ok ? await r.json().catch(() => null) : null;
+      if (j && j.data && typeof j.data.owner === 'string') ownerTok = j.data.owner;
+    } catch {}
+    return ownerTok;
+  }
+  root.fetch = function damarAuthFetch(input, opts) {
+    opts = opts || {};
+    const method = String(opts.method || 'GET').toUpperCase();
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const isMutation = method !== 'GET' && method !== 'HEAD';
+    if (!isMutation || !url.startsWith('/api/') || url.startsWith('/api/r9/control/session-recover')) {
+      return rawFetch(input, opts);
+    }
+    return (async () => {
+      const run = async (tok) => {
+        const headers = new Headers(opts.headers || {});
+        if (tok && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + tok);
+        return rawFetch(input, Object.assign({}, opts, { headers }));
+      };
+      let r = await run(await recoverOwner(false));
+      if (r.status === 401) r = await run(await recoverOwner(true));
+      return r;
+    })();
+  };
+
   root.DamarModuleShell = Object.freeze({ esc, formatAge, formatTime, freshnessBadge, observeCanvas, connect });
 })(window);

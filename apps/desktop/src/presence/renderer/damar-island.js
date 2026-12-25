@@ -25,7 +25,7 @@
     #damarIsland[data-state="orb"] { width:184px; height:0; opacity:0; pointer-events:none; }
     #damarIsland[data-state="morph"] { width:184px; height:32px; border-radius:0 0 14px 14px; opacity:.96; pointer-events:auto; }
     #damarIsland[data-state="compact"] { width:288px; height:32px; border-radius:0 0 14px 14px; opacity:1; pointer-events:auto; }
-    #damarIsland[data-state="expanded"] { box-sizing:border-box; width:min(640px,calc(100vw - 24px)); height:160px; border-radius:0 0 22px 22px; padding:8px 10px 10px; grid-template-rows:34px 1fr; grid-template-columns:1fr; grid-template-areas:"head" "body"; align-content:start; opacity:1; pointer-events:auto; }
+    #damarIsland[data-state="expanded"] { box-sizing:border-box; width:min(640px,calc(100vw - 88px)); height:160px; border-radius:0 0 22px 22px; padding:8px 10px 10px; grid-template-rows:34px 1fr; grid-template-columns:1fr; grid-template-areas:"head" "body"; align-content:start; opacity:1; pointer-events:auto; }
     #damarIsland[data-state="expanded"][data-view="greeting"] { height:150px; grid-template-rows:0 1fr; }
     #damarIsland[data-state="expanded"][data-view="drop"] { height:176px; }
     #damarIsland[data-state="expanded"][data-view="prompt"] { height:240px; }
@@ -46,10 +46,15 @@
     /* CompactMiniGrid: 2x2 at x = islandW - 40 (right:26px, 28x28) */
     #damarIsland .di-minis { display:none; position:absolute; right:26px; top:50%; transform:translateY(-50%); width:28px; height:28px; grid-template-columns:repeat(2,12px); grid-auto-rows:12px; gap:4px; align-items:center; justify-items:center; }
     #damarIsland[data-state="compact"] .di-minis, #damarIsland[data-state="morph"] .di-minis { display:grid; }
+    /* Centre live status dots on one baseline. Four entries keep the 2x2 grid. */
+    #damarIsland .di-minis:not(:has(> :nth-child(4))) {
+      width:auto; grid-template-columns:none; grid-auto-flow:column;
+      grid-auto-columns:10px; grid-auto-rows:28px; gap:5px;
+    }
     #damarIsland .di-mini { width:8px; height:8px; border-radius:50%; background:#6b7079; flex:none; }
     #damarIsland .di-mini[data-state="running"], #damarIsland .di-mini[data-state="working"] { background:#60a5fa; box-shadow:0 0 6px rgba(96,165,250,.65); animation:diDotPulse 1.6s ease-in-out infinite; }
     #damarIsland .di-mini[data-state="waiting"], #damarIsland .di-mini[data-state="approval"] { background:#f59e0b; }
-    #damarIsland .di-mini[data-state="done"], #damarIsland .di-mini[data-state="finished"] { background:#4ade80; }
+    #damarIsland .di-mini[data-state="done"], #damarIsland .di-mini[data-state="finished"] { background:#d4af37; }
     #damarIsland .di-mini[data-state="failed"], #damarIsland .di-mini[data-state="error"] { background:#f87171; }
     #damarIsland .di-mini[data-state="media"] { background:#fa2d48; }
     #damarIsland .di-mini[data-state="connected"] { background:#60a5fa; }
@@ -80,6 +85,28 @@
     #damarIsland[data-state="expanded"][data-view="drop"][data-drop-phase="upload"] .di-stage { left:86px; top:48px; bottom:16px; width:108px; }
     #damarIsland[data-state="expanded"][data-view="drop"][data-drop-phase="choose"] .di-stage { left:10px; top:48px; bottom:16px; width:92px; }
     #damarIsland[data-state="expanded"][data-view="greeting"] .di-stage { left:50%; transform:translateX(-50%); top:14px; bottom:22px; width:176px; }
+
+    /* One video stage follows both endpoints of the island transition.
+       Anchor the compact slot to the same (26,2) as the header mini. */
+    #damarIsland[data-video]:not([data-state="expanded"]) .di-stage {
+      position:absolute; display:block; grid-area:auto; left:26px; top:2px; bottom:2px;
+      width:28px; z-index:3; pointer-events:none;
+    }
+    #damarIsland[data-video]:not([data-state="expanded"]) .di-bot-glow { opacity:0; }
+    #damarIsland[data-video] .di-stage, #damarIsland[data-video][data-state="expanded"] .di-stage {
+      grid-area:auto;
+      transition-property:left,top,bottom,width,transform !important;
+      transition-duration:.38s !important;
+      transition-timing-function:cubic-bezier(.22,1.12,.36,1) !important;
+    }
+    #damarIsland[data-video][data-shrinking="true"] .di-stage {
+      transition-duration:.34s !important;
+      transition-timing-function:cubic-bezier(.45,0,.2,1) !important;
+    }
+    #damarIsland[data-video][data-state="expanded"] :is(.di-hbar,.di-body) {
+      animation:diReveal .16s .09s both;
+    }
+    @keyframes diReveal { from { opacity:0; } to { opacity:1; } }
 
     /* Body container (IslandContentView ZStack below 34px header) */
     #damarIsland .di-body { grid-area:body; display:none; position:relative; z-index:1; height:100%; min-height:0; box-sizing:border-box; }
@@ -128,7 +155,7 @@
     #damarIsland button.di-jump:hover { background:rgba(255,255,255,.14); color:#f5f6f8; }
     #damarIsland button.di-jump svg { width:9px; height:9px; }
     #damarIsland .di-ov-head { display:flex; align-items:center; gap:6px; padding-right:24px; min-width:0; }
-    #damarIsland .di-dot7 { width:7px; height:7px; border-radius:50%; flex:none; background:#22c55e; }
+    #damarIsland .di-dot7 { width:7px; height:7px; border-radius:50%; flex:none; background:#d4af37; }
     #damarIsland .di-ov-title { font-size:12px; font-weight:600; color:#f5f6f8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #damarIsland .di-ov-src { font-size:11px; font-weight:400; color:#8e939c; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #damarIsland .di-ov-stepcnt { margin-left:auto; font-size:11px; color:#6b7079; font-variant-numeric:tabular-nums; flex:none; }
@@ -178,7 +205,7 @@
     #damarIsland .di-pill-mbtn:hover { background:rgba(250,45,72,.28); border-color:rgba(250,45,72,.65); color:#fff; transform:scale(1.08); }
     #damarIsland .di-pill-mbtn svg { width:8px; height:8px; display:block; }
     #damarIsland .di-int-status { display:flex; align-items:center; gap:5px; font-size:11px; color:#6b7079; padding-top:2px; }
-    #damarIsland .di-int-status i { width:5px; height:5px; border-radius:50%; background:#22c55e; display:block; flex:none; }
+    #damarIsland .di-int-status i { width:5px; height:5px; border-radius:50%; background:#d4af37; display:block; flex:none; }
     #damarIsland .di-pill-badge { position:absolute; right:-3px; top:-3px; width:14px; height:14px; border-radius:50%; background:#0b0c0e; display:flex; align-items:center; justify-content:center; pointer-events:none; }
     #damarIsland .di-pill-badge-in { width:12px; height:12px; border-radius:50%; background:var(--badge-c, #f5a524); color:#000; display:flex; align-items:center; justify-content:center; box-shadow:0 0 4px var(--badge-sh, rgba(245,165,36,.6)); }
     #damarIsland .di-pill-badge-in svg { width:7px; height:7px; display:block; }
@@ -212,7 +239,7 @@
     @keyframes diDashBreathe { 0%,100% { stroke-opacity:.74; } 50% { stroke-opacity:1; } }
     #damarIsland[data-dragover="true"] .di-view-drop .di-drop-upload { background:radial-gradient(200px circle at 50% 100%, rgba(34,197,94,.14), transparent 75%), #0e0f11; }
     #damarIsland .di-drop-title { font-size:13px; font-weight:500; color:#d5d7db; }
-    #damarIsland[data-dragover="true"] .di-drop-title { color:#34d399; }
+    #damarIsland[data-dragover="true"] .di-drop-title { color:#f9e498; }
     #damarIsland .di-drop-chips { display:flex; gap:6px; flex-wrap:wrap; }
     #damarIsland .di-drop-chip { font-size:11px; padding:3px 8px; border-radius:999px; background:rgba(255,255,255,.07); color:#b9bdc4; }
     #damarIsland .di-view-drop .di-drop-choose { display:none; width:100%; height:100%; padding:8px 18px 8px 98px; flex-direction:column; justify-content:center; gap:7px; }
@@ -262,7 +289,7 @@
     #damarIsland .di-view-settings .di-card { width:100%; height:100%; padding:10px 16px 10px 98px; display:flex; flex-direction:column; justify-content:space-between; }
     #damarIsland .di-set-row { display:flex; align-items:center; gap:10px; font-size:12px; color:#c5c8cd; }
     #damarIsland button.di-switch { position:relative; width:32px; height:18px; padding:0; border:0; border-radius:999px; background:rgba(255,255,255,.16); cursor:pointer; transition:background .16s ease; flex:none; }
-    #damarIsland button.di-switch[aria-checked="true"] { background:#22c55e; }
+    #damarIsland button.di-switch[aria-checked="true"] { background:#d4af37; }
     #damarIsland button.di-switch i { position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .16s ease; }
     #damarIsland button.di-switch[aria-checked="true"] i { transform:translateX(14px); }
     #damarIsland input.di-vol { width:72px; accent-color:#f5f6f8; cursor:pointer; }
@@ -270,7 +297,7 @@
     #damarIsland button.di-chip-btn { border:0; border-radius:999px; padding:3px 9px; background:#252830; color:#f5f6f8; font-size:11px; cursor:pointer; }
     #damarIsland button.di-chip-btn:hover { background:#323641; }
     #damarIsland .di-badge { display:inline-flex; align-items:center; gap:5px; font-size:11px; color:#8e939c; }
-    #damarIsland .di-badge i { width:6px; height:6px; border-radius:50%; background:#22c55e; display:block; }
+    #damarIsland .di-badge i { width:6px; height:6px; border-radius:50%; background:#d4af37; display:block; }
     #damarIsland .di-badge[data-ok="false"] i { background:#f4505e; }
     #damarIsland button.di-link-btn { margin-left:auto; border:0; padding:0; background:transparent; color:#8e939c; font-size:11.5px; cursor:pointer; }
     #damarIsland button.di-link-btn:hover { color:#f5f6f8; }
@@ -617,7 +644,7 @@
     if (Number.isFinite(orbToNotchSec)) cfgOrbSec = orbToNotchSec;
     if (Number.isFinite(notchHideSec)) cfgHideSec = notchHideSec;
     const timerEl = island.querySelector('.di-set-timer');
-    if (timerEl) timerEl.textContent = `Standby · ${cfgOrbSec}d / ${cfgHideSec}d`;
+    if (timerEl) timerEl.textContent = `Standby · ${cfgOrbSec} detik / ${cfgHideSec} detik`;
     const key = JSON.stringify([orbMs, hideMs, morphMs, orbIntroMs, enabled, characterSoundEnabled, characterSoundVolume]);
     if (key === configKey) return;
     configKey = key;
@@ -766,7 +793,7 @@
     { re: /hermes/i, color: '#A78BFA', bg: 'rgba(167,139,250,.18)', bd: 'rgba(167,139,250,.55)', fg: '#ddd6fe', sh: 'rgba(167,139,250,.26)', src: 'Hermes' },
     { re: /deepseek/i, color: '#5B8FF9', bg: 'rgba(91,143,249,.18)', bd: 'rgba(91,143,249,.55)', fg: '#bfdbfe', sh: 'rgba(91,143,249,.26)', src: 'DeepSeek' },
     { re: /kimi/i, color: '#7C5CFC', bg: 'rgba(124,92,252,.18)', bd: 'rgba(124,92,252,.55)', fg: '#ddd6fe', sh: 'rgba(124,92,252,.26)', src: 'Kimi Code' },
-    { re: /zcode/i, color: '#2EC4A0', bg: 'rgba(46,196,160,.18)', bd: 'rgba(46,196,160,.55)', fg: '#a7f3d0', sh: 'rgba(46,196,160,.26)', src: 'ZCode' },
+    { re: /zcode/i, color: '#b8a472', bg: 'rgba(184,164,114,.18)', bd: 'rgba(184,164,114,.55)', fg: '#e6d5a3', sh: 'rgba(184,164,114,.26)', src: 'ZCode' },
     { re: /\bdot\b/i, color: '#EC4899', bg: 'rgba(236,72,153,.18)', bd: 'rgba(236,72,153,.55)', fg: '#fbcfe8', sh: 'rgba(236,72,153,.26)', src: 'Dot' },
     { re: /\bmuse\b/i, color: '#38BDF8', bg: 'rgba(56,189,248,.18)', bd: 'rgba(56,189,248,.55)', fg: '#bae6fd', sh: 'rgba(56,189,248,.26)', src: 'Muse' },
   ];
@@ -795,7 +822,7 @@
       const w = workers[i];
       const st = String(w.state || 'connected');
       const hs = harnessStyleFor(w);
-      const stateColor = st === 'running' ? '#3B9EFF' : st === 'waiting' ? '#F5A524' : st === 'done' ? '#22C55E' : st === 'failed' ? '#F4505E' : '#60A5FA';
+      const stateColor = st === 'running' ? '#e5c158' : st === 'waiting' ? '#b38728' : st === 'done' ? '#d4af37' : st === 'failed' ? '#F4505E' : '#8a7850';
       const color = hs ? hs.color : stateColor;
       const defaultSrc = w.kind === 'mcp' ? 'MCP' : w.kind === 'gateway' ? 'Gateway' : w.kind === 'pandawa' ? 'Pandawa' : (hs ? hs.src : 'Worker');
       const isIdleConn = st === 'connected' && (!Array.isArray(w.steps) || !w.steps.length);
@@ -825,7 +852,7 @@
       const isControl = /control/i.test(label);
       const isPresence = /presence/i.test(label);
       const working = s.state === 'WORKING' || (Number(s.openOperations) > 0);
-      const color = isPresence ? '#E07950' : isControl ? '#2EC4A0' : '#60A5FA';
+      const color = isPresence ? '#E07950' : isControl ? '#d4af37' : '#8a7850';
       const steps = isPresence && tickerHistory.length
         ? tickerHistory.slice(-2)
         : [working ? T('turnsRunning', s.openOperations || 1) : (statusText || 'Core READY · ' + T('idle'))];
@@ -1009,7 +1036,7 @@
       const badgeSvg = kind => {
         if (kind === 'approval') return { c: '#f5a524', sh: 'rgba(245,165,36,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 2.2v3.3M5 7.7h.01"/></svg>' };
         if (kind === 'error') return { c: '#f4505e', sh: 'rgba(244,80,94,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.8 2.8l4.4 4.4M7.2 2.8 2.8 7.2"/></svg>' };
-        return { c: '#22c55e', sh: 'rgba(34,197,94,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 5.2 4.2 7.2 7.8 3.2"/></svg>' };
+        return { c: '#d4af37', sh: 'rgba(212,175,55,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 5.2 4.2 7.2 7.8 3.2"/></svg>' };
       };
       const hourglassSvg = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.8h6M3 10.2h6M3.6 1.8v1.8c0 1.2 2.4 1.8 2.4 2.4s-2.4 1.2-2.4 2.4v1.8M8.4 1.8v1.8c0 1.2-2.4 1.8-2.4 2.4s2.4 1.2 2.4 2.4v1.8"/></svg>';
       const mPlaySvg = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
@@ -1268,14 +1295,14 @@
       const tgt = focused?.target || 'presence';
       fsm.hide();
       if (tgt === 'dashboard') await desktop()?.navigateSurface?.('dashboard');
-      else if (tgt === 'cli') await desktop()?.launchCli?.();
+      else if (tgt === 'cli') await desktop()?.launchCli?.({ visible: event.isTrusted === true });
       else if (typeof window.wakeFromMiniOrb === 'function') window.wakeFromMiniOrb();
     } else if (action === 'dashboard') {
       fsm.hide();
       await desktop()?.navigateSurface?.('dashboard');
     } else if (action === 'cli') {
       fsm.hide();
-      await desktop()?.launchCli?.();
+      await desktop()?.launchCli?.({ visible: event.isTrusted === true });
     } else if (action === 'presence') {
       fsm.hide();
       if (typeof window.wakeFromMiniOrb === 'function') window.wakeFromMiniOrb();
@@ -1511,26 +1538,30 @@
   if (document.body.classList.contains('siri-dock-active') && fsm.state === 'hidden') fsm.enterOrb();
   window.addEventListener('pagehide', () => { standbyObserver.disconnect(); setStandbyMode(false); }, { once: true });
 
-  // Orb standby drawing
+  // The WebGL canvas cannot also acquire a 2D context. Run the fallback
+  // only on devices where WebGL was unavailable, and only while visible.
   const orbCanvas = document.getElementById('siriGlCanvas');
-  let argonRaf = 0, argonStart = performance.now();
-  function argonFrame(now) {
-    const t = (now - argonStart) / 1000;
-    try {
-      if (typeof window.drawDamarNotch60fps === 'function' && fsm.state === 'orb' && orbCanvas) {
-        const octx = orbCanvas.getContext('2d');
-        octx.save();
-        octx.clearRect(0, 0, orbCanvas.width, orbCanvas.height);
-        octx.translate(orbCanvas.width / 2, orbCanvas.height / 2);
-        window.drawOrbStandby60fps(octx, t);
-        octx.restore();
-      }
-    } catch {}
-    argonRaf = requestAnimationFrame(argonFrame);
-  }
-  if (typeof window.drawDamarNotch60fps === 'function') {
-    argonRaf = requestAnimationFrame(argonFrame);
+  const octx = orbCanvas?.getContext?.('2d');
+  if (octx && typeof window.drawOrbStandby60fps === 'function') {
+    let argonRaf = 0;
+    function argonFrame(now) {
+      argonRaf = 0;
+      if (fsm.state !== 'orb' || document.hidden) return;
+      octx.save();
+      octx.clearRect(0, 0, orbCanvas.width, orbCanvas.height);
+      octx.translate(orbCanvas.width / 2, orbCanvas.height / 2);
+      octx.scale(orbCanvas.width / 200, orbCanvas.height / 200);
+      window.drawOrbStandby60fps(octx, now / 1000);
+      octx.restore();
+      argonRaf = requestAnimationFrame(argonFrame);
+    }
+    function syncFallback() {
+      if (!argonRaf && fsm.state === 'orb' && !document.hidden) argonRaf = requestAnimationFrame(argonFrame);
+    }
+    window.addEventListener('damar-island-state', syncFallback);
+    document.addEventListener('visibilitychange', syncFallback);
     window.addEventListener('pagehide', () => cancelAnimationFrame(argonRaf), { once: true });
+    syncFallback();
   }
 
   // ===== Damar Notch character slot (drop-in mount) =====
@@ -1597,7 +1628,7 @@
   window.addEventListener('damar-island-state', e => {
     const { from, to } = e.detail || {};
     if (((to === 'morph' || to === 'compact') && !NOTCH_STATES.has(from) && from !== 'orb') || (to === 'orb' && from === 'hidden')) slot.invoke('playIntro');
-    else if (to === 'expanded' && from !== 'expanded') slot.invoke('playIntro', from === 'orb' || from === 'morph'); // owner 2026-12-02 & 2026-12-08: suara intro hanya pada kedatangan expand langsung dari orb; transisi lain bisu
+    else if (to === 'expanded' && (from === 'orb' || from === 'morph')) slot.invoke('playIntro', true); // owner 2026-12-02 & 2026-12-08: suara intro hanya pada kedatangan expand langsung dari orb; transisi lain bisu
   });
 
   const sig = { pending: 0, lastFinalAt: 0, lastFailAt: 0, workUntil: 0, alertUntil: 0, matadewaUntil: 0, searchUntil: 0, mediaPlaying: false, sessionsWorking: 0, workersWorking: 0, pc: null };

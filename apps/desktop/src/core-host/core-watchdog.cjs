@@ -58,8 +58,7 @@ function probeCorePort({ host = '127.0.0.1', port = 29623, reqPath = '/api/r9/li
       req = http.request({ host, port, path: reqPath, method: 'GET', timeout: timeoutMs, headers: { connection: 'close' } }, res => {
         const statusCode = res.statusCode || 0;
         res.resume();
-        res.destroy();
-        done(statusCode > 0 ? { ok: true, statusCode } : { ok: false, reason: 'EMPTY_HTTP_STATUS' });
+        done(statusCode > 0 ? { ok: true, statusCode, ready: statusCode === 200 } : { ok: false, reason: 'EMPTY_HTTP_STATUS' });
       });
     } catch (err) {
       done({ ok: false, reason: err?.code || err?.message || 'PROBE_INIT_ERROR' });

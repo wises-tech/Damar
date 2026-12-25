@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-launch-cli"
+description = "Enables the shell_launch_cli command without any pre-configured scope."
+commands.allow = ["shell_launch_cli"]
+
+[[permission]]
+identifier = "deny-shell-launch-cli"
+description = "Denies the shell_launch_cli command without any pre-configured scope."
+commands.deny = ["shell_launch_cli"]

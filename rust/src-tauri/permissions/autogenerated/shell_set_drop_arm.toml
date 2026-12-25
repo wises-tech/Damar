@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-set-drop-arm"
+description = "Enables the shell_set_drop_arm command without any pre-configured scope."
+commands.allow = ["shell_set_drop_arm"]
+
+[[permission]]
+identifier = "deny-shell-set-drop-arm"
+description = "Denies the shell_set_drop_arm command without any pre-configured scope."
+commands.deny = ["shell_set_drop_arm"]

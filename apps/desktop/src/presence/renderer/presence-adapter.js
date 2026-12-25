@@ -9,7 +9,7 @@
   const island = () => window.__DAMAR_ISLAND__;
   const I18N = window.DAMAR_I18N, T = (k, ...a) => (I18N ? I18N.t(k, ...a) : k);
   const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let config = null, lastSeq = -1, ticker = null;
+  let config = null, lastSeq = -1, lastCapSeq = -1, lastUiActionId = '', ticker = null;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -100,11 +100,15 @@
     return null;
   }
   function statusFor(view) {
-    if (!view || view.status !== 'CONNECTED') return T('notConnected');
+    if (!view || view.status !== 'CONNECTED') {
+      if (['HTTP_401','HTTP_403'].includes(view?.connectionReason)) return 'Core · ' + (view.lang === 'en' ? 'Restore session' : 'Pulihkan sesi');
+      return T('notConnected') + (view?.connectionReason ? ' · ' + view.connectionReason : '');
+    }
     const a = view.activity || {}, parts = ['Core ' + view.lifecycle];
     if (a.pendingPermissions) parts.push(T('permissionWaiting', a.pendingPermissions));
     if (a.activeTurns) parts.push(T('turnsRunning', a.activeTurns));
     if (a.activePandawaRuns) parts.push(T('pandawaRuns', a.activePandawaRuns));
+    if (view.issues?.length) parts.push((view.lang === 'en' ? 'Delayed data · ' : 'Data terlambat · ') + view.issues.join(', '));
     if (parts.length === 1) parts.push(T('idle'));
     const recent = ticker && Date.now() - ticker.shownAt < 15000 ? ticker.text : null;
     return recent ? recent + ' · ' + parts.join(' · ') : parts.join(' · ');
@@ -154,6 +158,16 @@
         else activeStepText = text;
       }
       window.dispatchEvent(new CustomEvent('damar-presence-activity', { detail: a }));
+    }
+    for (const a of view.activity?.capabilityEvents || []) {
+      if (a.seq <= lastCapSeq) continue;
+      lastCapSeq = a.seq;
+      window.dispatchEvent(new CustomEvent('damar-presence-activity', { detail: a }));
+    }
+    const uiAction = view.uiAction;
+    if (uiAction && uiAction.id && uiAction.id !== lastUiActionId) {
+      lastUiActionId = uiAction.id;
+      window.dispatchEvent(new CustomEvent('damar-ui-action', { detail: uiAction }));
     }
     renderGreetingActivity(view);
     window.dispatchEvent(new CustomEvent('damar-presence-status', { detail: statusFor(view) }));

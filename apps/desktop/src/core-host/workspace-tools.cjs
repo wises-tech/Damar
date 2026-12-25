@@ -8,7 +8,7 @@
 // and memory limits) so no descendant outlives the call. Child processes are NOT network-isolated (disclosed limit).
 // File writes are performed by a separate single-file writer process (workspace-writer.cjs); the Core host's own
 // scratch-only output guard stays in force. Consequential calls on one workspace are serialized.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'), { spawn } = require('node:child_process');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { spawn } = require('node:child_process');
 const { callSignal } = require('./harness-instrumentation.cjs');
 const { organAction } = require('./organ-open.cjs');
 
@@ -314,43 +314,9 @@ const NODE_NO_REALPATH = ['--preserve-symlinks', '--preserve-symlinks-main'];
 const sandbox = { python: null, ledger: null, scratch: null };
 function configureSandbox({ python, ledger, scratch }) { sandbox.python = python || null; sandbox.ledger = ledger || null; sandbox.scratch = scratch || null; }
 // job-run.py arguments: Modify on the workspace only; Read+Execute on the interpreter's folder (and extra read dirs).
-// Node reads the nearest package.json scope by walking every ancestor of the
-// main module; in a fresh clone those ancestors carry no AppContainer ACE, so
-// the writer died in package_json_reader before printing a result. Grant RX
-// on each ancestor (never the drive root) of the interpreter and read dirs.
-function underUserProfile(dir) {
-  try {
-    // realpath resolves 8.3 short names (RUNNER~1 on CI) that otherwise
-    // defeat the prefix check.
-    const home = fs.realpathSync.native(os.homedir()).toLowerCase();
-    const target = fs.realpathSync.native(dir).toLowerCase();
-    return target === home || target.startsWith(home + path.sep);
-  } catch { return false; }
-}
-function ancestorPackageJsons(dir) {
-  // Only the package.json files Node's scope walk reads, granted flat (no
-  // inheritance): a recursive grant on a repo root makes icacls crawl the
-  // whole tree and the writer times out.
-  const out = [];
-  let cur = path.dirname(path.resolve(dir));
-  while (cur !== path.parse(cur).root) {
-    const pkg = path.join(cur, 'package.json');
-    try { if (fs.existsSync(pkg)) out.push(pkg); } catch {}
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  return out;
-}
 const sandboxArgs = (workspace, exe, read = [], { allowJobFallback = false, modeFile = null } = {}) => [
   '-I', JOB_RUN, '--ledger', sandbox.ledger, '--grant-rw', workspace,
-  ...[...new Set([path.dirname(exe), ...read])].flatMap(dir => ['--grant-rx', dir]),
-  ...[...new Set([path.dirname(exe), ...read].flatMap(ancestorPackageJsons))].flatMap(file => ['--grant-rx-flat', file]),
-  // AppContainer tokens do not get bypass-traverse, and granting traverse
-  // ACEs on profile ancestors makes icacls crawl the whole profile tree.
-  // A workspace under the user profile therefore runs in the honest
-  // Job-Object fallback instead (containment mode is disclosed).
-  ...(underUserProfile(workspace) && allowJobFallback ? ['--force-job-fallback'] : []),
+  ...[path.dirname(exe), ...read].flatMap(dir => ['--grant-rx', dir]),
   ...(allowJobFallback ? ['--allow-job-fallback'] : []),
   ...(modeFile ? ['--mode-file', modeFile] : []),
   '--',
@@ -431,11 +397,7 @@ function runShell(line, cwd, signal, timeoutMs) {
 // One approved file write through the separate writer process (see workspace-writer.cjs). before: 'absent' | sha256.
 // The writer runs inside the same AppContainer: even a junction swapped into the workspace at the last instant cannot
 // make it write outside, because the kernel refuses it (the sandbox SID has no write right anywhere else).
-function writeFile({ node, root: rootIn, rel, content, before, protectedRoots, remove = false, requireAppContainer = false }) {
-  // Resolve 8.3 short names (RUNNER~1) or the writer's reparse check
-  // false-positives on a plain profile temp path.
-  let root = rootIn;
-  try { root = fs.realpathSync.native(rootIn); } catch {}
+function writeFile({ node, root, rel, content, before, protectedRoots, remove = false, requireAppContainer = false }) {
   return new Promise((resolve, reject) => {
     if (!sandbox.python || !sandbox.ledger) return reject(Error('CONTAINMENT_UNAVAILABLE'));
     const allowJobFallback = !requireAppContainer && process.env.DAMAR_SANDBOX_REQUIRE_APPCONTAINER !== '1';
@@ -455,7 +417,7 @@ function writeFile({ node, root: rootIn, rel, content, before, protectedRoots, r
       let r;
       try { r = JSON.parse(out.trim().split('\n').pop()); }
       catch {
-        const detail = err.trim().replace(/\s+/g, ' ').slice(0, 400);
+        const detail = err.trim().replace(/\s+/g, ' ').slice(0, 80);
         return reject(Error(detail ? 'WRITER_NO_RESULT: ' + detail : 'WRITER_NO_RESULT'));
       }
       if (r.ok) resolve({ ...r, ...cFields }); else reject(Error(String(r.error || 'WRITE_FAILED').slice(0, 60)));

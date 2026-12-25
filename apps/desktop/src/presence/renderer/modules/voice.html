@@ -30,6 +30,15 @@
       overflow: hidden;
     }
     .wave-box canvas { width: 100%; height: 100%; display: block; }
+    .vctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px 10px; }
+    .vctl label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--text-secondary); }
+    .vctl select, .vctl .vnum {
+      background: rgba(8, 9, 12, 0.72); color: var(--text-primary);
+      border: 1px solid rgba(212, 175, 55, 0.22); border-radius: 6px;
+      font-size: 11px; padding: 4px 6px;
+    }
+    .vctl input[type="range"] { width: 118px; accent-color: #d4af37; }
+    .vctl .vmsg { margin-left: auto; font-size: 10px; color: var(--text-secondary); }
   </style>
 </head>
 <body>
@@ -42,8 +51,9 @@
         <span class="topbar-sub">Gelombang TTS/STT Asli (Tanpa Idle Karangan) · Identitas Suara Konsisten (CASA)</span>
       </div>
       <div class="topbar-right">
-        <span class="badge info" id="modeBadge"><span class="dot"></span>Mode: —</span>
-        <span class="badge muted" id="micBadge"><span class="dot"></span>Mikrofon: —</span>
+        <span class="badge info" id="modeBadge"><span class="dot"></span>Mode: -</span>
+        <span class="badge muted" id="micBadge"><span class="dot"></span>Mikrofon: -</span>
+        <span class="badge muted" id="wakeBadge"><span class="dot"></span>Wake: -</span>
         <span class="badge muted" id="freshBadge"><span class="dot"></span>Menunggu Core…</span>
       </div>
     </header>
@@ -54,16 +64,57 @@
     </div>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kPreset">—</div><div class="kpi-lbl">Preset Suara Aktif</div><div class="kpi-sub" id="kStyleSub">—</div></div>
-      <div class="kpi"><div class="kpi-val" id="kMode">—</div><div class="kpi-lbl">Mode Pengaturan</div><div class="kpi-sub">local / provider / auto</div></div>
-      <div class="kpi"><div class="kpi-val" id="kTts">—</div><div class="kpi-lbl">Peristiwa TTS Sesi Ini</div><div class="kpi-sub" id="kFallbackSub">—</div></div>
-      <div class="kpi"><div class="kpi-val" id="kStt">—</div><div class="kpi-lbl">Peristiwa STT Sesi Ini</div><div class="kpi-sub">whisper.cpp / provider</div></div>
+      <div class="kpi"><div class="kpi-val" id="kPreset">-</div><div class="kpi-lbl">Preset Suara Aktif</div><div class="kpi-sub" id="kStyleSub">-</div></div>
+      <div class="kpi"><div class="kpi-val" id="kMode">-</div><div class="kpi-lbl">Mode Pengaturan</div><div class="kpi-sub">local / provider / auto</div></div>
+      <div class="kpi"><div class="kpi-val" id="kTts">-</div><div class="kpi-lbl">Peristiwa TTS Sesi Ini</div><div class="kpi-sub" id="kFallbackSub">-</div></div>
+      <div class="kpi"><div class="kpi-val" id="kStt">-</div><div class="kpi-lbl">Peristiwa STT Sesi Ini</div><div class="kpi-sub">whisper.cpp / provider</div></div>
+    </section>
+
+    <section class="panel" style="flex-shrink:0;">
+      <div class="panel-head">
+        <span class="panel-title">Pengaturan Suara</span>
+        <span class="panel-sub" id="vSaveMsg">Memuat pengaturan Core...</span>
+      </div>
+      <div class="vctl">
+        <label>Preset
+          <select id="vPreset">
+            <option value="supertonic-M1">M1</option>
+            <option value="supertonic-M2">M2</option>
+            <option value="supertonic-M3">M3</option>
+            <option value="supertonic-M4">M4</option>
+            <option value="supertonic-M5">M5</option>
+          </select>
+        </label>
+        <label>Mode
+          <select id="vMode">
+            <option value="local">Local</option>
+            <option value="provider">Provider</option>
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+        <label>Style
+          <select id="vStyle">
+            <option value="normal">Normal</option>
+            <option value="jarvis">Jarvis</option>
+          </select>
+        </label>
+        <label>Pitch <span id="vPitchVal">0 st</span>
+          <input id="vPitch" type="range" min="-12" max="12" step="0.5" value="0" />
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:4px;padding-bottom:5px;">
+          <input id="vEnabled" type="checkbox" /> Mikrofon
+        </label>
+        <button type="button" class="btn" id="vSave">Simpan</button>
+        <button type="button" class="btn" id="vTest">Uji TTS</button>
+        <span class="vmsg" id="vActionMsg"></span>
+      </div>
+      <div id="vWakeMsg" style="font-size:11px;color:var(--text-muted);margin-top:6px;">Memeriksa status wake word dari Core dan sesi Presence...</div>
     </section>
 
     <section class="panel" style="flex-shrink:0;">
       <div class="panel-head">
         <span class="panel-title">Bentuk Gelombang Peristiwa TTS / STT Asli</span>
-        <span class="mono" id="waveMeta" style="font-size:11px;color:var(--text-secondary);">Diam — menunggu peristiwa audio asli</span>
+        <span class="mono" id="waveMeta" style="font-size:11px;color:var(--text-secondary);">Diam - menunggu peristiwa audio asli</span>
       </div>
       <div class="wave-box">
         <canvas id="voiceWaveCanvas"></canvas>
@@ -104,6 +155,136 @@
     const { mapVoice } = window.DamarModuleMappers;
 
     let model = null;
+    let voiceCfg = null;
+    let voiceLoadTried = false;
+    let wakeInfo = null;
+
+    function wakeReasonLabel(w) {
+      if (!w) return 'Status wake belum terbaca';
+      if (w.ready) return 'Siap di idle orb; bukti capture mikrofon belum diverifikasi';
+      if (!w.enabled) return 'Nonaktif: izin mikrofon dimatikan di Control';
+      if (w.reason === 'MIC_NOT_FOUND') return 'Mikrofon tidak ditemukan';
+      if (w.reason === 'VOICE_STT_ENGINE_MISSING') return 'STT lokal Core belum siap';
+      return 'Status wake: ' + String(w.reason || 'belum siap');
+    }
+    function renderWakeBadge() {
+      const el = document.getElementById('wakeBadge');
+      const detail = document.getElementById('vWakeMsg');
+      if (!el) return;
+      let ps = null;
+      try { ps = window.parent && window.parent.__DAMAR_WAKE_STATE__; } catch {}
+      let cls = 'muted', label = 'Wake: -', msg = wakeReasonLabel(wakeInfo);
+      if (ps && ps.state) {
+        if (ps.state === 'wake-listening') { cls = 'ok'; label = 'Wake: Aktif'; msg = 'Kata panggil aktif: Dam, Damar, Halo Damar, Mar, tepuk 2x'; }
+        else if (ps.state === 'recording' || ps.state === 'processing') { cls = 'info'; label = 'Wake: ' + (ps.shortMessage || ps.state); msg = ps.message || label; }
+        else if (ps.state === 'unavailable') { cls = 'warn'; label = 'Wake: ' + (ps.shortMessage || 'Tidak aktif'); msg = ps.message || wakeReasonLabel(wakeInfo); }
+      } else if (wakeInfo) {
+        if (wakeInfo.ready) { cls = 'info'; label = 'Wake: Siap di idle orb'; }
+        else if (!wakeInfo.enabled) { cls = 'muted'; label = 'Wake: Nonaktif di Control'; }
+        else if (wakeInfo.reason === 'MIC_NOT_FOUND') { cls = 'warn'; label = 'Wake: Mikrofon tidak ditemukan'; }
+        else if (wakeInfo.reason === 'VOICE_STT_ENGINE_MISSING') { cls = 'warn'; label = 'Wake: STT belum siap'; }
+      }
+      el.className = 'badge ' + cls;
+      el.innerHTML = `<span class="dot"></span>${esc(label)}`;
+      if (detail) detail.textContent = 'Kata panggil: Dam, Damar, Halo Damar, Mar, tepuk 2x. ' + msg + '.';
+    }
+    async function loadWakeStatus() {
+      try {
+        const res = await fetch('/api/r9/voice/status', { cache: 'no-store' });
+        const j = await res.json().catch(() => ({}));
+        const d = j.data || j;
+        wakeInfo = d && d.wake ? d.wake : null;
+      } catch {}
+      renderWakeBadge();
+    }
+
+    function presetValue(v) {
+      const s = String(v || 'M2').trim().toUpperCase().replace('SUPERTONIC-', '');
+      return 'supertonic-' + (['M1', 'M2', 'M3', 'M4', 'M5'].includes(s) ? s : 'M2');
+    }
+
+    function fillVoiceForm(cfg) {
+      const v = cfg || {};
+      document.getElementById('vPreset').value = presetValue(v.preset);
+      document.getElementById('vMode').value = ['local', 'provider', 'auto'].includes(v.mode) ? v.mode : 'local';
+      document.getElementById('vStyle').value = v.style === 'jarvis' ? 'jarvis' : 'normal';
+      const pitch = Number.isFinite(Number(v.pitchSemitones)) ? Number(v.pitchSemitones) : 0;
+      document.getElementById('vPitch').value = String(pitch);
+      document.getElementById('vPitchVal').textContent = (pitch > 0 ? '+' : '') + pitch + ' st';
+      document.getElementById('vEnabled').checked = v.enabled === true;
+    }
+
+    async function loadVoiceConfig() {
+      try {
+        const res = await fetch('/api/r9/settings', { cache: 'no-store' });
+        const j = await res.json();
+        const d = j.data || j;
+        voiceCfg = (d && d.voice) || {};
+        fillVoiceForm(voiceCfg);
+        document.getElementById('vSaveMsg').textContent = 'Tersimpan di Core';
+      } catch (e) {
+        document.getElementById('vSaveMsg').textContent = 'Gagal memuat settings';
+      }
+    }
+
+    function voiceFormValue() {
+      const pitch = Number(document.getElementById('vPitch').value);
+      return Object.assign({}, voiceCfg || {}, {
+        preset: document.getElementById('vPreset').value,
+        mode: document.getElementById('vMode').value,
+        style: document.getElementById('vStyle').value,
+        pitchSemitones: Number.isFinite(pitch) ? pitch : 0,
+        enabled: document.getElementById('vEnabled').checked,
+      });
+    }
+
+    async function saveVoiceSettings() {
+      const msg = document.getElementById('vActionMsg');
+      const btn = document.getElementById('vSave');
+      btn.disabled = true;
+      msg.textContent = 'Menyimpan...';
+      try {
+        const cfg = voiceFormValue();
+        const res = await fetch('/api/r9/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'update', values: { voice: cfg } }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || j.error) throw new Error(j.error || ('HTTP ' + res.status));
+        voiceCfg = Object.assign({}, voiceCfg || {}, cfg);
+        msg.textContent = 'Voice tersimpan';
+        document.getElementById('vSaveMsg').textContent = 'Tersimpan di Core';
+      } catch (e) {
+        msg.textContent = 'Gagal: ' + String(e.message || e);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function testVoice() {
+      const msg = document.getElementById('vActionMsg');
+      const btn = document.getElementById('vTest');
+      btn.disabled = true;
+      msg.textContent = 'Sintesis...';
+      try {
+        const res = await fetch('/api/voice/tts', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Halo, saya Damar.', voice: document.getElementById('vPreset').value }),
+        });
+        const j = await res.json().catch(() => ({}));
+        const d = j.data || j;
+        if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+        const b64 = d.wavBase64 || d.audioBase64 || '';
+        if (b64) {
+          try { new Audio('data:audio/wav;base64,' + b64).play().catch(() => {}); } catch {}
+        }
+        msg.textContent = 'TTS ok ' + (d.bytes || 0) + ' byte';
+      } catch (e) {
+        msg.textContent = 'TTS gagal: ' + String(e.message || e);
+      } finally {
+        btn.disabled = false;
+      }
+    }
 
     function drawWave(ctx, w, h) {
       ctx.clearRect(0, 0, w, h);
@@ -122,7 +303,7 @@
         ctx.fillStyle = 'rgba(166, 157, 142, 0.72)';
         ctx.font = '600 12px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Diam — belum ada sampel gelombang TTS/STT pada sesi ini', w / 2, mid - 8);
+        ctx.fillText('Diam - belum ada sampel gelombang TTS/STT pada sesi ini', w / 2, mid - 8);
         ctx.fillStyle = 'rgba(110, 102, 89, 0.85)';
         ctx.font = '10.5px "Segoe UI", sans-serif';
         ctx.fillText('Gelombang hanya digambar dari amplitudo WebAudio/STT asli saat suara benar-benar terjadi.', w / 2, mid + 14);
@@ -180,7 +361,7 @@
 
       document.getElementById('waveMeta').textContent = model.latestEvent
         ? `Terakhir: ${model.latestEvent.kind.toUpperCase()} · ${model.latestEvent.synthesisSource || model.latestEvent.engine}${model.latestEvent.speechHeld ? ' (DITAHAN)' : ''} · ${formatAge(model.latestEvent.at)}`
-        : 'Diam — menunggu peristiwa audio asli';
+        : 'Diam - menunggu peristiwa audio asli';
 
       // Per-agent CASA identity table
       document.getElementById('identityList').innerHTML = `
@@ -218,9 +399,18 @@
       }
 
       document.getElementById('provMeta').textContent = model.asOf ? `Sinkron ${formatAge(model.asOf)}` : 'Menunggu snapshot';
+      if (!voiceLoadTried) { voiceLoadTried = true; loadVoiceConfig(); }
       waveCtrl.redraw();
     }
 
+    document.getElementById('vPitch').addEventListener('input', (e) => {
+      const v = Number(e.target.value) || 0;
+      document.getElementById('vPitchVal').textContent = (v > 0 ? '+' : '') + v + ' st';
+    });
+    document.getElementById('vSave').addEventListener('click', saveVoiceSettings);
+    document.getElementById('vTest').addEventListener('click', testVoice);
+    loadWakeStatus();
+    setInterval(() => { if (document.visibilityState === 'visible') loadWakeStatus(); }, 2500);
     connect('presence', renderAll);
   </script>
 </body>

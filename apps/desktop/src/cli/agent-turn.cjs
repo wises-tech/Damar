@@ -28,7 +28,7 @@ async function runTurn({ client, clientId, rl, text, cwd, signal, tr }) {
   const cards = new Map();
   const decided = d => d === 'deny' ? tr('Ditolak', 'Denied') : d === 'session' ? tr('Diizinkan untuk sesi ini', 'Allowed for this session') : tr('Diizinkan sekali', 'Allowed once');
   const onReconnect = ({ attempt, of }) => { rl.notice = tr(`Koneksi ke Core terputus; menyambung ulang (${attempt}/${of})…`, `Connection to Core lost; reconnecting (${attempt}/${of})…`); rl.render(); };
-  const final = await client.turnEvents(turnId, async event => {
+  const handleEvent = async event => {
     if (rl.notice && /^(Koneksi ke Core terputus|Connection to Core lost)/.test(rl.notice)) { rl.notice = null; }
     if (event.type === 'reasoning' && typeof event.text === 'string') {
       // The model's reasoning is kept apart from its answer: one muted block per stretch of reasoning.
@@ -92,10 +92,23 @@ async function runTurn({ client, clientId, rl, text, cwd, signal, tr }) {
       if (event.recovered && typeof event.text === 'string' && event.text && !rl.messages.some(m => m.kind === 'response' && m.text === event.text))
         add({ role: 'assistant', kind: 'response', text: event.text, streaming: false, pending: false });
     }
-  }, { signal, onReconnect });
-  for (const card of cards.values()) { card.settled = true; rl.dismissPermission?.(); }   // turn ended: no card stays open
-  signal?.removeEventListener('abort', cancel);
-  rl.interrupted = final.status === 'CANCELLED'; rl.doneAt = (final.status === 'COMPLETED' || final.status === 'COMPLETED_NO_ARTIFACT') ? Date.now() : null;
+  };
+  let final;
+  try {
+    final = await client.turnEvents(turnId, handleEvent, { signal, onReconnect });
+  } finally {
+    for (const card of cards.values()) { card.settled = true; rl.dismissPermission?.(); }
+    signal?.removeEventListener('abort', cancel);
+    if (rl.notice && /^(Koneksi ke Core terputus|Connection to Core lost)/.test(rl.notice)) { rl.notice = null; rl.render(); }
+  }
+  rl.interrupted = final.status === 'CANCELLED' || final.status === 'INTERRUPTED'; rl.doneAt = (final.status === 'COMPLETED' || final.status === 'COMPLETED_NO_ARTIFACT') ? Date.now() : null;
+  if (final.status === 'INTERRUPTED') {
+    const code = final.reason || final.error;
+    const reason = /^[A-Z_]{1,60}$/.test(code || '') ? code : 'INTERRUPTED';
+    add({role:'assistant', kind:'notice', text:tr(
+      'Giliran terputus (' + reason + '). Periksa langkah terakhir, lalu gunakan /continue untuk melanjutkan.',
+      'Turn interrupted (' + reason + '). Check the last step, then use /continue to resume.')});
+  }
   if (final.status === 'CANCELLED') add({ role: 'assistant', kind: 'notice', text: tr('! dihentikan, giliran dibatalkan oleh pengguna.', '! interrupted, the turn was cancelled by the user.') });
   if (final.status === 'COMPLETED_NO_ARTIFACT') add({ role: 'assistant', kind: 'notice', text: '! COMPLETED_NO_ARTIFACT: ' + tr('artefak yang diminta tidak ditemukan di workspace: ', 'expected artifact missing in workspace: ') + ((final.artifacts?.missing || []).join(', ') || '-') });
   if (final.status === 'FAILED') add({ role: 'assistant', kind: 'notice', text: '! ' + (PROVIDER_ERRORS[final.errorKind]?.(tr) || tr('Giliran gagal.', 'The turn failed.')) + ' (' + String(final.error || 'UNKNOWN').slice(0, 120) + ')' });

@@ -240,7 +240,7 @@ function parent(directory, resume, recoverFrom) {
   if (childEnv.DAMAR_CORE_TEST_FIXTURES === '1') {
     const supervisorProdRoot = path.resolve(process.env.LOCALAPPDATA || path.join(require('node:os').homedir(), 'AppData', 'Local'), 'DAMAR').toLowerCase();
     const effectiveRoot = childEnv.DAMAR_DATA_ROOT ? path.resolve(childEnv.DAMAR_DATA_ROOT).toLowerCase() : null;
-    if (!effectiveRoot || effectiveRoot === supervisorProdRoot) throw Error('FIXTURES_REQUIRE_ISOLATED_TEST_ENVIRONMENT');
+    if (childEnv.NODE_ENV !== 'test' || PORT === 29623 || !effectiveRoot || effectiveRoot === supervisorProdRoot) throw Error('FIXTURES_REQUIRE_ISOLATED_TEST_ENVIRONMENT');
   }
   const mark = (state, reason = null) => { try { lifecycle.writeStatus(statusFile, { state, reason, attempt: restartTimes.length, pid: activeChild?.pid ?? null, previousPid: previousChildPid }); } catch {} };
   const finishParent = code => { process.exitCode = code ?? 1; if (process.connected) process.disconnect(); };
@@ -316,6 +316,11 @@ async function child(directory, resume, recovered = false) {
     Module._resolveFilename = function (...a) { const f = resolve.apply(this, a); if (f.includes('node_modules')) seen.add(f); return f; };
     process.on('exit', () => fs.writeFileSync(process.env.DAMAR_REQUIRE_TRACE + '.' + process.pid + '.json', JSON.stringify([...seen].sort(), null, 1)));
   }
+  const fixturesEnabled = process.env.DAMAR_CORE_TEST_FIXTURES === '1';
+  const prodDataRoot = path.resolve(process.env.DAMAR_USER_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(require('node:os').homedir(), 'AppData', 'Local'), 'DAMAR').toLowerCase();
+  const isProdDataRoot = !DATA_ROOT || path.resolve(DATA_ROOT).toLowerCase() === prodDataRoot;
+  if (fixturesEnabled && (process.env.NODE_ENV !== 'test' || PORT === 29623 || isProdDataRoot)) throw Error('FIXTURES_REQUIRE_ISOLATED_TEST_ENVIRONMENT');
+  if (fixturesEnabled) process.env.DAMAR_COGNITION_V5_ROOT = directory;
   const snapshotManifest = JSON.parse(fs.readFileSync(path.join(SNAPSHOT, 'SNAPSHOT_MANIFEST.json'), 'utf8'));
   const lifecycleBridge = require('./core-lifecycle.cjs').createChildBridge({ file: path.join(directory, 'core-lifecycle.json') });
   // Owner policy: Core may reach the network (web tools, Mata Dewa feeds, remote providers).
@@ -338,11 +343,6 @@ async function child(directory, resume, recovered = false) {
   if (!resume && !recovered) try { fs.writeFileSync(path.join(directory, 'jobs.json'), JSON.stringify({ schemaVersion: 1, sequence: 0, plans: [], events: [] }), { flag: 'wx', mode: 0o600 }); } catch {}
   let consoleLifecycle;
   let shutdownTurns = async () => {}, shutdownGateway = async () => {}, shutdownCatalogSync = () => {}, sandboxLifecycle = null, activeVoiceEngines = null;
-  const fixturesEnabled = process.env.DAMAR_CORE_TEST_FIXTURES === '1';
-  const prodDataRoot = path.resolve(process.env.DAMAR_USER_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(require('node:os').homedir(), 'AppData', 'Local'), 'DAMAR').toLowerCase();
-  const isProdDataRoot = !DATA_ROOT || path.resolve(DATA_ROOT).toLowerCase() === prodDataRoot;
-  if (fixturesEnabled && (process.env.NODE_ENV !== 'test' || PORT === 29623 || isProdDataRoot)) throw Error('FIXTURES_REQUIRE_ISOLATED_TEST_ENVIRONMENT');
-  if (fixturesEnabled) process.env.DAMAR_COGNITION_V5_ROOT = directory;
   const providers = {};
   if (fixturesEnabled) {
     const { createOfflineProvider } = require('./offline-provider.cjs');
@@ -972,7 +972,15 @@ async function child(directory, resume, recovered = false) {
     cyberBinding.setPatrolEnabled(coreSettings.automation().werkudaraPatrol).catch(() => {});
     const councilTimer = setInterval(() => { if (!coreSettings.automation().councilAuto) return; refreshCyberCache().finally(() => { try { councilEngine.tickAutonomous(); } catch {} }); }, 2 * 60 * 1000);
     councilTimer.unref?.();
+    const lag = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 50 });
+    lag.enable();
+    runtime.server.once('close', () => lag.disable());
     r9 = require('./r9-routes.cjs').createR9Routes({
+      deployment: { snapshot: snapshotManifest.src.aggregate, commit: snapshotManifest.commit || null },
+      diagnostics: () => ({
+        listenerPid: process.pid, rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+        loopP99Ms: lag.count ? Math.round(lag.percentile(99) / 1e6) : null
+      }),
       directory, discussionsFile, credentials: runtime.credentials, hub, registry, turns, checkpoints, settings: coreSettings, restoreNotice, modelGrants, providerAdmin, team, council: councilEngine, media: mediaSession, oauthLogin, onboardingChat, voiceTts, voiceStt, skillCatalog, mcpProductivity, activityJournal, werkudaraReview, keyStore,
       // Tahap 0: sabotage test hooks (PRE-04) and workspace access for delegated sub-agents (Bagian 8).
       sabotage, toolContexts: discussionToolContexts, turnContext: require('./agent-turns.cjs').turnContext, subagentTools: require('./workspace-tools.cjs').SUBAGENT_WORKSPACE_TOOLS,
@@ -1012,7 +1020,13 @@ async function child(directory, resume, recovered = false) {
         // reacts to them exactly like ALPR hits (label carries the key point;
         // the full composed message rides in `detail` for the Owner surfaces).
         notchChannel: { send: async (alert) => { turns.noteActivity({ kind: 'alert', source: 'mata-dewa', label: String(alert.message || 'Peringatan Mata Dewa').slice(0, 80), detail: String(alert.message || '').slice(0, 300) }); } } }),
-      lifecycle: lifecycleBridge, jobSnapshot: () => {
+      lifecycle: lifecycleBridge,
+      readJobs: async () => {
+        const raw = await fs.promises.readFile(path.join(directory, 'jobs.json'), 'utf8');
+        return JSON.parse(raw);
+      },
+      // Restart admission still performs a fresh synchronous read immediately before reservation.
+      jobSnapshot: () => {
         try {
           const state = JSON.parse(fs.readFileSync(path.join(directory, 'jobs.json'), 'utf8'));
           if (!state || typeof state !== 'object' || Array.isArray(state)) return null;

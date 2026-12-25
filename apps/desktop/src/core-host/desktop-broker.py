@@ -554,7 +554,10 @@ def send_text(text):
         if not ok:
             return sent
         sent += 1
-        time.sleep(0.004)
+        # Yield in small bursts for long strings. Keep individual key events and
+        # stop on the first failed dispatch. Never route typing through clipboard.
+        if sent < len(text) and (len(text) < 32 or sent % 12 == 0 or ch in ("\r", "\n", "\t")):
+            time.sleep(0.004)
     return sent
 
 
@@ -1020,6 +1023,14 @@ def handle(command):
             hwnd = command.get("hwnd")
             if not isinstance(hwnd, int) or isinstance(hwnd, bool) or not user.IsWindow(hwnd):
                 return {"ok": False, "error": "WINDOW_NOT_FOUND"}
+            if command.get("verify_target"):
+                info = window_info(hwnd)
+                if (not info or not user.IsWindowVisible(hwnd) or info["pid"] != command.get("pid")
+                        or info["title"] != command.get("title")):
+                    return {"ok": False, "error": "WINDOW_NOT_FOUND"}
+                desktop = desktop_status()
+                if not desktop.get("desktop"):
+                    return {"ok": False, "error": "DESKTOP_NOT_INTERACTIVE"}
             grid = ink_grid(hwnd)
             if grid is None:
                 return {"ok": False, "error": "CAPTURE_FAILED"}

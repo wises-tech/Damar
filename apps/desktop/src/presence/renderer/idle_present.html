@@ -44,7 +44,7 @@
     }
 
     /* KANVAS SERABUT SUTRA OPTIK DI BELAKANG KARTU */
-    #synapseCanvas {
+    #synapseCanvas { background: transparent;
       position: fixed;
       inset: 0;
       width: 100vw;
@@ -55,7 +55,7 @@
     }
 
     /* KANVAS EFEK TEPI JENDELA TIPIS SAAT COMPUTER USE */
-    #computerUseCanvas {
+    #computerUseCanvas { display: none !important; background: transparent;
       position: fixed;
       inset: 0;
       width: 100vw;
@@ -65,7 +65,7 @@
       opacity: 0;
       transition: opacity 0.45s ease;
     }
-    body.computer-use-active #computerUseCanvas {
+    body.computer-use-active #computerUseCanvas { display: none !important; background: transparent;
       opacity: 1;
     }
 
@@ -73,6 +73,10 @@
     .workspace {
       position: relative;
       z-index: 2;
+      /* Electron proportions in the full-work-area window. A
+         smaller window clipped card shadows into a visible
+         rectangular canvas; transparent space click-through is
+         handled by native hit shapes, not by shrinking. */
       width: clamp(960px, 94vw, 1660px);
       height: clamp(540px, 89vh, 840px);
       display: grid;
@@ -80,7 +84,11 @@
       gap: clamp(16px, 2.2vw, 38px);
       align-items: center;
       transform-style: preserve-3d;
-      transition: transform 0.25s ease-out;
+      transition:
+        transform 0.25s ease-out,
+        width 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+        grid-template-columns 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+        gap 0.34s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .workspace.maximized-mode {
@@ -92,13 +100,88 @@
     .workspace.maximized-mode .main-window { max-width: none; height: 90vh; }
     .workspace.maximized-mode .side-panel { height: 90vh; }
 
+    /* Module surfaces: the main panel expands to fit the module content while the
+       card rails stay visible and clickable around it. Closing the module removes
+       workspace-module-open and restores the exact 3-column layout. */
+    body.workspace-module-open .workspace {
+      width: min(96vw, 2240px);
+      grid-template-columns: clamp(190px, 14vw, 260px) minmax(0, 1fr) clamp(190px, 14vw, 260px);
+      gap: clamp(12px, 1.2vw, 22px);
+    }
+    body.workspace-module-open .workspace .side-panel {
+      display: flex;
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
+    }
+    body.workspace-module-open .workspace .side-panel .panel-header { opacity: 0.85; }
+    body.workspace-module-open .side-panel .hologram-box { display: none; }
+    body.workspace-module-open .center-column { width: 100%; min-width: 0; height: 100%; }
+    body.workspace-module-open .main-window {
+      width: 100%;
+      max-width: none;
+      height: 100%;
+      padding: 10px;
+      justify-content: flex-start;
+      gap: 8px;
+    }
+    body.workspace-module-open .module-stage {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 8px;
+    }
+    body.workspace-module-open .module-stage .mod-content {
+      flex: 1;
+      min-height: 0;
+      margin-top: 0;
+      overflow: hidden;
+    }
+    body.workspace-module-open .module-stage .mod-content > .mdw-grid {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+    }
+    /* Narrow viewports: card rails become horizontal strips above and below the
+       expanded module panel so every card stays reachable. */
+    @media (max-width: 1100px) {
+      body.workspace-module-open .workspace {
+        width: calc(100vw - 16px);
+        height: calc(100vh - 16px);
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 8px;
+      }
+      body.workspace-module-open .workspace .side-panel { height: auto; }
+      body.workspace-module-open .workspace .side-panel.left { transform: none; }
+      body.workspace-module-open .workspace .side-panel.right { transform: none; }
+      body.workspace-module-open .workspace .side-panel .panel-header { display: none; }
+      body.workspace-module-open .side-panel .card-grid-6,
+      body.workspace-module-open .side-panel.left .card-grid-6 {
+        grid-template-rows: none;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        height: auto;
+      }
+      body.workspace-module-open .side-panel .widget-card {
+        height: auto;
+        min-height: 42px;
+        padding: 6px 8px;
+        gap: 6px;
+      }
+      body.workspace-module-open .side-panel .widget-left-inner { gap: 7px; }
+      body.workspace-module-open .side-panel .icon-tile { width: 26px; height: 26px; }
+      body.workspace-module-open .side-panel .widget-info h4 { font-size: 10.5px; }
+      body.workspace-module-open .side-panel .card-glance { display: none; }
+    }
+
     /* SOLID BLACK-GOLD CARD + TRANSISI STAGGERED 3D SEPERTI v12 */
     .solid-card {
       position: relative;
       background: linear-gradient(160deg, #131217 0%, #0a0a0d 55%, #060608 100%);
       border: 1px solid rgba(212, 175, 55, 0.20);
       border-radius: 12px;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(249, 228, 152, 0.07);
+      box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.07);
       transition:
         transform 0.62s cubic-bezier(0.16, 1, 0.3, 1),
         opacity 0.58s cubic-bezier(0.16, 1, 0.3, 1),
@@ -123,7 +206,7 @@
       transition-delay: 0s !important;
       border-color: rgba(249, 228, 152, 0.5);
       transform: translateY(-1px);
-      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(249, 228, 152, 0.14);
+      box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.14);
     }
 
     /* Design pass 2026-11-28: the mouse spotlight (::before) and the gradient
@@ -136,7 +219,7 @@
     .solid-card.interactive-card.active-card {
       background: linear-gradient(160deg, #1d1810 0%, #100d08 58%, #080705 100%);
       border-color: var(--gold-champagne);
-      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 246, 214, 0.18);
+      box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.18);
     }
 
     .side-panel {
@@ -174,6 +257,8 @@
       height: 100%;
     }
 
+    .side-panel.left .card-grid-6 { grid-template-rows: repeat(7,minmax(0,1fr)); }
+    .card-grid-6 { min-height: 0; grid-template-rows: repeat(6,minmax(0,1fr)); }
     .widget-card {
       width: 100%;
       height: 100%;
@@ -227,11 +312,11 @@
     .card-glance-val { color: #f9e498; font-weight: 600; font-variant-numeric: tabular-nums; }
     .card-glance-trend { color: rgba(166, 157, 142, 0.88); overflow: hidden; text-overflow: ellipsis; }
     .card-glance-dot { width: 5.5px; height: 5.5px; border-radius: 50%; flex-shrink: 0; background: #6e6659; }
-    .card-glance-dot.ok { background: #20E5A0; box-shadow: 0 0 6px rgba(32, 229, 160, 0.55); }
+    .card-glance-dot.ok { background: #d4af37; box-shadow: 0 0 6px rgba(212, 175, 55, 0.55); }
     .card-glance-dot.warn { background: #e5c158; }
     .card-glance-dot.alert { background: #FF8738; }
     .card-glance-dot.crit { background: #FF454F; box-shadow: 0 0 6px rgba(255, 69, 79, 0.55); }
-    .card-glance-dot.info { background: #39C6ED; }
+    .card-glance-dot.info { background: #b8a472; }
     .card-glance-dot.muted { background: #6e6659; }
     #micWaveCanvas { width: 68px; height: 26px; flex-shrink: 0; pointer-events: none; }
 
@@ -256,15 +341,15 @@
       position: relative;
       background: radial-gradient(120% 90% at 50% 0%, rgba(212, 175, 55, 0.07), transparent 55%), linear-gradient(180deg, rgba(18, 17, 22, 0.88) 0%, rgba(10, 10, 13, 0.93) 58%, rgba(6, 6, 8, 0.97) 100%);
       border: 1px solid rgba(212, 175, 55, 0.30);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(249, 228, 152, 0.10);
+      box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.10);
       transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .main-window:hover {
       border-color: rgba(249, 228, 152, 0.5);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(249, 228, 152, 0.14);
+      box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.14);
     }
-    .main-window.error-state { background: radial-gradient(circle at 50% 38%, #2a090c 0%, #110608 50%, #060506 100%); border-color: rgba(239, 68, 68, 0.7); box-shadow: 0 35px 95px rgba(0, 0, 0, 0.96), 0 0 65px rgba(239, 68, 68, 0.32); }
+    .main-window.error-state { background: radial-gradient(circle at 50% 38%, #2a090c 0%, #110608 50%, #060506 100%); border-color: rgba(239, 68, 68, 0.7); box-shadow: inset 0 0 38px rgba(239, 68, 68, 0.22), inset 0 1px 0 rgba(255, 246, 214, 0.12); }
     .main-window.warn-state { background: radial-gradient(circle at 50% 38%, #261908 0%, #110c06 50%, #060606 100%); border-color: rgba(245, 158, 11, 0.65); }
 
     /* ================= TRANSISI INTRO, OUTRO, STANDBY & COMPUTER USE (PERSIS v12) ================= */
@@ -322,7 +407,7 @@
       opacity: 0 !important;
     }
 
-    /* WEBGL STANDBY / MINI-ORB HOST (BOLA GOLD EMBER HOLOGRAFIK — TANPA HALO ATAU PENDARAN LUAR) */
+    /* WEBGL STANDBY / MINI-ORB HOST (BOLA GOLD EMBER HOLOGRAFIK - TANPA HALO ATAU PENDARAN LUAR) */
     .siri-orb-dock {
       position: fixed;
       left: 50%;
@@ -395,6 +480,9 @@
     html.damar-reduced-motion body:not(.startup-pending) .side-panel.left .interactive-card:nth-child(6),
     html.damar-reduced-motion body:not(.startup-pending) .side-panel.right .interactive-card:nth-child(6) { transition-delay: 0.25s !important; }
 
+    /* Retire the folded dashboard only after the fly-out. Opacity alone
+       keeps animated SVGs and filtered layers alive in the small window. */
+    body.siri-dock-active.orb-shell-collapsed:not([data-presence-transition]) .workspace { display:none; }
     body.siri-dock-active .siri-orb-dock {
       opacity: 1;
       transform: translate(-50%, -50%) scale(1);
@@ -566,7 +654,7 @@
     .back-orb-btn.visible { display: inline-flex; }
     .back-orb-btn:hover { background: var(--gold-metallic); color: #060608; }
 
-    .window-controls { display: flex; align-items: center; gap: 12px; -webkit-app-region: no-drag; color: var(--text-muted); font-size: 12.5px; }
+    .window-controls { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; color: var(--text-muted); font-size: 12.5px; position: relative; z-index: 20; }
 
     .dynamic-status-badge {
       font-family: var(--font-body);
@@ -590,7 +678,15 @@
     .eq-bars span:nth-child(5) { height: 4px; animation-delay: 0.2s; }
     @keyframes eqPulse { 0%, 100% { transform: scaleY(0.4); opacity: 0.55; } 50% { transform: scaleY(1.25); opacity: 1; } }
 
-    .ctrl-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 3px; transition: color 0.2s, transform 0.2s; }
+    @media (max-width: 550px) {
+      .window-header .brand-sub { display: none; }
+      .window-header .brand { gap: 5px; font-size: 15px; }
+      .window-header .window-controls { gap: 2px; }
+      .window-header .dynamic-status-badge { max-width: 42px; overflow: hidden; }
+      .dashboard-voice-indicator { width: 100%; min-width: 0; box-sizing: border-box; }
+      .dashboard-voice-indicator .ivi-text { white-space: normal; text-align: center; line-height: 1.3; }
+    }
+    .ctrl-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 3px; min-width: 28px; min-height: 28px; position: relative; z-index: 20; transition: color 0.2s, transform 0.2s; }
     .ctrl-btn:hover, .ctrl-btn.active { color: var(--gold-bright); transform: scale(1.1); }
 
     .settings-popover { display: none; position: absolute; top: 52px; right: 26px; width: 350px; background: linear-gradient(165deg, #16151c 0%, #09090c 100%); border: 1px solid rgba(212, 175, 55, 0.4); border-radius: 12px; padding: 14px 16px; z-index: 45; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.96); }
@@ -637,7 +733,44 @@
     .orb-wrapper:active { cursor: grabbing; }
     #orbGlCanvas, #orbParticleCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
     #orbParticleCanvas { pointer-events: none; }
+    @media (max-width: 2100px) {
+      .workspace {
+        grid-template-columns: minmax(0, 305px) minmax(0, 1fr) minmax(0, 305px);
+        gap: clamp(14px, 1.7vw, 28px);
+      }
+      .workspace.maximized-mode {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        grid-template-columns: minmax(0, 305px) minmax(0, 1fr) minmax(0, 305px);
+        gap: 18px;
+      }
+      .side-panel { min-width: 0; }
+      .side-panel.left { transform: perspective(1350px) rotateY(6deg); }
+      .side-panel.right { transform: perspective(1350px) rotateY(-6deg); }
+      .center-column { min-width: 0; }
+      .main-window, .workspace.maximized-mode .main-window { max-width: min(820px, 100%); }
+      .hologram-box { width: clamp(56px, 4.8vw, 76px); }
+      .widget-card { padding-left: 12px; padding-right: 12px; }
+    }
 
+    /* Small standby surfaces (collapsed orb, orb, notch) fill
+       their Electron-sized window; full Presence keeps the
+       Electron proportions above. */
+    @media (max-width: 999px), (max-height: 599px) {
+      .workspace {
+        width: calc(100vw - 20px);
+        height: calc(100vh - 20px);
+        grid-template-columns: minmax(0,clamp(210px,20vw,350px)) minmax(0,1fr) minmax(0,clamp(210px,20vw,350px));
+      }
+      .side-panel { height: calc(100vh - 40px); }
+      .main-window { max-width: 100%; height: calc(100vh - 52px); }
+    }
+    .widget-card { min-height: 0; cursor: pointer; }
+    .widget-card > * { pointer-events: none; }
+    @media (max-width: 1340px) {
+      .widget-card .hologram-box, .widget-card #micWaveCanvas { display:none; }
+      .main-window { padding: 12px; }
+    }
     .greeting { margin-top: -6px; text-align: center; z-index: 3; max-width: 680px; transition: all 0.5s ease; }
     .greeting.auto-hidden { display: none; }
     .greeting h1 {
@@ -656,9 +789,17 @@
     .capsule-top-row { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 6px; }
     .capsule-close { background: none; border: none; color: var(--text-dim); font-family: var(--font-mono); font-size: 10px; cursor: pointer; }
     .capsule-close:hover { color: var(--gold-bright); }
-    .ai-stream-text { font-size: 12px; line-height: 1.48; color: var(--text-ivory); white-space: pre-line; overflow-y: auto; max-height: 288px; min-height: 0; flex: 1 1 auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: rgba(212, 175, 55, 0.45) transparent; }
-    .ai-stream-text::-webkit-scrollbar { width: 5px; }
-    .ai-stream-text::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.45); border-radius: 3px; }
+    .ai-stream-text { font-size: 12px; line-height: 1.48; color: var(--text-ivory); white-space: pre-line; overflow-y: auto; max-height: 288px; min-height: 0; flex: 1 1 auto; padding-right: 6px; scrollbar-width: auto; -ms-overflow-style: none; }
+    .ai-stream-text::-webkit-scrollbar { width: 4px; height: 4px; }
+    .ai-stream-text::-webkit-scrollbar-track { background: transparent; }
+    .ai-stream-text::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+    .ai-stream-text.is-hovering::-webkit-scrollbar-thumb, .ai-stream-text:active::-webkit-scrollbar-thumb, .ai-stream-text.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
+    .mod-content, .doc-viewer { scrollbar-width: auto; -ms-overflow-style: none; }
+    .mod-content::-webkit-scrollbar, .doc-viewer::-webkit-scrollbar { width: 4px; height: 4px; }
+    .mod-content::-webkit-scrollbar-track, .doc-viewer::-webkit-scrollbar-track { background: transparent; }
+    .mod-content::-webkit-scrollbar-thumb, .doc-viewer::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+    .mod-content.is-hovering::-webkit-scrollbar-thumb, .mod-content:active::-webkit-scrollbar-thumb, .mod-content.is-scrolling::-webkit-scrollbar-thumb,
+    .doc-viewer.is-hovering::-webkit-scrollbar-thumb, .doc-viewer:active::-webkit-scrollbar-thumb, .doc-viewer.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
     .ai-stream-steps { display: flex; flex-direction: column; gap: 2px; margin-bottom: 5px; max-height: 104px; overflow: hidden; flex: none; }
     .ai-stream-steps:empty { display: none; }
     .ai-step-line { font-size: 11px; line-height: 1.45; color: rgba(243,229,187,.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -683,8 +824,11 @@
     .mod-content > * { position: relative; }
     /* Scrollbars hidden across the Presence surface (Owner 2026-11-28):
        scrolling keeps working via wheel/touch; no visible bars anywhere. */
-    * { scrollbar-width: none; }
-    *::-webkit-scrollbar { width: 0; height: 0; }
+    * { scrollbar-width: auto; }
+    *::-webkit-scrollbar { width: 4px; height: 4px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+    *.is-hovering::-webkit-scrollbar-thumb, *.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
     /* Portal widgets (Owner 2026-11-28): data portals render as compact
        Home Assistant-style widget cards in a grid - one visual card per data
        type - never as a raw paragraph dumped into an empty panel. */
@@ -773,6 +917,16 @@
     body.workspace-matadewa .prompt-area { display: none !important; }
     body.workspace-matadewa .ai-dialogue-capsule { display: none !important; }
     body.workspace-matadewa .presence-voice-hud { display: none !important; }
+    /* Project is a 1440x860 spatial stage in Electron. In the content-fit
+       Rust window it must use the whole centre column, otherwise the
+       fit-scale collapses and the middle reads as empty blue. */
+    body.workspace-developer .main-window { max-width: none; }
+    body.workspace-developer .module-stage { margin: 6px 0 8px; padding: 6px; }
+    body.workspace-developer .module-stage .mod-content { flex: 1; min-height: 0; }
+    body.workspace-browser .main-window { max-width: none; }
+    body.workspace-browser .module-stage { margin: 6px 0 8px; padding: 6px; }
+    body.workspace-browser .module-stage .mod-content { flex: 1; min-height: 0; }
+    body.workspace-browser .prompt-area { display: none !important; }
     .prompt-area { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 11px; z-index: 6; transition: all 0.5s ease; }
     .input-bar { width: 94%; height: 48px; border-radius: 24px; background: #050507; border: 1px solid rgba(212, 175, 55, 0.35); display: flex; align-items: center; padding: 0 8px; box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.95); }
     .input-bar:focus-within { border-color: rgba(249, 228, 152, 0.78); box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.95); }
@@ -834,6 +988,8 @@
     .cp-core { animation: cpPin 2.6s ease-in-out infinite; }
     @keyframes cpEcg { to { stroke-dashoffset: -190; } }
     .cp-ecgflow { animation: cpEcg 3.2s linear infinite; }
+    /* Also pause newly recreated animations after the dock's display:none. */
+    #workspaceCockpit :is([class*="ws-anim-"], .cp-icon *, .eq-bars span) { animation-play-state: paused; }
   </style>
 </head>
 <body class="startup-pending orb-shell-collapsed" data-startup-state="BOOT">
@@ -847,7 +1003,7 @@
   <!-- WEBGL SIRI STANDBY/MICRO-ORB DOCK (DENGAN SPEKTRUM SUARA HALUS SAAT DAMAR BICARA) -->
   <div class="siri-orb-toast" id="siriOrbToast" aria-hidden="true"></div>
   <div class="siri-orb-dock" id="siriOrbDock" data-voice-state="idle">
-    <canvas id="siriGlCanvas" width="200" height="200"></canvas>
+    <canvas id="siriGlCanvas" width="160" height="160"></canvas>
   </div>
   <div class="idle-voice-indicator" id="idleVoiceIndicator" data-state="idle" aria-hidden="true">
     <span class="ivi-dot"></span>
@@ -873,7 +1029,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><defs><linearGradient id="gLmic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeeb5"/><stop offset="1" stop-color="#cfa63a"/></linearGradient></defs><path class="ws-anim-sonar" d="M3.2 9a5.4 5.4 0 0 0 0 6M20.8 9a5.4 5.4 0 0 1 0 6" stroke="#d4af37" stroke-width="1.2"/><path d="M5.8 10.4a6.2 6.2 0 0 0 12.4 0" stroke="#f9e498" stroke-width="1.4"/><rect x="9.4" y="2.4" width="5.2" height="11.2" rx="2.6" fill="url(#gLmic)" stroke="#6e5514" stroke-width="0.8"/><path d="M10.2 5.6h3.6M10.2 8h3.6M10.2 10.4h3.6" stroke="rgba(58,44,5,0.55)" stroke-width="0.8"/><ellipse cx="10.7" cy="4.6" rx="0.85" ry="1.5" fill="rgba(255,255,255,0.55)"/><path d="M12 16.9v2.9M8.6 20.5h6.8" stroke="#f9e498" stroke-width="1.4"/></svg>
             </div>
             <div class="widget-info">
-              <h4>Presence <span class="badge-pill" id="cardPresMode">Balanced</span></h4>
+              <h4>Presence <span class="badge-pill" id="cardPresMode">Seimbang</span></h4>
             </div>
           </div>
           <canvas id="micWaveCanvas" width="74" height="28"></canvas>
@@ -929,7 +1085,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><defs><linearGradient id="gLfin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeeb5"/><stop offset="1" stop-color="#b08d2e"/></linearGradient></defs><path d="M3 15.6h18M3 10.4h18" stroke="rgba(212,175,55,0.22)" stroke-width="0.8" stroke-dasharray="1.6 2.2"/><rect class="ws-anim-bar-1" x="5" y="13.5" width="3.5" height="5.5" rx="1" fill="url(#gLfin)" opacity="0.72"/><rect class="ws-anim-bar-2" x="10.25" y="9.5" width="3.5" height="9.5" rx="1" fill="url(#gLfin)" opacity="0.88"/><rect class="ws-anim-bar-3" x="15.5" y="5.5" width="3.5" height="13.5" rx="1" fill="url(#gLfin)"/><path d="M4.2 11.6L8.8 8.1l3.4 2.2 5.3-4.9" stroke="#fff6d6" stroke-width="1.25"/><path d="M15.1 5.1l2.5-0.1-0.5 2.4" stroke="#fff6d6" stroke-width="1.25"/><circle cx="8.8" cy="8.1" r="0.9" fill="#fff6d6"/><circle cx="12.2" cy="10.3" r="0.9" fill="#fff6d6"/><path d="M3.5 20.2h17" stroke="#d4af37" stroke-width="1.3"/></svg>
             </div>
             <div class="widget-info">
-              <h4>Finance</h4>
+              <h4>Keuangan</h4>
             </div>
           </div>
         </div>
@@ -940,7 +1096,18 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="gLcode" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2f10"/><stop offset="1" stop-color="#171106"/></linearGradient></defs><rect x="2.8" y="3.8" width="18.4" height="16.4" rx="2.6" fill="url(#gLcode)" stroke="#d4af37" stroke-width="1.2"/><path d="M2.8 8.4h18.4" stroke="#d4af37" stroke-width="1"/><circle cx="5.7" cy="6.1" r="1" fill="#dc2626"/><circle cx="9.1" cy="6.1" r="1" fill="#dcb84a"/><circle cx="12.5" cy="6.1" r="1" fill="#65a30d"/><path d="M8.4 11.6L5.9 14l2.5 2.4M15.6 11.6L18.1 14l-2.5 2.4M13.2 11l-2.1 6.1" stroke="#ffe9a8" stroke-width="1.5"/><line class="ws-anim-cursor" x1="10.3" y1="18.6" x2="13.7" y2="18.6" stroke="#fff6d6" stroke-width="1.7"/></svg>
             </div>
             <div class="widget-info">
-              <h4>Projects</h4>
+              <h4>Proyek</h4>
+            </div>
+          </div>
+        </div>
+
+        <div class="solid-card widget-card interactive-card" data-card="browser">
+          <div class="widget-left-inner">
+            <div class="icon-tile">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="gLbrowser" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeeb5"/><stop offset="1" stop-color="#d4af37"/></linearGradient></defs><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="url(#gLbrowser)" stroke-width="1.4"/><path d="M3 9h18" stroke="url(#gLbrowser)" stroke-width="1.4"/><circle cx="6.2" cy="6.6" r="0.8" fill="#d4af37"/><circle cx="8.6" cy="6.6" r="0.8" fill="#d4af37"/></svg>
+            </div>
+            <div class="widget-info">
+              <h4>Browser</h4>
             </div>
           </div>
         </div>
@@ -973,10 +1140,10 @@
             <button class="ctrl-btn" id="btnCli" type="button" title="Buka DAMAR CLI" aria-label="Buka DAMAR CLI" onclick="launchCliTerminal()">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             </button>
-            <button class="ctrl-btn" id="btnControlCenter" type="button" title="Buka Control Dashboard" aria-label="Buka Control Dashboard" onclick="openControlCenter()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-            <button class="ctrl-btn" id="btnMin" title="Minimize ke Taskbar (Klik Taskbar atau Alt+D untuk buka kembali)">
+            <button class="ctrl-btn" id="btnControlCenter" type="button" title="Buka Control" aria-label="Buka Control" onclick="openControlCenter()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+            <button class="ctrl-btn" id="btnMin" title="Minimalkan ke bilah tugas">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button><button class="ctrl-btn" id="btnMax" title="Maximize / Perluas Ukuran Workspace">
+            </button><button class="ctrl-btn" id="btnMax" title="Maksimalkan atau pulihkan jendela">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
             </button>
             <button class="ctrl-btn" id="btnClose" title="Tutup dengan Animasi Orb Outro">
@@ -987,7 +1154,7 @@
 
         <!-- MENU SETTINGS -->
         <div class="settings-popover" id="settingsPopover">
-          <div class="settings-title">Ukuran WebGL Siri Standby Orb</div>
+          <div class="settings-title">Ukuran Orb Siaga WebGL</div>
           <div class="settings-row">
             <span>Ukuran Standby Orb: <b id="lblStandbySize" style="color:var(--gold-bright);">48px</b></span>
             <input type="range" class="gold-slider" min="28" max="88" value="48" oninput="updateStandbyOrbSize(this.value)" />
@@ -1001,18 +1168,18 @@
             <button class="toggle-pill" onclick="playOrbIgnitionIntro()">Putar ulang intro</button>
           </div>
 
-          <div class="settings-title" style="margin-top:8px;">Auto-Standby Timer (Idle X Detik)</div>
+          <div class="settings-title" style="margin-top:8px;">Pewaktu Siaga Otomatis (Diam X Detik)</div>
           <div class="state-sim-grid" style="margin-bottom:10px;">
             <button class="toggle-pill" id="idle15" onclick="setIdleTimeoutSec(15)">15 Detik</button>
             <button class="toggle-pill active" id="idle30" onclick="setIdleTimeoutSec(30)">30 Detik</button>
             <button class="toggle-pill" id="idle60" onclick="setIdleTimeoutSec(60)">60 Detik</button>
           </div>
 
-          <div class="settings-title">Mode Presentasi &amp; Visual</div>
+          <div class="settings-title">Mode Presentasi dan Visual</div>
           <div class="state-sim-grid" style="margin-bottom:8px;">
-            <button class="toggle-pill" id="presQuiet" onclick="setPresentationMode('QUIET')">Quiet</button>
-            <button class="toggle-pill active" id="presBalanced" onclick="setPresentationMode('BALANCED')">Balanced</button>
-            <button class="toggle-pill" id="presDetailed" onclick="setPresentationMode('DETAILED')">Detailed</button>
+            <button class="toggle-pill" id="presQuiet" onclick="setPresentationMode('QUIET')">Tenang</button>
+            <button class="toggle-pill active" id="presBalanced" onclick="setPresentationMode('BALANCED')">Seimbang</button>
+            <button class="toggle-pill" id="presDetailed" onclick="setPresentationMode('DETAILED')">Rinci</button>
           </div>
           <div class="settings-row"><span>Serabut Sutra Optik</span><button class="toggle-pill active" onclick="toggleConduits(this)">ON</button></div>
           <div class="settings-row"><span>Efek Suara Sinematik</span><button class="toggle-pill active" onclick="toggleSoundFx(this)">ON</button></div>
@@ -1020,7 +1187,7 @@
           <div class="settings-row"><span>Diskusi Pandawa Council</span><button class="toggle-pill" id="autoCouncilToggle" onclick="toggleAutomation('councilAuto',this)">...</button></div>
           <div class="settings-row"><span>Patroli Werkudara Cybersec</span><button class="toggle-pill" id="autoPatrolToggle" onclick="toggleAutomation('werkudaraPatrol',this)">...</button></div>
 
-          <div class="settings-title" style="margin-top:8px;">Runtime State</div>
+          <div class="settings-title" style="margin-top:8px;">Keadaan Runtime</div>
           <div class="state-sim-grid">
             <button class="gold-btn" style="grid-column:span 3;justify-content:center;" onclick="showTruthUnavailable('Runtime state')">Runtime state unavailable</button>
           </div>
@@ -1028,12 +1195,12 @@
 
         <div class="orb-section" id="orbSection">
           <div class="orb-wrapper" id="orbWrapper" title="Geser atau klik untuk berinteraksi dengan Orb Damar">
-            <canvas id="orbGlCanvas" width="600" height="310"></canvas>
+            <canvas id="orbGlCanvas" width="420" height="217"></canvas>
             <canvas id="orbParticleCanvas" width="600" height="310"></canvas>
           </div>
 
           <div class="greeting" id="greetingBlock">
-            <h1 id="greetingTitle">Good morning.</h1>
+            <h1 id="greetingTitle">Selamat pagi.</h1>
             <p id="greetingSub" aria-hidden="true">&nbsp;</p>
           </div>
 
@@ -1086,7 +1253,7 @@
     <!-- PANEL KANAN: 6 DOMAIN CONTROL PLANE -->
     <div class="side-panel right">
       <div class="panel-header right-align">
-        Control Plane
+        Control
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
           <polygon points="12,2 22,8.5 22,15.5 12,22 2,15.5 2,8.5" fill="rgba(212, 175, 55, 0.25)" stroke="#f9e498" stroke-width="1.6"/>
           <circle cx="12" cy="12" r="2.5" fill="#fff6d6"/>
@@ -1096,15 +1263,15 @@
       <div class="card-grid-6">
         <div class="solid-card widget-card interactive-card" data-card="authority">
           <div class="widget-info">
-            <h4>Authority</h4>
-            <p aria-hidden="true" style="visibility:hidden">Approval Dialog, Scoped Grants &amp; Audit<br>Deny / Review / Approve Once</p>
+            <h4>Wewenang</h4>
+            <p aria-hidden="true" style="visibility:hidden">Dialog Persetujuan, Izin Terbatas dan Audit<br>Tolak / Tinjau / Setujui Sekali</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconAuthority" viewBox="0 0 96 64" aria-hidden="true"><defs><linearGradient id="gAuth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeeb5"/><stop offset="0.55" stop-color="#dcb84a"/><stop offset="1" stop-color="#9a7b24"/></linearGradient><clipPath id="clipAuth"><path d="M48 11 L65.5 19 L65.5 33.5 Q65.5 46.5 48 53.5 Q30.5 46.5 30.5 33.5 L30.5 19 Z"/></clipPath></defs><circle class="cp-breathe" cx="48" cy="32" r="27" fill="none" stroke="rgba(212,175,55,0.55)" stroke-width="1" stroke-dasharray="3 5"/><path d="M48 11 L65.5 19 L65.5 33.5 Q65.5 46.5 48 53.5 Q30.5 46.5 30.5 33.5 L30.5 19 Z" fill="url(#gAuth)" stroke="#6e5514" stroke-width="1.2"/><path d="M48 15.5 L61.5 21.7 L61.5 33.5 Q61.5 43.5 48 49 Q34.5 43.5 34.5 33.5 L34.5 21.7 Z" fill="none" stroke="rgba(255,246,214,0.5)" stroke-width="1"/><path d="M48 18.6 L58.6 23.4 L58.6 33.4 Q58.6 41.4 48 45.9 Q37.4 41.4 37.4 33.4 L37.4 23.4 Z" fill="none" stroke="rgba(110,85,20,0.4)" stroke-width="0.8"/><g clip-path="url(#clipAuth)"><rect class="cp-shine" x="14" y="-8" width="13" height="80" fill="rgba(255,255,255,0.4)"/></g><circle cx="37.6" cy="22.6" r="0.95" fill="#6e5514"/><circle cx="58.4" cy="22.6" r="0.95" fill="#6e5514"/><circle cx="37.6" cy="41.4" r="0.95" fill="#6e5514"/><circle cx="58.4" cy="41.4" r="0.95" fill="#6e5514"/><circle cx="48" cy="28.5" r="5.6" fill="none" stroke="rgba(110,85,20,0.5)" stroke-width="0.9"/><circle cx="48" cy="28.5" r="4.1" fill="#3a2c05"/><path d="M45.8 31.5 L50.2 31.5 L51.6 41 L44.4 41 Z" fill="#3a2c05"/><path d="M35.5 45.5 q3.5 3.4 8 4.4 M60.5 45.5 q-3.5 3.4 -8 4.4" fill="none" stroke="rgba(58,44,5,0.45)" stroke-width="1"/></svg></div>
         </div>
 
         <div class="solid-card widget-card interactive-card" data-card="memory">
           <div class="widget-info">
-            <h4>Memory</h4>
+            <h4>Memori</h4>
             <p aria-hidden="true" style="visibility:hidden">7 Lapisan Memori dan Rekonsiliasi<br>Kerja, episodik, semantik, dan misi</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconMemory" viewBox="0 0 96 64" aria-hidden="true"><defs><radialGradient id="gMem" cx="0.38" cy="0.3" r="0.95"><stop offset="0" stop-color="#ffeeb5"/><stop offset="0.55" stop-color="#dcb84a"/><stop offset="1" stop-color="#a37f22"/></radialGradient></defs><path d="M44 51 C28 53 19 46 20 38 C17 30 19 24 24 21 C23 13 30 8 37 10 C41 5 47 6 48 11 C49 6 55 5 59 10 C66 8 73 13 72 21 C77 24 79 30 76 38 C77 46 68 53 52 51 C49.5 48.6 46.5 48.6 44 51 Z" fill="url(#gMem)" stroke="#6e5514" stroke-width="1.2"/><path d="M48 13.5 C50.3 24 45.7 37 48 47.5" fill="none" stroke="rgba(110,85,20,0.55)" stroke-width="1.3"/><path d="M31 20 C34 17.5 38 17 41 18.5 M55 18.5 C58 17 62 17.5 65 20 M30 40 C33 42.5 37 43 40 41.5 M56 41.5 C59 43 63 42.5 66 40" fill="none" stroke="rgba(110,85,20,0.35)" stroke-width="1.2" stroke-linecap="round"/><path d="M27.5 29.5 C30.5 27.8 34.5 27.3 37.5 28.3 M58.5 28.3 C61.5 27.3 65.5 27.8 68.5 29.5 M28.5 46.5 C31.5 48.3 35 48.8 38 47.8 M58 47.8 C61 48.8 64.5 48.3 67.5 46.5" fill="none" stroke="rgba(110,85,20,0.3)" stroke-width="1.1" stroke-linecap="round"/><circle cx="48" cy="21" r="1.05" fill="rgba(110,85,20,0.55)"/><circle cx="48" cy="32" r="1.05" fill="rgba(110,85,20,0.55)"/><circle cx="48" cy="43" r="1.05" fill="rgba(110,85,20,0.55)"/><path class="cp-dashflow" d="M44 51 C28 53 19 46 20 38 C17 30 19 24 24 21 C23 13 30 8 37 10 C41 5 47 6 48 11 C49 6 55 5 59 10 C66 8 73 13 72 21 C77 24 79 30 76 38 C77 46 68 53 52 51 C49.5 48.6 46.5 48.6 44 51 Z" fill="none" stroke="#fff6d6" stroke-width="1.7" stroke-dasharray="10 190"/></svg></div>
@@ -1112,23 +1279,23 @@
 
         <div class="solid-card widget-card interactive-card" data-card="models">
           <div class="widget-info">
-            <h4>Models</h4>
-            <p aria-hidden="true" style="visibility:hidden">Fast, Balanced, Reasoning, Vision, Local<br>Batas CPU/RAM/GPU &amp; Anggaran</p>
+            <h4>Model</h4>
+            <p aria-hidden="true" style="visibility:hidden">Cepat, Seimbang, Penalaran, Penglihatan, Lokal<br>Batas CPU/RAM/GPU dan Anggaran</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconModels" viewBox="0 0 96 64" aria-hidden="true"><defs><linearGradient id="gChip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7dc8a"/><stop offset="0.6" stop-color="#cfa63a"/><stop offset="1" stop-color="#8a6d1f"/></linearGradient></defs><g fill="#b08d2e"><rect class="cp-pin" x="36.8" y="7" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:0.22s" x="43.1" y="7" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:0.44s" x="49.5" y="7" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:0.66s" x="55.8" y="7" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:0.88s" x="36.8" y="49" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:1.10s" x="43.1" y="49" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:1.32s" x="49.5" y="49" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:1.54s" x="55.8" y="49" width="3.4" height="8"/><rect class="cp-pin" style="animation-delay:0.90s" x="23" y="20.8" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.08s" x="23" y="27.5" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.26s" x="23" y="33.1" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.44s" x="23" y="39.8" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.62s" x="65" y="20.8" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.80s" x="65" y="27.5" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:1.98s" x="65" y="33.1" width="8" height="3.4"/><rect class="cp-pin" style="animation-delay:2.16s" x="65" y="39.8" width="8" height="3.4"/></g><rect x="31" y="15" width="34" height="34" rx="5" fill="url(#gChip)" stroke="#6e5514" stroke-width="1.2"/><rect x="33.5" y="17.5" width="29" height="9" rx="4" fill="rgba(255,255,255,0.20)"/><path d="M41 32 H35.5 M55 32 H60.5 M48 25 V20 M48 39 V44" stroke="rgba(110,85,20,0.45)" stroke-width="1"/><rect x="41" y="25" width="14" height="14" rx="3" fill="#2e2305" stroke="#ffe9a8" stroke-width="1"/><path d="M44 28.5 h8 M44 35.5 h8" stroke="rgba(255,233,168,0.4)" stroke-width="0.9"/><circle class="cp-core" cx="48" cy="32" r="2.1" fill="#fff6d6"/><circle cx="34.6" cy="18.6" r="0.95" fill="#6e5514"/><circle cx="61.4" cy="18.6" r="0.95" fill="#6e5514"/><circle cx="34.6" cy="45.4" r="0.95" fill="#6e5514"/><circle cx="61.4" cy="45.4" r="0.95" fill="#6e5514"/></svg></div>
         </div>
 
         <div class="solid-card widget-card interactive-card" data-card="capabilities">
           <div class="widget-info">
-            <h4>Capabilities</h4>
-            <p aria-hidden="true" style="visibility:hidden">Registry, Adapters &amp; Health Status<br>Ready vs Degraded vs Experimental</p>
+            <h4>Kemampuan</h4>
+            <p aria-hidden="true" style="visibility:hidden">Registri, Adapter dan Status Kesehatan<br>Siap vs Menurun vs Eksperimental</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconCapabilities" viewBox="0 0 96 64" aria-hidden="true"><defs><radialGradient id="gGear" cx="0.4" cy="0.35" r="0.9"><stop offset="0" stop-color="#ffeeb5"/><stop offset="0.55" stop-color="#d9b544"/><stop offset="1" stop-color="#97771f"/></radialGradient></defs><g class="cp-spin-rev" opacity="0.92"><path fill-rule="evenodd" d="M67.0 7.5L71.3 11.6L77.0 13.3L75.6 19.0L77.0 24.8L71.3 26.4L67.0 30.5L62.7 26.4L57.0 24.8L58.4 19.0L57.0 13.3L62.7 11.6Z M70.8 19 A3.8 3.8 0 1 0 63.2 19 A3.8 3.8 0 1 0 70.8 19 Z" fill="url(#gGear)" stroke="#6e5514" stroke-width="1"/></g><g class="cp-spin"><path fill-rule="evenodd" d="M48.0 12.0L53.9 17.7L62.1 17.9L62.3 26.1L68.0 32.0L62.3 37.9L62.1 46.1L53.9 46.3L48.0 52.0L42.1 46.3L33.9 46.1L33.7 37.9L28.0 32.0L33.7 26.1L33.9 17.9L42.1 17.7Z M54.5 32 A6.5 6.5 0 1 0 41.5 32 A6.5 6.5 0 1 0 54.5 32 Z" fill="url(#gGear)" stroke="#6e5514" stroke-width="1.1"/></g><polygon points="51.5,32 49.75,35 46.25,35 44.5,32 46.25,29 49.75,29" fill="#8a6d1f" stroke="#6e5514" stroke-width="0.7"/><circle cx="48" cy="32" r="1.5" fill="#fff6d6"/></svg></div>
         </div>
 
         <div class="solid-card widget-card interactive-card" data-card="devices">
           <div class="widget-info">
-            <h4>Devices</h4>
+            <h4>Perangkat</h4>
             <p aria-hidden="true" style="visibility:hidden">Windows utama, Linux, server, Android<br>Perangkat luring belum tentu berhasil</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconDevices" viewBox="0 0 96 64" aria-hidden="true"><defs><linearGradient id="gDev" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7dc8a"/><stop offset="1" stop-color="#a37f22"/></linearGradient></defs><path class="cp-pin" d="M64.5 12.8 a11 11 0 0 1 16 0" fill="none" stroke="#dcb84a" stroke-width="1.3" stroke-linecap="round"/><path class="cp-pin" style="animation-delay:0.5s" d="M67.6 15.9 a7 7 0 0 1 9.8 0" fill="none" stroke="#dcb84a" stroke-width="1.3" stroke-linecap="round"/><rect x="9" y="21" width="35" height="25" rx="3" fill="url(#gDev)" stroke="#6e5514" stroke-width="1.1"/><rect x="12" y="24" width="29" height="16" rx="1.5" fill="#171106"/><path d="M14.5 24 L24 24 L17.5 40 L12 40 Z" fill="rgba(255,255,255,0.05)"/><path d="M16 36 L22 30 L27 33.5 L32 27.5 L37 31" fill="none" stroke="#dcb84a" stroke-width="1.3"/><path d="M16 38.6 L22 34.6 L27 36.8 L32 32.4 L37 35" fill="none" stroke="rgba(220,184,74,0.45)" stroke-width="1"/><circle cx="22" cy="30" r="1" fill="#ffe9a8"/><circle cx="32" cy="27.5" r="1" fill="#ffe9a8"/><path d="M26.5 46 L26.5 50.5 M18 50.5 L35 50.5" stroke="#b08d2e" stroke-width="1.6" fill="none"/><rect x="14" y="53" width="25" height="2.4" rx="1.2" fill="#8a6d1f"/><rect x="63" y="19" width="19" height="31" rx="3.5" fill="url(#gDev)" stroke="#6e5514" stroke-width="1.1"/><rect x="66" y="23.5" width="13" height="19" rx="1.5" fill="#171106"/><path d="M68.5 27.5 h8 M68.5 31 h8 M68.5 34.5 h5.5" stroke="rgba(220,184,74,0.65)" stroke-width="1.1" stroke-linecap="round"/><circle cx="72.5" cy="46" r="1.4" fill="#3a2c05"/><line x1="44" y1="34" x2="63" y2="34" stroke="rgba(212,175,55,0.6)" stroke-width="1.2" stroke-dasharray="2.5 2.5"/><circle r="2" fill="#fff6d6"><animate attributeName="cx" values="44;63" dur="1.7s" repeatCount="indefinite"/><animate attributeName="cy" values="34;34" dur="1.7s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.85;1" dur="1.7s" repeatCount="indefinite"/></circle></svg></div>
@@ -1136,8 +1303,8 @@
 
         <div class="solid-card widget-card interactive-card" data-card="diagnostics">
           <div class="widget-info">
-            <h4>Diagnostics</h4>
-            <p aria-hidden="true" style="visibility:hidden">Runtime Health, Audit Ledger &amp; Versi<br>Peta Fondasi vs Target (Bagian 16)</p>
+            <h4>Diagnostik</h4>
+            <p aria-hidden="true" style="visibility:hidden">Kesehatan Runtime, Buku Audit dan Versi<br>Peta Fondasi vs Target (Bagian 16)</p>
           </div>
           <div class="hologram-box"><svg class="cp-icon" id="cpIconDiagnostics" viewBox="0 0 96 64" aria-hidden="true"><defs><linearGradient id="gEcg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b08d2e"/><stop offset="0.5" stop-color="#ffeeb5"/><stop offset="1" stop-color="#b08d2e"/></linearGradient></defs><path d="M20 8 V56 M38 8 V56 M56 8 V56 M74 8 V56" stroke="rgba(212,175,55,0.13)" stroke-width="1"/><path d="M6 37 H21 Q24.5 30 28 37 H35 L38.5 31 L43 50 L47.5 19 L51 37 H59 Q62.5 30.5 66 37 H90" transform="translate(0 8.5)" fill="none" stroke="rgba(220,184,74,0.26)" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/><path id="ecgPath" d="M6 37 H21 Q24.5 30 28 37 H35 L38.5 31 L43 50 L47.5 19 L51 37 H59 Q62.5 30.5 66 37 H90" fill="none" stroke="url(#gEcg)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path class="cp-ecgflow" d="M6 37 H21 Q24.5 30 28 37 H35 L38.5 31 L43 50 L47.5 19 L51 37 H59 Q62.5 30.5 66 37 H90" fill="none" stroke="#fffdf5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="15 175"/><circle class="cp-core" cx="86" cy="12" r="5.6" fill="url(#gEcg)" stroke="#6e5514" stroke-width="0.8"/><path d="M86 9.4 v5.2 M83.4 12 h5.2" stroke="#3a2c05" stroke-width="1.4" stroke-linecap="round"/><circle r="2.6" fill="#fffdf5"><animateMotion dur="3.2s" repeatCount="indefinite"><mpath href="#ecgPath"/></animateMotion></circle></svg></div>
         </div>
@@ -1145,9 +1312,24 @@
     </div>
   </div>
 
-  <div class="toast-banner" id="toastBanner">DAMAR READY</div>
+  <div class="toast-banner" id="toastBanner">DAMAR SIAP</div>
 
   <script>
+    // Renderer errors and card clicks go to the shell bridge log so a
+    // dead surface is diagnosable from presence-bridge.log instead of
+    // failing silently (owner report 2026-12-22: cards not clickable).
+    window.addEventListener('error', e => {
+      try { window.damarDesktop?.logModeTransition?.({ ok: false, action: 'renderer-error', reason: String(e.message || 'error').slice(0, 96), detail: String(e.filename || '') + ':' + String(e.lineno || '') }); } catch {}
+    });
+    document.addEventListener('mousedown', e => {
+      try {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const stackEls = document.elementsFromPoint(e.clientX, e.clientY);
+        const stack = stackEls.slice(0, 5).map(n => n.tagName + '.' + String(n.className || '').slice(0, 30) + '[' + getComputedStyle(n).pointerEvents + ']').join('>');
+        const desc = (el ? (el.tagName + '.' + String(el.className || '').slice(0, 60) + ' card=' + String(el.closest?.('[data-card]')?.getAttribute('data-card') || '')) : 'none') + ' inert=' + document.getElementById('workspaceCockpit')?.inert + ' body=' + document.body.className.slice(0, 80) + ' stack=' + stack;
+        window.damarDesktop?.logModeTransition?.({ ok: true, action: 'mousedown', detail: e.clientX + ',' + e.clientY + ' ' + desc + ' startup=' + startupState });
+      } catch {}
+    }, true);
     (function loadCinzelAsync() {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
@@ -1242,6 +1424,8 @@
         if (msl.ok && msl.data?.data) presenceTruth.missionsLive = msl.data.data;
         const host = await this.request('/api/ui/presence/host');
         if (host.ok && host.data?.data) presenceTruth.host = host.data.data;
+        const bws = await this.request('/api/r9/browser/state');
+        if (bws.ok && bws.data?.data) presenceTruth.browser = bws.data.data;
         const ex = await this.request('/api/ui/presence/extras');
         if (ex.ok && ex.data?.data) presenceTruth.extras = ex.data.data;
         const prjLive = await this.request('/api/ui/presence/projects-live');
@@ -1286,33 +1470,162 @@
     }
 
     // CLICK-THROUGH TRANSPARENT ENGINE
+    // Publish input shapes only. Windows keeps the full alpha surface.
     let clickThroughReady = false;
-
     let lastIgnoreState = false;
-    window.addEventListener('mousemove', (e) => {
-      if (!clickThroughReady || isShuttingDown) return;
-      const el = document.elementFromPoint(e.clientX, e.clientY);
 
-      let isInteractive = false;
-      if (uiSurfaceMode === 'DASHBOARD') {
-        isInteractive = el && Boolean(
-          el.closest('.solid-card') ||
-          el.closest('.main-window') ||
-          el.closest('.settings-popover') ||
-          el.closest('.toast-banner')
-        );
-        if (isInteractive) resetIdleTimer();
-      } else {
-        if (window.__DAMAR_ISLAND__) return;
-        isInteractive = el && Boolean(el.closest('#siriOrbDock'));
-      }
+    // Forwarded cursor (standby surfaces only): the island needs
+    // moves over transparent space for wake-strip reveal and hover
+    // expand. Full Presence receives real moves over elements.
+    (function subscribeForwardedCursor() {
+      const subscribe = () => {
+        if (!window.damarDesktop?.onDropMove) return false;
+        window.damarDesktop.onDropMove(pos => {
+          if (!document.body.classList.contains('siri-dock-active') &&
+              !document.body.classList.contains('orb-shell-collapsed')) return;
+          const x = (Number(pos?.x) || 0) - window.screenX;
+          const y = (Number(pos?.y) || 0) - window.screenY;
+          window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true }));
+        });
+        return true;
+      };
+      if (!subscribe()) window.addEventListener('load', subscribe, { once: true });
+    })();
 
-      const shouldIgnore = !isInteractive;
-      if (shouldIgnore !== lastIgnoreState && window.damarDesktop) {
-        lastIgnoreState = shouldIgnore;
-        window.damarDesktop.setIgnoreMouse(shouldIgnore);
-      }
-    });
+    // Register real-element shapes with the shell hit test.
+    (function registerHitRegions() {
+      let lastSent = '';
+      const quadOf = el => {
+        try {
+          const quads = el.getBoxQuads ? el.getBoxQuads({ box: 'border' }) : [];
+          if (quads && quads.length) {
+            const q = quads[0];
+            return [[q.p1.x, q.p1.y], [q.p2.x, q.p2.y], [q.p3.x, q.p3.y], [q.p4.x, q.p4.y]];
+          }
+        } catch {}
+        const r = el.getBoundingClientRect();
+        return [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+      };
+      const roundedPolygon = (quad, radius) => {
+        if (!radius) return quad;
+        const pts = [];
+        for (let i = 0; i < 4; i++) {
+          const prev = quad[(i + 3) % 4], cur = quad[i], next = quad[(i + 1) % 4];
+          const cut = (a, b) => {
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            const len = Math.hypot(dx, dy) || 1;
+            const t = Math.min(radius, len / 2) / len;
+            return [a[0] + dx * t, a[1] + dy * t];
+          };
+          const a = cut(cur, prev), b = cut(cur, next);
+          pts.push(a);
+          for (const t of [0.25, 0.5, 0.75]) {
+            const u = 1 - t;
+            pts.push([
+              u * u * a[0] + 2 * u * t * cur[0] + t * t * b[0],
+              u * u * a[1] + 2 * u * t * cur[1] + t * t * b[1],
+            ]);
+          }
+          pts.push(b);
+        }
+        return pts;
+      };
+      const visible = el => {
+        if (!el) return false;
+        const style = getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        if (Number(style.opacity) <= 0.05) return false;
+        const r = el.getBoundingClientRect();
+        return r.width >= 4 && r.height >= 4 && r.right > 0 && r.bottom > 0 &&
+          r.left < window.innerWidth && r.top < window.innerHeight;
+      };
+      const collect = () => {
+        if (document.hidden) return;
+        if (!window.damarDesktop?.setHitRegions) return;
+        const body = document.body;
+        const shapes = [];
+        const addPolygon = (el, radius) => {
+          if (visible(el)) shapes.push({ kind: 'polygon', points: roundedPolygon(quadOf(el), radius) });
+        };
+        const addEllipse = (el, inset) => {
+          if (!visible(el)) return;
+          const r = el.getBoundingClientRect();
+          const ix = r.width * inset, iy = r.height * inset;
+          shapes.push({ kind: 'ellipse', rect: [r.left + ix, r.top + iy, r.right - ix, r.bottom - iy] });
+        };
+        const addControlHits = () => {
+          const rectShape = (el, pad) => {
+            if (!visible(el)) return;
+            const r = el.getBoundingClientRect();
+            shapes.push({ kind: 'polygon', points: [
+              [r.left - pad, r.top - pad], [r.right + pad, r.top - pad],
+              [r.right + pad, r.bottom + pad], [r.left - pad, r.bottom + pad],
+            ] });
+          };
+          rectShape(document.querySelector('.window-controls'), 2);
+          document.querySelectorAll('.window-controls .ctrl-btn').forEach(el => rectShape(el, 4));
+        };
+        const island = document.getElementById('damarIsland');
+        const islandVisible = visible(island) && getComputedStyle(island).pointerEvents !== 'none';
+        const dock = document.getElementById('siriOrbDock');
+        const dashboardVisible = window.innerWidth > 999 &&
+          !body.classList.contains('orb-shell-collapsed') &&
+          visible(document.getElementById('centerMainWindow'));
+        if (body.classList.contains('startup-pending')) {
+          addEllipse(document.querySelector('.orb-wrapper'), 0.18);
+        } else if (dashboardVisible) {
+          document.querySelectorAll('.interactive-card').forEach(el => addPolygon(el, 12));
+          addPolygon(document.getElementById('centerMainWindow'), 20);
+          addControlHits();
+          if (islandVisible) addPolygon(island, 18);
+        } else if (window.innerHeight <= 200) {
+          if (visible(dock)) addEllipse(dock, 0.13);
+          else shapes.push({ kind: 'ellipse', rect: [
+            window.innerWidth / 2 - 30, window.innerHeight - 79,
+            window.innerWidth / 2 + 30, window.innerHeight - 19,
+          ] });
+        } else if (body.classList.contains('siri-dock-active') && islandVisible) {
+          addPolygon(island, 18);
+        } else if (body.classList.contains('siri-dock-active')) {
+          addEllipse(dock, 0.13);
+          // Wake strip: hovering the top-centre edge reveals Notch.
+          shapes.push({ kind: 'polygon', points: [
+            [window.innerWidth / 2 - 120, 0], [window.innerWidth / 2 + 120, 0],
+            [window.innerWidth / 2 + 120, 6], [window.innerWidth / 2 - 120, 6],
+          ] });
+        } else if (body.classList.contains('orb-shell-collapsed')) {
+          addEllipse(document.querySelector('.orb-wrapper'), 0.18);
+          if (islandVisible) addPolygon(island, 18);
+        } else {
+          document.querySelectorAll('.interactive-card').forEach(el => addPolygon(el, 12));
+          addPolygon(document.getElementById('centerMainWindow'), 20);
+          addControlHits();
+          if (islandVisible) addPolygon(island, 18);
+        }
+        addPolygon(document.querySelector('.settings-popover.open'), 12);
+        const onboarding = document.getElementById('damarOnboarding');
+        if (onboarding && !onboarding.hidden) addPolygon(onboarding, 16);
+        const q = v => Math.round(v / 3) * 3;
+        const key = JSON.stringify(shapes.map(sh => sh.kind === 'ellipse'
+          ? ['e', ...sh.rect.map(q)]
+          : ['p', ...sh.points.flatMap(pt => [q(pt[0]), q(pt[1])])]));
+        if (key === lastSent) return;
+        lastSent = key;
+        window.damarDesktop.setHitRegions(shapes);
+      };
+      window.addEventListener('load', collect);
+      window.addEventListener('resize', () => requestAnimationFrame(collect));
+      // Coalesce the many card properties that settle on the same frame.
+      let pending = false;
+      document.addEventListener('transitionend', e => {
+        if (pending || !e.target.matches('.interactive-card, #centerMainWindow, #siriOrbDock, #damarIsland, .orb-wrapper')) return;
+        pending = true;
+        requestAnimationFrame(() => { pending = false; collect(); });
+      });
+      setInterval(collect, 500);
+      setTimeout(collect, 300);
+      setTimeout(collect, 1200);
+    })();
 
     function updateStandbyOrbSize(val) {
       standbyOrbSize = parseInt(val, 10);
@@ -1328,13 +1641,25 @@
 
     function positionSiriOrbForStandby() {
       const dock = document.getElementById('siriOrbDock');
-      // Beri ruang kanvas 1.35x agar halo spektrum suara di sekeliling bola Siri tidak terpotong
+      // Electron: canvas 1.35x the orb so the voice spectrum halo
+      // is not clipped, centred 49px above the work-area bottom
+      // inside the 480x180 standby window.
       const canvasVisualBox = Math.round(standbyOrbSize * 1.35);
+      // Supersample the analytic edge, including the hover/voice scale.
+      const backing = Math.min(384, Math.max(160, Math.ceil(canvasVisualBox * devicePixelRatio * 2)));
+      if (siriCanvas.width !== backing) siriCanvas.width = siriCanvas.height = backing;
       dock.style.width = canvasVisualBox + 'px';
       dock.style.height = canvasVisualBox + 'px';
       dock.style.left = '50%';
       dock.style.top = `calc(100vh - ${Math.round(standbyOrbSize * 0.65 + 18)}px)`;
     }
+
+    // The standby window shrinks to fit the orb after the collapse
+    // animation; the dock must re-centre inside the small window or
+    // it stays at its full-window coordinates, clipped invisible.
+    window.addEventListener('resize', () => {
+      if (uiSurfaceMode === 'STANDBY_ORB') positionSiriOrbForStandby();
+    });
 
     function positionSiriOrbOnTargetWindow() {
       const dock = document.getElementById('siriOrbDock');
@@ -1378,11 +1703,11 @@
     }
 
     // ============================================================================
-    // 1. WEBGL SHADER KHUSUS ORB IDLE / STANDBY (BOLA GOLD EMBER HOLOGRAFIK MODERN — TANPA PENDARAN DI LUAR BOLA)
+    // 1. WEBGL SHADER KHUSUS ORB IDLE / STANDBY (BOLA GOLD EMBER HOLOGRAFIK MODERN - TANPA PENDARAN DI LUAR BOLA)
     // ============================================================================
     const siriCanvas = document.getElementById('siriGlCanvas');
     let siriGl = null, siriProg = null, sTimeLoc, sSpecPhaseLoc, sVoiceLoc, sBandsLoc, sStateLoc;
-    try { siriGl = siriCanvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false }); } catch (e) {}
+    try { siriGl = siriCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); } catch (e) {}
 
     if (siriGl) {
       const vs = `attribute vec2 a_p; varying vec2 v_uv; void main(){ v_uv = a_p; gl_Position = vec4(a_p, 0.0, 1.0); }`;
@@ -1460,7 +1785,7 @@
           // Potong tegas di batas bola: nol halo, nol bloom, nol pendaran keluar bola
           if (d > ORB_R) { gl_FragColor = vec4(0.0); return; }
 
-          float edgeAlpha = smoothstep(ORB_R, ORB_R - 0.018, d);
+          float edgeAlpha = 1.0 - smoothstep(ORB_R - 0.032, ORB_R, d);
           vec2 sUv = v_uv / ORB_R;
           float sd = clamp(length(sUv), 0.0, 1.0);
           float zSurf = sqrt(max(0.0, 1.0 - sd * sd));
@@ -1495,7 +1820,7 @@
                           + cEmberHot * (sw.y * 0.96 + sw.x * 0.30)
                           + holoTint * sw.x * 1.22
                           + cChampagne * sw.z * (0.88 + sw.w * 0.88 + u_v * 0.55);
-            col += layerCol * shellFade * depthW * 0.39;
+            col += layerCol * shellFade * depthW * 0.48;
             holoAcc += (sw.x + sw.y + sw.z) * shellFade * 0.25;
           }
 
@@ -1510,7 +1835,7 @@
           float sparksMid   = emberMotes(vec3(lensUv * 1.08, -zSurf * 0.18), u_t * 0.92 + 1.7) * 0.78;
           float sparksBack  = emberMotes(vec3(lensUv * 0.94, -zSurf * 0.62), u_t * 0.80 + 3.4) * 0.52;
           col += cEmberHot * (sparksMid + sparksBack) * (1.35 + u_v * 0.50);
-          col += mix(cAmberGold, cChampagne, 0.62) * sparksFront * (1.72 + u_v * 0.65);
+          col += mix(cAmberGold, cChampagne, 0.62) * sparksFront * (2.25 + u_v * 0.65);
 
           // Gelombang akustik holografik internal saat Damar berbicara / mendengarkan (terkandung 100% di dalam bola)
           if (u_v > 0.005) {
@@ -1547,6 +1872,16 @@
             col *= 0.44;
           }
 
+          vec3 lightDir = normalize(vec3(-0.42, 0.62, 0.66));
+          float diffuse = clamp(dot(nFront, lightDir) * 0.5 + 0.5, 0.0, 1.0);
+          float terminator = smoothstep(0.08, 0.72, diffuse);
+          float fresnel = pow(1.0 - max(zSurf, 0.0), 2.6);
+          float lowerShade = smoothstep(0.75, -0.85, sUv.y) * 0.34;
+          col *= mix(0.34, 1.28, terminator);
+          col *= 1.0 - lowerShade;
+          col += mix(cEmberDeep, cAmberGold, 0.35) * fresnel * 0.72;
+          col += cChampagne * pow(max(dot(nFront, normalize(vec3(-0.34, 0.66, 0.72))), 0.0), 72.0) * 0.95;
+          col += cChampagne * exp(-pow(length(sUv - vec2(-0.34, 0.42)) * 3.4, 2.0)) * 0.24;
           float lum = dot(col, vec3(0.35, 0.53, 0.12));
           col = col / (1.0 + lum * 0.32);
           float alpha = edgeAlpha * clamp(0.95 + holoAcc * 0.05, 0.0, 1.0);
@@ -1633,7 +1968,7 @@
       const targetScale = 1.0 + siriSpectrumAmp * (reactiveSource === 'mic-input' ? 0.24 : 0.21);
       siriVoiceScale = curScale + (targetScale - curScale) * (targetScale > curScale ? 0.36 : 0.18);
       if (Math.abs(siriVoiceScale - 1.0) < 0.0008) siriVoiceScale = 1.0;
-      if (siriCanvas?.style?.setProperty) {
+      if (siriCanvas?.style?.setProperty && siriVoiceScale !== curScale) {
         siriCanvas.style.setProperty('--siri-voice-scale', siriVoiceScale.toFixed(4));
       }
 
@@ -1725,7 +2060,9 @@
     let wakeRearmTimer = null;
     let wakeInitInFlight = null;
     let wakeMuteUntilMs = 0;
-    let voiceEnabledConfig = true;
+    let voiceEnabledConfig = window.__voiceEnabled === true;
+    let wakeOpeningTurn = false;
+    let wakeRetryAfter = 0;
     let lastWakeUnavailableCode = null;
 
     function updateVoiceIndicatorBars(amp) {
@@ -1754,7 +2091,7 @@
       let fullMsg = '';
       if (state === 'wake-listening') {
         shortMsg = 'Siap dengar';
-        fullMsg = 'Wake word aktif · ucapkan "Damar", "Halo Damar", "Dam", "Mar", atau tepuk 2x';
+        fullMsg = 'Kata panggil aktif · ucapkan "Damar", "Halo Damar", "Dam", "Mar", atau tepuk 2x';
         lastWakeUnavailableCode = null;
       } else if (state === 'recording') {
         shortMsg = detailText || 'Merekam ucapan...';
@@ -1780,7 +2117,8 @@
         code: code || null,
         shortMessage: shortMsg,
         message: fullMsg,
-        active: Boolean(wakeVadState && state === 'wake-listening'),
+        active: Boolean(wakeVadState?.proven && state === 'wake-listening'),
+        captureProven: Boolean(wakeVadState?.proven),
         surface: uiSurfaceMode,
         voiceEnabled: voiceEnabledConfig,
         at: Date.now(),
@@ -1789,8 +2127,9 @@
 
     function mapWakeUnavailableReason(code) {
       switch (code) {
-        case 'VOICE_DISABLED': return { short: 'Suara nonaktif di Control', full: 'Wake word nonaktif: izin mikrofon dimatikan di Pengaturan Control.' };
+        case 'VOICE_DISABLED': return { short: 'Suara nonaktif di Control', full: 'Kata panggil nonaktif: izin mikrofon dimatikan di Pengaturan Control.' };
         case 'MIC_NOT_FOUND': return { short: 'Mikrofon tidak terdeteksi', full: 'Wake word tidak aktif: mikrofon tidak ditemukan pada perangkat ini.' };
+        case 'MIC_NOT_IN_SESSION': return { short: 'Mikrofon tidak ada di sesi ini', full: 'Wake word tidak aktif: mikrofon PC tidak masuk ke sesi remote ini. Aktifkan perekaman audio remote di client RDP atau login fisik di PC.' };
         case 'MIC_PERMISSION_DENIED': return { short: 'Izin mikrofon ditolak', full: 'Wake word tidak aktif: akses mikrofon belum diizinkan.' };
         case 'MIC_DISCONNECTED': return { short: 'Mikrofon terputus', full: 'Wake word terhenti: perangkat mikrofon terputus.' };
         case 'MIC_API_MISSING': return { short: 'API mikrofon tidak ada', full: 'Wake word tidak aktif: antarmuka mikrofon tidak tersedia.' };
@@ -1803,6 +2142,11 @@
       }
     }
 
+    function micUnavailableCode() {
+      const reason = window.__damarMicState && window.__damarMicState.reason;
+      return reason === 'MIC_NOT_IN_SESSION' || reason === 'MIC_NOT_FOUND'
+        ? reason : 'VOICE_DISABLED';
+    }
     function reportWakeUnavailable(code, notifyOnce) {
       const msg = mapWakeUnavailableReason(code);
       lastWakeUnavailableCode = code;
@@ -1810,16 +2154,17 @@
     }
 
     function isIdleOrbWakeEligible() {
-      if (isShuttingDown) return false;
-      if (uiSurfaceMode === 'STANDBY_ORB') {
-        if (document.body?.dataset?.islandNotch) return false;
-        const isl = window.__DAMAR_ISLAND__;
-        const st = isl && typeof isl.getState === 'function' ? isl.getState() : null;
-        if (st && st !== 'orb') return false;
-        return true;
-      }
-      if (uiSurfaceMode === 'DASHBOARD' && startupState === 'DASHBOARD' && !currentWorkspace) return true;
-      return false;
+      return !isShuttingDown && !wakeOpeningTurn &&
+        (uiSurfaceMode === 'STANDBY_ORB' ||
+         (uiSurfaceMode === 'DASHBOARD' && startupState === 'DASHBOARD'));
+    }
+
+    function retryWake(code, delay = 3000) {
+      stopWakeWordRecognition({ pauseForTurn: true });
+      wakeSttProbeVerified = false;
+      reportWakeUnavailable(code, true);
+      wakeRetryAfter = performance.now() + delay;
+      if (voiceEnabledConfig && code !== 'MIC_PERMISSION_DENIED') scheduleWakeWordRearm(delay);
     }
 
     function encodeWakePcm16WavBase64(chunks, srcRate) {
@@ -1845,7 +2190,7 @@
         try { st.proc.disconnect(); } catch {}
         try { st.sink?.disconnect(); } catch {}
         try { st.src.disconnect(); } catch {}
-        try { st.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); } catch {}
+        try { st.stream.getTracks().forEach(t => { t.onended = null; if (!opts?.transfer) t.stop(); }); } catch {}
         try { st.ctx.close(); } catch {}
       }
       if (!opts?.pauseForTurn && !liveMicActive && !voiceTranscribing) {
@@ -1869,15 +2214,20 @@
         }
         if (!voiceEnabledConfig) {
           stopWakeWordRecognition({ pauseForTurn: true });
-          reportWakeUnavailable('VOICE_DISABLED', false);
+          reportWakeUnavailable(micUnavailableCode(), false);
           return;
         }
         if (wakeVadState && !wakeVadState.closed) {
           const track = wakeVadState.stream?.getAudioTracks?.()?.[0];
           if (track && track.readyState === 'live' && wakeVadState.ctx?.state === 'running') {
+            if (!wakeVadState.proven) return;
             setWakeVoiceIndicator('wake-listening', '', null);
             return;
           }
+        }
+        if (performance.now() < wakeRetryAfter) {
+          scheduleWakeWordRearm(wakeRetryAfter - performance.now() + 10);
+          return;
         }
         initWakeWordRecognition();
       }, Math.max(0, delayMs));
@@ -1890,7 +2240,7 @@
         stopWakeWordRecognition({ pauseForTurn: true });
         if (!isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing) return;
         if (!voiceEnabledConfig) {
-          reportWakeUnavailable('VOICE_DISABLED', true);
+          reportWakeUnavailable(micUnavailableCode(), true);
           return;
         }
         const captureMod = window.DamarVoiceCapture;
@@ -1919,7 +2269,8 @@
               return;
             }
             if (probe.data?.stt && probe.data.stt.ready === false) {
-              const reason = probe.data.stt.bin === false ? 'VOICE_STT_ENGINE_MISSING' : 'VOICE_STT_MODEL_MISSING';
+              const reason = probe.data.stt.bin === false ? 'VOICE_STT_ENGINE_MISSING'
+                : probe.data.stt.bin === true ? 'VOICE_STT_MODEL_MISSING' : 'VOICE_STT_UNAVAILABLE';
               reportWakeUnavailable(reason, true);
               scheduleWakeWordRearm(6000);
               return;
@@ -1949,10 +2300,11 @@
             const code = e1 && (e1.name === 'NotAllowedError' || e1.name === 'SecurityError')
               ? 'MIC_PERMISSION_DENIED'
               : e1 && e1.name === 'NotFoundError'
-                ? 'MIC_NOT_FOUND'
+                ? (window.__damarMicState && window.__damarMicState.reason === 'MIC_NOT_IN_SESSION'
+                    ? 'MIC_NOT_IN_SESSION' : 'MIC_NOT_FOUND')
                 : 'MIC_OPEN_FAILED';
-            reportWakeUnavailable(code, true);
-            return;
+            retryWake(code, code === 'MIC_PERMISSION_DENIED' ? 60000 : 4000);
+          return;
           }
         }
 
@@ -1961,10 +2313,17 @@
           return;
         }
 
+        let ctx;
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
-          const ctx = new AC();
+          ctx = new AC();
           if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+          if (!voiceEnabledConfig || !isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing || damarIsSpeaking || turnInFlight) {
+            stream.getTracks().forEach(t => t.stop());
+            void ctx.close();
+            return;
+          }
+          if (ctx.state !== 'running') throw new Error('MIC_OPEN_FAILED');
           const sampleRate = ctx.sampleRate || 48000;
           const src = ctx.createMediaStreamSource(stream);
           const proc = ctx.createScriptProcessor(2048, 1, 1);
@@ -1987,7 +2346,8 @@
             stream, ctx, src, proc, sink,
             slapDetector, segmenter,
             inFlight: false,
-            pendingSeg: null,
+            queue: [], frames: [], frameId: 0, epoch: 0, dropped: 0,
+            lastFrame: performance.now(),
             closed: false,
           };
           wakeVadState = st;
@@ -1996,125 +2356,94 @@
           if (primaryTrack) {
             primaryTrack.onended = () => {
               if (wakeVadState !== st || st.closed) return;
-              stopWakeWordRecognition({ pauseForTurn: true });
-              reportWakeUnavailable('MIC_DISCONNECTED', true);
+              retryWake('MIC_DISCONNECTED');
             };
           }
 
-          const drainWakeTranscription = () => {
-            if (st.closed || wakeVadState !== st || st.inFlight || !st.pendingSeg) return;
-            const seg = st.pendingSeg;
-            st.pendingSeg = null;
+          const current = () => !st.closed && wakeVadState === st;
+          const ready = () => current() && voiceEnabledConfig && isIdleOrbWakeEligible() &&
+            !liveMicActive && !voiceTranscribing && !damarIsSpeaking && !turnInFlight &&
+            !window.__DAMAR_TTS_SESSION_ACTIVE__?.() && performance.now() >= wakeMuteUntilMs;
+          const drainWakeTranscription = async () => {
+            if (!ready() || st.inFlight) return;
             st.inFlight = true;
-            const lang = window.DAMAR_I18N?.lang?.() === 'en' ? 'en' : 'id';
-            window.damarDesktop.transcribeVoice({
-              wavBase64: seg.wavBase64,
-              language: lang,
-              prompt: captureMod.WAKE_PROMPT,
-            }).then(async (res) => {
-              try {
-                if (st.closed || wakeVadState !== st) return;
-                if (!res?.ok) {
-                  const errCode = res?.error || '';
-                  if (errCode === 'VOICE_STT_ENGINE_MISSING' || errCode === 'VOICE_STT_MODEL_MISSING' || errCode === 'VOICE_STT_UNAVAILABLE') {
-                    wakeSttProbeVerified = false;
-                    stopWakeWordRecognition({ pauseForTurn: true });
-                    reportWakeUnavailable(errCode, true);
-                    scheduleWakeWordRearm(6000);
-                  }
-                  return;
-                }
-                if (!isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing || damarIsSpeaking) {
-                  st.pendingSeg = null;
-                  return;
-                }
-                const transcript = String(res?.data?.text || res?.text || '').trim();
-                const avgLogprob = typeof res?.data?.avgLogprob === 'number' && Number.isFinite(res.data.avgLogprob) ? res.data.avgLogprob : null;
-                const noSpeechProb = typeof res?.data?.noSpeechProb === 'number' && Number.isFinite(res.data.noSpeechProb) ? res.data.noSpeechProb : null;
-                const match = captureMod.matchWakePhrase(transcript);
-                let effectiveDetected = match.detected;
-                let rejectedReason = null;
-                let disambigTranscript = null;
-
-                if (effectiveDetected && typeof captureMod.isWakeConfidenceAccepted === 'function' && !captureMod.isWakeConfidenceAccepted(avgLogprob)) {
-                  effectiveDetected = false;
-                  rejectedReason = 'low-confidence';
-                }
-
-                // Bare 1-syllable "Dam" (and low-confidence bare "Damar") phonetic disambiguation: distinguish Indonesian wake calls from English "Damn"/"Dumb"
-                const shouldDisambiguateEn = effectiveDetected && typeof captureMod.isBareDamEnglishLookalike === 'function' && (
-                  typeof captureMod.needsDamEnglishDisambiguation === 'function'
-                    ? captureMod.needsDamEnglishDisambiguation(match, avgLogprob, lang)
-                    : (match.wakeWord === 'dam' && !match.inlineCommand && lang === 'id')
-                );
-                if (shouldDisambiguateEn) {
-                  try {
-                    const enRes = await window.damarDesktop.transcribeVoice({
-                      wavBase64: seg.wavBase64,
-                      language: 'en',
-                      prompt: captureMod.DAM_DISAMBIG_PROMPT,
-                    });
-                    if (st.closed || wakeVadState !== st) return;
-                    if (enRes?.ok) {
-                      disambigTranscript = String(enRes?.data?.text || enRes?.text || '').trim();
-                      if (captureMod.isBareDamEnglishLookalike(disambigTranscript)) {
-                        effectiveDetected = false;
-                        rejectedReason = 'english-lookalike';
-                      }
-                    }
-                  } catch {}
-                }
-
-                window.__DAMAR_WAKE_LAST_CHECK__ = {
-                  transcript,
-                  durationMs: seg.durationMs,
-                  sttMs: res?.data?.sttMs ?? null,
-                  avgLogprob,
-                  noSpeechProb,
-                  disambigTranscript,
-                  rejectedReason,
-                  detected: effectiveDetected,
-                  wakeWord: effectiveDetected ? match.wakeWord : null,
-                  inlineCommand: effectiveDetected ? match.inlineCommand : '',
-                  at: Date.now(),
+            const epoch = st.epoch;
+            const valid = () => ready() && epoch === st.epoch;
+            try {
+              while (valid() && st.queue.length) {
+                const seg = st.queue.shift();
+                const age = () => performance.now() - seg.at;
+                if (age() > 5000) { st.dropped++; continue; }
+                const lang = window.DAMAR_I18N?.lang?.() === 'en' ? 'en' : 'id';
+                const transcribe = async (language, prompt) => {
+                  const res = await window.damarDesktop.transcribeVoice({ wavBase64: seg.wavBase64, language, prompt });
+                  if (!res?.ok) throw new Error(res?.error || 'VOICE_STT_UNAVAILABLE');
+                  return res.data || res;
                 };
-                if (effectiveDetected) {
-                  st.pendingSeg = null;
-                  window.__DAMAR_WAKE_LAST__ = {
-                    trigger: 'wake-word',
-                    wakeWord: match.wakeWord,
-                    inlineCommand: match.inlineCommand,
-                    transcript,
-                    at: Date.now(),
-                  };
-                  triggerWakeWordResponse(transcript, {
-                    trigger: 'wake-word',
-                    wakeWord: match.wakeWord,
-                    inlineCommand: match.inlineCommand,
-                  });
-                  return;
+                const result = await transcribe(lang, captureMod.WAKE_PROMPT);
+                if (!valid()) return;
+                const transcript = String(result.text || '').trim();
+                const match = captureMod.matchWakePhrase(transcript);
+                const { avgLogprob = null, noSpeechProb = null, sttMs = null } = result;
+                let rejectedReason = !match.detected ? 'no-match'
+                  : !captureMod.isWakeConfidenceAccepted(avgLogprob) ? 'low-confidence'
+                  : noSpeechProb >= 0.8 ? 'no-speech' : null;
+                if (!rejectedReason && captureMod.needsDamEnglishDisambiguation(match, avgLogprob, lang)) {
+                  const en = await transcribe('en', captureMod.DAM_DISAMBIG_PROMPT);
+                  if (!valid()) return;
+                  if (captureMod.isBareDamEnglishLookalike(en.text)) rejectedReason = 'english-lookalike';
                 }
-              } finally {
-                st.inFlight = false;
-                if (!st.closed && wakeVadState === st && st.pendingSeg) drainWakeTranscription();
+                if (age() > 5000) rejectedReason = 'expired';
+                window.__DAMAR_WAKE_LAST_CHECK__ = {
+                  durationMs: seg.durationMs, sttMs, latencyMs: Math.round(age()), avgLogprob,
+                  noSpeechProb, rejectedReason, detected: !rejectedReason, dropped: st.dropped,
+                  wakeWord: rejectedReason ? null : match.wakeWord, at: Date.now(),
+                };
+                if (rejectedReason) continue;
+                const meta = { trigger: 'wake-word', wakeWord: match.wakeWord, inlineCommand: match.inlineCommand };
+                window.__DAMAR_WAKE_LAST__ = { ...meta, transcript, at: Date.now() };
+                // Preserve speech that started during decoding, but never replay the wake segment.
+                const follow = st.frames.filter(frame => frame.id > seg.end).map(frame => frame.data);
+                triggerWakeWordResponse(transcript, { ...meta, follow });
+                return;
               }
-            }).catch(() => {
+            } catch (error) {
+              if (!current()) return;
+              const code = error?.message || 'VOICE_STT_UNAVAILABLE';
+              window.__DAMAR_WAKE_LAST_CHECK__ = { detected: false, rejectedReason: code, at: Date.now() };
+              retryWake(({ WHISPER_NOT_INSTALLED: 'VOICE_STT_ENGINE_MISSING',
+                WHISPER_MODEL_MISSING: 'VOICE_STT_MODEL_MISSING' })[code] || 'VOICE_STT_UNAVAILABLE', 5000);
+            } finally {
               st.inFlight = false;
-              if (!st.closed && wakeVadState === st) drainWakeTranscription();
-            });
+              if (ready() && st.queue.length) void drainWakeTranscription();
+            }
           };
 
           proc.onaudioprocess = (ev) => {
-            if (st.closed || wakeVadState !== st) return;
-            if (!isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing) return;
-            if (damarIsSpeaking || turnInFlight) {
-              wakeMuteUntilMs = performance.now() + 550;
+            if (!current()) return;
+            st.lastFrame = performance.now();
+            if (primaryTrack?.muted) {
+              st.mutedSince ??= st.lastFrame;
+              if (st.lastFrame - st.mutedSince > 5000) { retryWake('MIC_DISCONNECTED'); return; }
+            } else st.mutedSince = null;
+            if (!st.proven && !primaryTrack?.muted) {
+              st.proven = true;
+              setWakeVoiceIndicator('wake-listening', '', null);
+            }
+            if (!ready() || primaryTrack?.muted) {
+              st.epoch++;
+              st.frames.length = 0;
+              if (damarIsSpeaking || turnInFlight || window.__DAMAR_TTS_SESSION_ACTIVE__?.()) wakeMuteUntilMs = performance.now() + 550;
               slapDetector.reset();
               segmenter.discardCurrent();
-              st.pendingSeg = null;
+              st.queue.length = 0;
               return;
             }
-            if (performance.now() < wakeMuteUntilMs) return;
+            st.frameId++;
+            if (st.inFlight || st.queue.length) {
+              st.frames.push({ id: st.frameId, data: new Float32Array(ev.inputBuffer.getChannelData(0)) });
+              if (st.frames.length > Math.ceil(sampleRate * 5 / 2048)) st.frames.shift();
+            } else st.frames.length = 0;
 
             const data = ev.inputBuffer.getChannelData(0);
 
@@ -2122,7 +2451,7 @@
             const slapHit = slapDetector.feedSamples(data, sampleRate);
             if (slapHit && slapHit.detected) {
               segmenter.discardCurrent();
-              st.pendingSeg = null;
+              st.queue.length = 0;
               window.__DAMAR_WAKE_LAST__ = {
                 trigger: 'slap-2x',
                 wakeWord: 'slap 2x',
@@ -2148,7 +2477,8 @@
               };
             }
             if (seg && seg.wavBase64) {
-              st.pendingSeg = seg;
+              if (st.queue.length >= 3) { st.queue.shift(); st.dropped++; }
+              st.queue.push({ ...seg, end: st.frameId, at: performance.now() });
               drainWakeTranscription();
             }
           };
@@ -2156,10 +2486,10 @@
           src.connect(proc);
           proc.connect(sink);
           sink.connect(ctx.destination);
-          setWakeVoiceIndicator('wake-listening', '', null);
         } catch (err) {
           try { stream.getTracks().forEach(t => t.stop()); } catch {}
-          reportWakeUnavailable('MIC_OPEN_FAILED', true);
+          if (ctx && ctx.state !== 'closed') void ctx.close();
+          retryWake('MIC_OPEN_FAILED');
         }
       })().finally(() => { wakeInitInFlight = null; });
       return wakeInitInFlight;
@@ -2169,8 +2499,12 @@
       const enabled = e.detail !== false;
       voiceEnabledConfig = enabled;
       if (!enabled) {
+        if (wakeOpeningTurn || (liveMicActive && window.__DAMAR_MIC_LAST__?.fromWake)) stopLiveVoicePresence({ skipRearm: true });
         stopWakeWordRecognition({ pauseForTurn: true });
-        reportWakeUnavailable('VOICE_DISABLED', true);
+        // Honest reason from the session-aware bridge: a microphone
+        // missing from this remote session is not the owner turning
+        // voice off in Control.
+        reportWakeUnavailable(micUnavailableCode(), true);
       } else {
         scheduleWakeWordRearm(150);
       }
@@ -2189,14 +2523,16 @@
       }
     });
 
-    window.addEventListener('damar-island-state', (e) => {
-      const to = e.detail?.to;
-      if (to === 'morph' || to === 'compact' || to === 'expanded' || (to === 'hidden' && document.body?.dataset?.islandNotch === 'hidden')) {
-        stopWakeWordRecognition();
-      } else if (to === 'orb' && !liveMicActive && !voiceTranscribing && !damarIsSpeaking) {
-        scheduleWakeWordRearm(120);
-      }
+    window.addEventListener('damar-island-state', () => {
+      if (!wakeVadState && !wakeOpeningTurn) scheduleWakeWordRearm(180);
     });
+
+    setInterval(() => {
+      if (!voiceEnabledConfig || !isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing ||
+          wakeInitInFlight || damarIsSpeaking || turnInFlight || wakeRearmTimer) return;
+      if (wakeVadState && performance.now() - wakeVadState.lastFrame > 5000) retryWake('MIC_DISCONNECTED');
+      else if (!wakeVadState && lastWakeUnavailableCode !== 'MIC_PERMISSION_DENIED') scheduleWakeWordRearm(100);
+    }, 3000);
 
     function formatTtsHeldDiagnosticReason(rawError) {
       const code = String(rawError || 'SUPERTONIC_SYNTHESIS_FAILED').trim();
@@ -2290,7 +2626,7 @@
       // 1) Ke-12 kartu terlipat berurutan (staggered 3D) masuk ke Orb utama,
       // 2) Orb utama meluncur turun mengecil ke posisi dock bawah,
       // 3) Orb idle gold ember mekar di titik fisik yang sama (1280, 1343),
-      // 4) Barulah ukuran jendela disusutkan mulus ke standby-orb (480x180) tanpa memotong animasi.
+      // 4) Barulah ukuran jendela disusutkan ke standby-orb (480x180) tanpa memotong animasi.
       document.body.dataset.presenceTransition = 'active';
       document.body.classList.add('orb-shell-collapsed');
       targetOrbScale = 1.16;
@@ -2375,8 +2711,11 @@
 
     function triggerWakeWordResponse(spokenText, meta) {
       if (liveMicActive || voiceTranscribing || isShuttingDown) return;
-      stopWakeWordRecognition({ pauseForTurn: true });
-      playAcoustic('chime');
+      if (!voiceEnabledConfig || !isIdleOrbWakeEligible() || damarIsSpeaking || turnInFlight) return;
+      const transfer = !meta?.inlineCommand && wakeVadState && window.DamarVoiceCapture?.startCapture
+        ? { stream: wakeVadState.stream, rate: wakeVadState.ctx.sampleRate, frames: meta?.follow || [] } : null;
+      stopWakeWordRecognition({ pauseForTurn: true, transfer });
+      if (!transfer) playAcoustic('chime');
       wakeMuteUntilMs = Math.max(wakeMuteUntilMs, performance.now() + 650);
       if (uiSurfaceMode === 'STANDBY_ORB') {
         callIslandMode('voiceStart', { source: 'triggerWakeWordResponse', to: 'orb' });
@@ -2396,7 +2735,12 @@
       }
 
       // Immediately enter active voice recording without any click; end-of-speech auto-sends without second click.
-      toggleLiveVoicePresence({ fromWake: true, trigger: meta?.trigger || 'wake-word', wakeWord: wakeLabel });
+      wakeOpeningTurn = true;
+      toggleLiveVoicePresence({ fromWake: true, transfer, keepWorkspace: true, trigger: meta?.trigger || 'wake-word', wakeWord: wakeLabel })
+        .finally(() => {
+          wakeOpeningTurn = false;
+          if (!liveMicActive && transfer) transfer.stream.getTracks().forEach(track => track.stop());
+        });
     }
 
     // ============================================================================
@@ -2590,6 +2934,10 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
       return audioCtx;
     }
+    // WebView2 autoplay policy keeps AudioContext suspended until a user
+    // gesture; Electron allowed hover sounds immediately. Unlock on the
+    // first pointer movement or press so card hover sounds play.
+    ['pointermove','pointerdown','keydown'].forEach(ev => window.addEventListener(ev, () => { try { ensureAudioCtx(); } catch (e) {} }, { passive: true }));
 
     function playOrbIntroSound() {
       if (!soundFxOn) return;
@@ -2773,6 +3121,16 @@
           if (isShuttingDown) return;
           if (uiSurfaceMode === 'DASHBOARD') enterStandbyMiniOrb();
         });
+        window.damarDesktop.on('set-surface-mode', (payload) => {
+          if (isShuttingDown) return;
+          const mode = typeof payload === 'string' ? payload : String(payload?.mode || '');
+          if (mode === 'presence') { if (uiSurfaceMode !== 'DASHBOARD') wakeFromMiniOrb(); }
+          else if (mode === 'orb') { if (uiSurfaceMode === 'DASHBOARD') enterStandbyMiniOrb(); }
+          else if (mode === 'notch') {
+            if (uiSurfaceMode === 'DASHBOARD') { enterStandbyMiniOrb(); setTimeout(() => callIslandMode('reveal', { source: 'set-surface-mode', to: 'notch' }), 950); }
+            else callIslandMode('reveal', { source: 'set-surface-mode', to: 'notch' });
+          }
+        });
     }
 
     function playAcoustic(type) {
@@ -2812,6 +3170,7 @@
     }
 
     function winCtrl(action) {
+      try { window.damarDesktop?.logModeTransition?.({ ok: true, action: 'winctrl', to: action, detail: 'startup=' + startupState + ' surface=' + uiSurfaceMode }); } catch {}
       if (action === 'close') { playOrbCollapseOutro(); return; }
       playAcoustic('click');
       if (action === 'maximize') {
@@ -3025,6 +3384,40 @@
       synCtx.setTransform(1, 0, 0, 1, -left, -top);
       synTick += 0.016;
       synCtx.save(); synCtx.globalCompositeOperation = 'lighter';
+      // Owner 2026-12-24: transparent gaps must not tint or blur a
+      // fullscreen app behind Presence. Clip every filament/glow to the
+      // exact transformed quads of the main panel and cards.
+      const clipPanel = (el, radius) => {
+        let quad = null;
+        try {
+          const q = el.getBoxQuads ? el.getBoxQuads({ box: 'border' }) : null;
+          if (q && q.length) quad = [[q[0].p1.x, q[0].p1.y], [q[0].p2.x, q[0].p2.y], [q[0].p3.x, q[0].p3.y], [q[0].p4.x, q[0].p4.y]];
+        } catch {}
+        if (!quad) {
+          const r = el.getBoundingClientRect();
+          quad = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+        }
+        for (let i = 0; i < 4; i++) {
+          const prev = quad[(i + 3) % 4], cur = quad[i], next = quad[(i + 1) % 4];
+          const cut = (a, b) => {
+            const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+            const t = Math.min(radius, len / 2) / len;
+            return [a[0] + dx * t, a[1] + dy * t];
+          };
+          const a = cut(cur, prev), b = cut(cur, next);
+          if (i === 0) synCtx.moveTo(a[0], a[1]); else synCtx.lineTo(a[0], a[1]);
+          for (const t of [0.25, 0.5, 0.75]) {
+            const u = 1 - t;
+            synCtx.lineTo(u * u * a[0] + 2 * u * t * cur[0] + t * t * b[0], u * u * a[1] + 2 * u * t * cur[1] + t * t * b[1]);
+          }
+          synCtx.lineTo(b[0], b[1]);
+        }
+        synCtx.closePath();
+      };
+      synCtx.beginPath();
+      clipPanel(centerWin, 20);
+      cards.forEach(card => clipPanel(card, 12));
+      synCtx.clip();
 
       cards.forEach((card, idx) => {
         const r = rects[idx], isLeft = (r.left + r.width / 2) < (cRect.left + cRect.width / 2), isActive = card.classList.contains('active-card') || card === hoveredCardEl;
@@ -3067,6 +3460,56 @@
           synCtx.lineWidth = (1 - k / 8) * (isActive ? 1.9 : 1.0); synCtx.stroke();
         }
       });
+
+      // Real capability transfer: only while a skill/plugin invocation event
+      // from Core is active (phase start) or settling right after its done.
+      const capNow = Date.now();
+      if (Array.isArray(window.__capabilityFlows) && window.__capabilityFlows.length) {
+        window.__capabilityFlows = window.__capabilityFlows.filter(f => f && (f.active || (f.until && f.until > capNow)));
+        const capFlows = window.__capabilityFlows;
+        if (capFlows.length) {
+          const capsCard = document.querySelector('.interactive-card[data-card="capabilities"]');
+          const capFil = capsCard && capsCard._filament;
+          if (capFil) {
+            const { p0, p1, p2, p3 } = capFil;
+            const flow = capFlows[capFlows.length - 1];
+            const strength = flow.active ? 1 : Math.max(0, Math.min(1, (flow.until - capNow) / 1800));
+            const flowTime = (capNow - (flow.startedAt || capNow)) / 1000;
+            for (let s = 0; s < 4; s++) {
+              const grad = synCtx.createLinearGradient(p0.x, p0.y, p3.x, p3.y);
+              grad.addColorStop(0, 'rgba(249, 228, 152, 0)');
+              grad.addColorStop(0.18, `rgba(249, 228, 152, ${0.42 * strength})`);
+              grad.addColorStop(0.82, `rgba(255, 246, 214, ${0.55 * strength})`);
+              grad.addColorStop(1, 'rgba(255, 246, 214, 0)');
+              synCtx.beginPath();
+              for (let step = 0; step <= 24; step++) {
+                const pt = getFilamentPoint(p0, p1, p2, p3, step / 24, s, synTick);
+                if (step === 0) synCtx.moveTo(pt.x, pt.y); else synCtx.lineTo(pt.x, pt.y);
+              }
+              synCtx.strokeStyle = grad; synCtx.lineWidth = 1.15; synCtx.stroke();
+            }
+            for (let q = 0; q < 2; q++) {
+              const head = ((flowTime * 1.15) + q * 0.5) % 1.15 - 0.075;
+              for (let k = 0; k < 8; k++) {
+                const t0 = head - (k / 8) * 0.12, t1 = head - ((k + 1) / 8) * 0.12;
+                if (t0 < 0 || t0 > 1 || t1 < 0 || t1 > 1) continue;
+                const pt0 = getFilamentPoint(p0, p1, p2, p3, t0, q % 4, synTick);
+                const pt1 = getFilamentPoint(p0, p1, p2, p3, t1, q % 4, synTick);
+                const fade = (1 - k / 8) * Math.sin(t0 * Math.PI);
+                synCtx.beginPath(); synCtx.moveTo(pt0.x, pt0.y); synCtx.lineTo(pt1.x, pt1.y);
+                synCtx.strokeStyle = `rgba(255, 246, 214, ${fade * 0.9 * strength})`;
+                synCtx.lineWidth = (1 - k / 8) * 2.2; synCtx.stroke();
+              }
+            }
+            const glowR = 26;
+            const glowGrad = synCtx.createRadialGradient(p3.x, p3.y, 1, p3.x, p3.y, glowR);
+            glowGrad.addColorStop(0, `rgba(255, 246, 214, ${0.5 * strength})`);
+            glowGrad.addColorStop(1, 'rgba(255, 246, 214, 0)');
+            synCtx.fillStyle = glowGrad;
+            synCtx.beginPath(); synCtx.arc(p3.x, p3.y, glowR, 0, Math.PI * 2); synCtx.fill();
+          }
+        }
+      }
       synCtx.restore();
       synCtx.setTransform(1, 0, 0, 1, 0, 0);
     }
@@ -3076,7 +3519,7 @@
     // ============================================================================
     const glCanvas = document.getElementById('orbGlCanvas'), pCanvas = document.getElementById('orbParticleCanvas'), pCtx = pCanvas.getContext('2d');
     let gl = null;
-    try { gl = glCanvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false }); } catch (e) {}
+    try { gl = glCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); } catch (e) {}
     let glProg = null, uTime, uRes, uMouse, uEnergy, uMode, uPulse, uOrbScale, uVoiceAmp, uPalDeep, uPalMid, uPalHigh;
 
     if (gl) {
@@ -3174,8 +3617,35 @@
       speed: (0.002 + Math.random() * 0.006) * (Math.random() > 0.5 ? 1 : -1), size: 0.6 + Math.random() * 1.6, phase: Math.random() * Math.PI * 2, bright: Math.random() > 0.35
     }));
 
-    let simTime = 0;
-    function animateOrb() {
+    // Rasterize each spark with its original soft halo once, at 2x.
+    // Motion, depth and twinkle still run independently for all 85 sparks.
+    function sparkTexture(radius, bright, error) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 48;
+      const ctx = tile.getContext('2d');
+      ctx.shadowColor = error ? '#ef4444' : '#d4af37';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = error ? (bright ? '#fecaca' : '#ef4444') : (bright ? '#fff6d6' : '#d4af37');
+      ctx.beginPath();
+      ctx.arc(24, 24, radius * 2, 0, Math.PI * 2);
+      ctx.fill();
+      return tile;
+    }
+    const sparkTiles = new Map();
+    function drawSpark(s, x, y, error, twinkle) {
+      const radius = Math.round(s.size * Math.min(1.2, orbScale) * 4);
+      if (!radius || twinkle <= 0) return;
+      const key = radius * 4 + Number(s.bright) * 2 + Number(error);
+      if (!sparkTiles.has(key)) sparkTiles.set(key, sparkTexture(radius / 4, s.bright, error));
+      pCtx.globalAlpha = twinkle * (s.bright ? 0.9 : error ? 0.8 : 0.75);
+      pCtx.drawImage(sparkTiles.get(key), x - 12, y - 12, 24, 24);
+    }
+
+    let simTime = 0, lastOrbFrame = 0;
+    function animateOrb(now = performance.now()) {
+      // Preserve the original travel speed when fewer idle frames are drawn.
+      const step = lastOrbFrame ? Math.min(2, (now - lastOrbFrame) / 50) : 1;
+      lastOrbFrame = now;
       if (liveMicActive && micAnalyser && micDataArray && damarState === 'LISTENING') {
         micAnalyser.getByteFrequencyData(micDataArray);
         let sum = 0; for (let i = 0; i < micDataArray.length; i++) sum += micDataArray[i];
@@ -3209,8 +3679,8 @@
       }
       orbEnergy += (targetEnergy - orbEnergy) * 0.08; orbMode += (targetMode - orbMode) * 0.06;
       mouseX += (targetMouseX - mouseX) * 0.08; mouseY += (targetMouseY - mouseY) * 0.08;
-      pulseWave *= 0.93;
-      simTime += 0.016 * orbEnergy; // Kecepatan asli Orb utama v12!
+      pulseWave *= Math.pow(0.93, step);
+      simTime += 0.016 * orbEnergy * step; // Kecepatan asli Orb utama v12!
 
       if (uiSurfaceMode === 'DASHBOARD' || document.body.dataset.presenceTransition === 'active') {
         const cx = pCanvas.width / 2, cy = pCanvas.height / 2, isErr = damarState === 'ERROR';
@@ -3227,18 +3697,14 @@
 
         if (orbScale > 0.05) {
           goldSparks.forEach(s => {
-            s.angle += s.speed * orbEnergy;
+            s.angle += s.speed * orbEnergy * step;
             const radScale = s.r * orbScale * (1.0 + voiceAmp * 0.18);
             const x = cx + Math.cos(s.angle) * Math.cos(s.elev) * radScale * 1.35 + mouseX * 12;
             const y = cy + Math.sin(s.elev) * radScale * 0.82 + Math.sin(s.angle * 2) * 8 - mouseY * 10;
             const twinkle = 0.35 + 0.65 * Math.sin(simTime * 3.0 + s.phase);
-            pCtx.beginPath(); pCtx.arc(x, y, s.size * Math.min(1.2, orbScale), 0, Math.PI * 2);
-            pCtx.fillStyle = isErr
-              ? (s.bright ? `rgba(254, 202, 202, ${twinkle * 0.9})` : `rgba(239, 68, 68, ${twinkle * 0.8})`)
-              : (s.bright ? `rgba(255, 246, 214, ${twinkle * 0.9})` : `rgba(212, 175, 55, ${twinkle * 0.75})`);
-            pCtx.shadowColor = isErr ? '#ef4444' : '#d4af37'; pCtx.shadowBlur = 6; pCtx.fill();
+            drawSpark(s, x, y, isErr, twinkle);
           });
-          pCtx.shadowBlur = 0;
+          pCtx.globalAlpha = 1;
         }
       }
     }
@@ -3257,6 +3723,7 @@
       switch (code) {
         case 'MIC_PERMISSION_DENIED': return 'Izin mikrofon belum aktif. Aktifkan Suara Presence di DAMAR Control lalu Pengaturan, atau ketik perintah Anda di bawah.';
         case 'MIC_NOT_FOUND': return 'Mikrofon tidak ditemukan pada perangkat ini.';
+        case 'MIC_NOT_IN_SESSION': return 'Mikrofon PC tidak masuk ke sesi remote ini. Aktifkan perekaman audio remote di client RDP atau login fisik di PC.';
         case 'MIC_API_MISSING': return 'Antarmuka mikrofon tidak tersedia di runtime ini.';
         case 'MIC_OPEN_FAILED': return 'Mikrofon gagal dibuka' + (detail ? ' (' + detail + ')' : '') + '.';
         case 'VOICE_STT_ENGINE_MISSING': return 'Mesin STT lokal (whisper.cpp) belum terpasang di Core.';
@@ -3392,13 +3859,14 @@
       callIslandMode('voiceStart', { source: 'toggleLiveVoicePresence', to: 'orb' });
       try {
         // Brief settle after releasing passive wake-word mic stream prevents transient Windows WASAPI USB NotReadableError
-        await new Promise(r => setTimeout(r, 45));
+        if (!opts?.transfer) await new Promise(r => setTimeout(r, 45));
         if (myEpoch !== liveVoiceEpoch) return;
         const openCapture = () => {
           const turnEndpointer = typeof captureMod.createTurnEndpointer === 'function'
             ? captureMod.createTurnEndpointer()
             : undefined;
           return captureMod.startCapture({
+            transfer: opts?.transfer,
             endpointer: turnEndpointer,
             onLevel(amp, bands) {
               const a = Math.max(0, Math.min(1, Number(amp) || 0));
@@ -3422,7 +3890,7 @@
           });
         };
         let lastOpenErr = null;
-        for (const backoffMs of [0, 90, 160, 240]) {
+        for (const backoffMs of (opts?.transfer ? [0] : [0, 90, 160, 240])) {
           if (backoffMs > 0) await new Promise(r => setTimeout(r, backoffMs));
           if (myEpoch !== liveVoiceEpoch) return;
           try {
@@ -3450,6 +3918,14 @@
         return;
       }
       liveMicActive = true;
+      if (opts?.transfer) {
+        const track = activeVoiceCapture.stream.getAudioTracks()[0];
+        if (track) track.onended = () => {
+          if (myEpoch !== liveVoiceEpoch || !liveMicActive) return;
+          stopLiveVoicePresence({ skipRearm: true });
+          retryWake('MIC_DISCONNECTED');
+        };
+      }
       window.__DAMAR_MIC_ACTIVE__ = true;
       const wakeTag = opts?.fromWake ? (opts.wakeWord || opts.trigger || 'wake-word') : null;
       window.__DAMAR_MIC_LAST__ = { ok: true, phase: 'listening', surface, fromWake: Boolean(opts?.fromWake), wakeTrigger: wakeTag, at: Date.now() };
@@ -3772,12 +4248,13 @@
       pulseWave = 1.0;
       if (targetCard) openWorkspace(targetCard); else presentTruthUnavailable(stepName);
     }
-    async function launchCliTerminal() {
+    // Button launches stay headless; visible terminals require an explicit caller option.
+    async function launchCliTerminal(opts) {
       if (startupState !== 'DASHBOARD' || uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
       resetIdleTimer();
       try {
         if (!window.damarDesktop) throw new Error('Electron launcher unavailable');
-        await window.damarDesktop.launchCli();
+        await window.damarDesktop.launchCli({ visible: !!(opts && opts.visible === true) });
       } catch (error) {
         showToast('DAMAR CLI tidak bisa dibuka. ' + error.message);
       }
@@ -3795,12 +4272,20 @@
       if (!fr) return;
       try { fr.contentWindow?.__damarTeardownModule?.(); } catch {}
       try { fr.contentWindow?.postMessage({ type: 'damar-module-teardown', module: fr.dataset.moduleKey || '' }, window.location.origin); } catch {}
-      if (fr.dataset.moduleKey === 'developer') {
+      if (fr.dataset.moduleKey === 'developer' || fr.dataset.moduleKey === 'browser') {
         try { fr.src = 'about:blank'; fr.remove(); } catch {}
       }
     }
     function syncWorkspaceChrome() {
       document.body.classList.toggle('workspace-matadewa', currentWorkspace === 'matadewa');
+      document.body.classList.toggle('workspace-developer', currentWorkspace === 'developer');
+      document.body.classList.toggle('workspace-browser', currentWorkspace === 'browser');
+      const browserOpen = currentWorkspace === 'browser';
+      if (window.__browserPanelShown !== browserOpen) {
+        window.__browserPanelShown = browserOpen;
+        if (!browserOpen) canonicalAdapter.request('/api/r9/browser/panel', 'POST', { visible: false, rectSet: false }).catch(() => {});
+      }
+      document.body.classList.toggle('workspace-module-open', Boolean(currentWorkspace));
       if (currentWorkspace === 'matadewa') dismissDialogueCapsule(true);
     }
     function openWorkspace(key, cardEl) {
@@ -3822,8 +4307,9 @@
       document.getElementById('moduleStage').classList.add('active');
       document.getElementById('backOrbBtn')?.classList.add('visible');
       document.getElementById('modeBadge').textContent = 'Super AI Agent';
-      stopWakeWordRecognition();
+      scheduleWakeWordRearm(700);
       renderWorkspaceContent(key);
+      window.damarDesktop?.logModeTransition?.({ok:true, action:'workspace-open', to:key});
     }
     function returnToOrb() {
       teardownDeveloperModuleFrame(); playAcoustic('click'); currentWorkspace = null; syncWorkspaceChrome();
@@ -4034,6 +4520,7 @@
         cyber: presenceTruth.cyber,
         otomasi: presenceTruth.otomasi,
         host: presenceTruth.host,
+        browser: presenceTruth.browser || null,
         hostHist: window.__hostHist || [],
         coreHeartbeat: window.__coreHeartbeat || [],
         extras: presenceTruth.extras,
@@ -4055,6 +4542,21 @@
         const log = window.__activityLog || (window.__activityLog = []);
         log.push(ev.detail);
         if (log.length > 80) log.shift();
+        if (ev.detail.capability && ev.detail.phase) {
+          const flows = window.__capabilityFlows || (window.__capabilityFlows = []);
+          const id = String(ev.detail.capabilityId || ev.detail.name || 'cap');
+          const now = Date.now();
+          if (ev.detail.phase === 'start') {
+            const prev = flows.find(f => f.id === id);
+            if (prev) { prev.active = true; prev.startedAt = now; prev.until = now + 120000; prev.name = ev.detail.name || id; prev.capability = ev.detail.capability; }
+            else flows.push({ id, name: ev.detail.name || id, capability: ev.detail.capability, active: true, startedAt: now, until: now + 120000 });
+            if (flows.length > 8) flows.shift();
+          } else if (ev.detail.phase === 'done') {
+            const prev = flows.find(f => f.id === id);
+            if (prev) { prev.active = false; prev.endedAt = now; prev.until = now + 1800; }
+            else flows.push({ id, name: ev.detail.name || id, capability: ev.detail.capability, active: false, startedAt: now, endedAt: now, until: now + 1800 });
+          }
+        }
         if (currentWorkspace) pushModuleData(currentWorkspace);
       });
       window.addEventListener('damar-presence-workers', (ev) => {
@@ -4229,6 +4731,11 @@
         money: M.cardSummaryFinance,
         developer: M.cardSummaryProjects || M.cardSummaryCode,
         matadewa: M.cardSummaryMataDewa,
+        browser: snap2 => { const b = (snap2 && snap2.browser) || presenceTruth.browser || {};
+          return { primary: b.open ? 'Terbuka' : 'Belum dibuka', trend: b.url ? 'Halaman aktif' : 'Panel utama',
+            status: b.takeover ? 'Owner' : 'Damar', tone: b.open ? 'ok' : 'muted' }; },
+        dcd: snap2 => { const c = snap2.cyber || {}; const n = Array.isArray(c.findings) ? c.findings.length : 0;
+          return { primary: n + ' port berisiko', trend: (c.listenerCount ?? 0) + ' pendengar', status: c.verdict || '', tone: n ? 'crit' : 'ok' }; },
       };
       for (const [cardKey, fn] of Object.entries(mapFn)) {
         if (typeof fn !== 'function') continue;
@@ -4265,6 +4772,7 @@
         otomasi: ['/modules/automation.html', 'Automation'],
         money: ['/modules/finance.html', 'Finance'],
         developer: ['/modules/damar_project_Dashboard.html', 'Projects'],
+        browser: ['/modules/browser.html', 'Browser'],
       };
       if (REBUILT_MODULES[key]) {
         mountModuleFrame(stage, key, REBUILT_MODULES[key][0], REBUILT_MODULES[key][1]);
@@ -4539,6 +5047,7 @@
         capabilities: { title: 'Capabilities', detail: 'Data kapabilitas belum termuat dari Core.' },
         devices: { title: 'Devices', detail: 'Belum ada data perangkat yang terhubung ke Presence.' },
         diagnostics: { title: 'Diagnostics', detail: 'Data diagnostik belum terbaca dari Core.' }
+        ,browser: { title: 'Browser', detail: 'Belum ada halaman terbuka di browser Damar.' }
       };
       const portal = portals[key] || { title: 'DAMAR', detail: presenceTruth.reason };
       stage.innerHTML = `<div class="mod-header"><div class="mod-title-group"><h2>${portal.title}</h2></div></div><div class="mod-content"><div class="sub-panel" style="flex:1;"><div class="sub-panel-title"><span>${connectedNow ? 'Terhubung' : presenceTruth.status === 'NOT_CONNECTED' ? 'Tidak terhubung' : 'Belum diketahui'}</span><span>${connectedNow ? 'CANONICAL' : presenceTruth.status === 'NOT_CONNECTED' ? 'RUNTIME UNAVAILABLE' : 'DATA TELAT'}</span></div><p style="font-size:12px;color:var(--text-ivory);">${portal.detail}</p>${connectedNow ? '' : `<p style="font-size:10px;color:var(--text-muted);margin-top:8px;">${presenceTruth.reason}</p>`}</div></div>`;
@@ -4552,9 +5061,27 @@
       if (card.classList.contains('interactive-card')) {
         card.addEventListener('mouseenter', () => { hoveredCardEl = card; playAcoustic('hover'); });
         card.addEventListener('mouseleave', () => { if (hoveredCardEl === card) hoveredCardEl = null; });
-        card.addEventListener('click', () => { const key = card.getAttribute('data-card'); if (key) openWorkspace(key, card); });
+        card.addEventListener('click', () => {
+          const key = card.getAttribute('data-card');
+          try { window.damarDesktop?.logModeTransition?.({ ok: true, action: 'card-click', to: key || '', detail: 'startup=' + startupState + ' surface=' + uiSurfaceMode + ' workspace=' + String(currentWorkspace) }); } catch {}
+          if (key) openWorkspace(key, card);
+        });
       }
     });
+
+    // Resolve clicks on the entire painted card, including the icon and margins.
+    document.addEventListener('click', e => {
+      if (startupState !== 'DASHBOARD' || uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+      if (e.target.closest?.('[data-card],button,input,textarea,select,a,.settings-popover,#damarOnboarding,.main-window')) return;
+      const card = Array.from(document.querySelectorAll('.interactive-card[data-card]')).find(el => {
+        const r = el.getBoundingClientRect();
+        return el.checkVisibility({ opacityProperty: true }) && e.clientX >= r.left && e.clientX <= r.right &&
+          e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+      if (!card) return;
+      e.stopPropagation();
+      openWorkspace(card.dataset.card, card);
+    }, true);
 
     window.addEventListener('mousemove', e => {
       if (startupState !== 'DASHBOARD' || !parallaxOn || document.body.classList.contains('orb-shell-collapsed')) return;
@@ -4576,6 +5103,21 @@
       targetEnergy = 2.2;
       setTimeout(() => { if (damarState === 'IDLE') targetEnergy = 1.0; }, 650);
     });
+
+    // Same hit-stack resolution for the window controls: under the
+    // header/main-window transforms WebView2 can report the header
+    // as click target while the button stacks on top, so minimize /
+    // maximize / close appeared dead (owner 2026-12-22).
+    document.addEventListener('click', e => {
+      if (e.target?.closest?.('button')) return;
+      const btn = document.elementsFromPoint(e.clientX, e.clientY)
+        .find(el => el.tagName === 'BUTTON' && el.classList?.contains('ctrl-btn'));
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { window.damarDesktop?.logModeTransition?.({ ok: true, action: 'ctrl-click-stack', to: btn.id || '', detail: 'target=' + (e.target?.tagName || '') + '.' + String(e.target?.className || '').slice(0, 40) }); } catch {}
+      btn.click();
+    }, true);
 
     document.getElementById('brandHomeBtn').addEventListener('click', () => returnToOrb());
     document.getElementById('backOrbBtn')?.addEventListener('click', e => { e.stopPropagation(); returnToOrb(); });
@@ -4657,7 +5199,7 @@
 
     const micCanvas = document.getElementById('micWaveCanvas'), micCtx = micCanvas.getContext('2d');
     let micTick = 0;
-    function renderMicWave() {
+    function renderMicWave(elapsedFrames = 1) {
       micCtx.clearRect(0, 0, micCanvas.width, micCanvas.height);
       const midY = micCanvas.height / 2;
       micCtx.beginPath(); micCtx.moveTo(0, midY); micCtx.lineTo(micCanvas.width, midY);
@@ -4669,7 +5211,7 @@
         micCtx.beginPath(); micCtx.moveTo(x, midY - amp); micCtx.lineTo(x, midY + amp);
         micCtx.strokeStyle = norm > 0.35 && norm < 0.65 ? '#fff6d6' : '#d4af37'; micCtx.lineWidth = 1.3; micCtx.stroke();
       }
-      micTick += 0.11;
+      micTick += 0.11 * elapsedFrames;
     }
 
     // Control Plane card icons are volumetric animated SVG in the markup; no canvas renderers remain for them.
@@ -4680,23 +5222,59 @@
     const visualAnimations = (() => {
       let rafId = null, rafUsesNative = false, cardsWereVisible = false, cardGraceUntil = 0, graceTimer = null;
       const active = new Set();
-      // Per-layer frame budget. Main orb & gossamer keep exact original 20fps cadence (1000 / 20);
-      // idle/standby orb (siri) runs at smooth 60fps (1000 / 60).
+      // Keep native timing for interaction, voice and entrance/exit.
+      // Only a settled dashboard may share the slower decorative clock.
+      let activeUntil = performance.now() + 3000;
+      let wakeTimer = null;
+      const noteActivity = () => {
+        activeUntil = performance.now() + 3000;
+        if (wakeTimer !== null) {
+          clearTimeout(wakeTimer); wakeTimer = null;
+          nextJobFrame.orb = nextJobFrame.decorative = 0;
+          scheduleNext();
+        }
+      };
+      for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
+        window.addEventListener(type, noteActivity, { passive: true });
+      }
+      // Standby reaches 60fps during voice response and transitions.
       const frameBudget = { orb: 1000 / 20, gossamer: 1000 / 20, decorative: 1000 / 20, siri: 1000 / 60, computerUse: 1000 / 20, voice: 1000 / 20 };
       const nextJobFrame = { orb: 0, gossamer: 0, decorative: 0, siri: 0, computerUse: 0, voice: 0 };
+      // Sample looping SVG keyframes on the existing dashboard clock.
+      // Let hover, fold and island transitions keep their native timing.
+      // SMIL lives outside getAnimations(). The device and ECG dots would
+      // otherwise invalidate the entire transformed panel at display rate.
+      const smilIcons = Array.from(document.querySelectorAll('.hologram-box svg.cp-icon'))
+        .filter(svg => svg.querySelector('animate, animateMotion'));
+      for (const svg of smilIcons) svg.pauseAnimations();
+      let cardLoops = null;
+      function sampleCardLoops(now) {
+        if (!cardLoops?.length || cardLoops[0].playState === 'idle') {
+          cardLoops = document.getElementById('workspaceCockpit').getAnimations({ subtree: true })
+            .filter(a => /^(ws|cp|eqPulse)/.test(a.animationName || '') &&
+              a.effect.getTiming().iterations === Infinity);
+          for (const a of cardLoops) a.pause();
+        }
+        for (const a of cardLoops) a.currentTime = now;
+        for (const svg of smilIcons) svg.setCurrentTime(now / 1000);
+      }
       const jobs = {
         siri: renderSiriGlLoop,
         computerUse: renderComputerUseSwirlyBorder,
         gossamer: renderGossamerFilaments,
         orb: animateOrb,
         voice: renderPresenceVoiceWave,
-        decorative: () => { renderMicWave(); }
+        decorative: (now, quiet) => {
+          if (cardsWereVisible) sampleCardLoops(now);
+          renderMicWave(quiet ? 2 : 1);
+        }
       };
       function scheduleNext() {
         rafUsesNative = active.has('siri') || active.has('orb');
         rafId = rafUsesNative ? orbNativeRaf(visualFrame) : requestAnimationFrame(visualFrame);
       }
       function cancelCurrent() {
+        clearTimeout(wakeTimer); wakeTimer = null;
         if (rafId === null) return;
         if (rafUsesNative) orbNativeCaf(rafId); else cancelAnimationFrame(rafId);
         rafId = null;
@@ -4704,15 +5282,29 @@
       function visualFrame(timestamp) {
         rafId = null;
         if (document.hidden) { sync(); return; }
+        const quiet = cardsWereVisible && timestamp >= activeUntil && startupState === 'DASHBOARD' &&
+          damarState === 'IDLE' && !turnInFlight && !liveMicActive && !damarIsSpeaking &&
+          !isShuttingDown && !document.body.dataset.presenceTransition && !active.has('voice') &&
+          pulseWave < 0.01 && Math.abs(orbScale - targetOrbScale) < 0.01;
         for (const name of active) {
-          const budget = frameBudget[name];
+          // Voice/recording and transitions retain the full 60 Hz response.
+          const idleDock = name === 'siri' && siriSpectrumAmp < 0.001 && !liveMicActive &&
+            !damarIsSpeaking && !document.body.dataset.presenceTransition;
+          const background = quiet && (name === 'orb' || name === 'decorative');
+          const budget = idleDock ? 1000 / 30 : background ? 1000 / 10 : frameBudget[name];
           if (budget) {
             if (timestamp + 1.5 < nextJobFrame[name]) continue;
-            nextJobFrame[name] = Math.max(timestamp, nextJobFrame[name] + budget);
+            nextJobFrame[name] = Math.max(timestamp + budget - 1.5, nextJobFrame[name] + budget);
           }
-          jobs[name]();
+          jobs[name](timestamp, quiet);
         }
-        if (active.size) scheduleNext();
+        if (quiet && active.size && [...active].every(job => job === 'orb' || job === 'decorative')) {
+          const due = Math.min(...[...active].map(job => nextJobFrame[job]));
+          wakeTimer = setTimeout(() => {
+            wakeTimer = null;
+            if (active.size) scheduleNext();
+          }, Math.max(0, due - performance.now() - 12));
+        } else if (active.size) scheduleNext();
       }
       function sync() {
         const visible = !document.hidden;
@@ -4724,29 +5316,38 @@
           cardGraceUntil = performance.now() + 850;
           clearTimeout(graceTimer); graceTimer = setTimeout(() => { cardGraceUntil = 0; sync(); }, 850);
         }
+        if (cardsVisible && !cardsWereVisible) noteActivity();
+        if (!cardsVisible || !visible) cardLoops = null;
         cardsWereVisible = cardsVisible;
         const wanted = new Set();
         if (visible) {
           const inTransition = document.body.dataset.presenceTransition === 'active';
-          if ((!dashboard || inTransition) && siriGl && siriProg) wanted.add('siri');
-          if (cuActive) wanted.add('computerUse');
-          if (dashboard && !collapsed) wanted.add('gossamer');
+          // The dock class stays set while the island hides the orb.
+          const siriVisible = document.body.classList.contains('siri-dock-active') &&
+            !document.body.dataset.islandNotch;
+          if (siriVisible && siriGl && siriProg) wanted.add('siri');
+          // Hidden canvas layers must not burn renderer CPU. The
+          // synapse canvas is bounded to the filament region and
+          // cleared every frame; Notch/Orb keep it hidden and cleared.
+          if (cuActive && getComputedStyle(cuCanvas).display !== 'none') wanted.add('computerUse');
+          if (dashboard && !collapsed && getComputedStyle(synCanvas).display !== 'none') wanted.add('gossamer');
           if ((dashboard || inTransition) && !document.getElementById('orbSection').classList.contains('hidden')) wanted.add('orb');
           if (dashboard && !collapsed && document.getElementById('presenceVoiceHud').classList.contains('visible') && !document.getElementById('orbSection').classList.contains('hidden')) wanted.add('voice');
-          if (cardsVisible || performance.now() < cardGraceUntil) wanted.add('decorative');
+          if ((cardsVisible || performance.now() < cardGraceUntil) && getComputedStyle(micCanvas).display !== 'none') wanted.add('decorative');
         }
         if (active.has('computerUse') && !wanted.has('computerUse')) cuCtx.clearRect(0, 0, cuCanvas.width, cuCanvas.height);
         if (active.has('gossamer') && !wanted.has('gossamer')) synCtx.clearRect(0, 0, synCanvas.width, synCanvas.height);
         if (!active.has('decorative') && wanted.has('decorative')) nextJobFrame.decorative = 0;
         active.clear(); wanted.forEach(name => active.add(name));
         const wantNative = active.has('siri') || active.has('orb');
+        if (wakeTimer !== null) cancelCurrent();
         if (!active.size && rafId !== null) cancelCurrent();
         else if (active.size && (rafId === null || (wantNative && !rafUsesNative))) { cancelCurrent(); scheduleNext(); }
         document.body.classList.toggle('visuals-paused', !visible);
         document.body.classList.toggle('visual-cards-paused', !wanted.has('decorative'));
       }
       const observer = new MutationObserver(sync);
-      observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-startup-state'] });
+      observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-startup-state', 'data-island-notch', 'data-presence-transition'] });
       ['orbSection', 'presenceVoiceHud'].forEach(id => observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['class'] }));
       document.addEventListener('visibilitychange', sync);
       window.addEventListener('pagehide', () => {
@@ -4756,6 +5357,7 @@
       return { active, sync };
     })();
   </script>
-</body>
+<script id="damar-no-context-menu">document.addEventListener("contextmenu",e=>{if(e.target.tagName!=="INPUT"&&e.target.tagName!=="TEXTAREA")e.preventDefault();});</script>
+<script>document.addEventListener('scroll',e=>{const t=e.target;if(!t||!t.classList||t===document)return;t.classList.add('is-scrolling');clearTimeout(t._scrollHintTimer);t._scrollHintTimer=setTimeout(()=>t.classList.remove('is-scrolling'),700);},true);const scrollHoverSel='.ai-stream-text,.mod-content,.doc-viewer';document.addEventListener('mouseover',e=>{const t=e.target&&e.target.closest?e.target.closest(scrollHoverSel):null;if(t)t.classList.add('is-hovering');});document.addEventListener('mouseout',e=>{const t=e.target&&e.target.closest?e.target.closest(scrollHoverSel):null;if(t&&(!e.relatedTarget||!t.contains(e.relatedTarget)))t.classList.remove('is-hovering');});</script></body>
+<script>(function(){const ok=n=>n&&n.nodeType===1&&(n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1);const from=el=>{for(let n=el&&el.nodeType===1?el:null;n&&n!==document.body&&n!==document.documentElement;n=n.parentElement){if(ok(n))return n;}return null;};document.addEventListener('mouseover',e=>{const t=from(e.target);if(t)t.classList.add('is-hovering');});document.addEventListener('mouseout',e=>{const t=from(e.target);if(t&&(!e.relatedTarget||!t.contains(e.relatedTarget)))t.classList.remove('is-hovering');});})();</script>
 </html>
-

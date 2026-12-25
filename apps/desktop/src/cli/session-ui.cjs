@@ -27,22 +27,35 @@ function statusText(s, tr) {
 }
 const label = (s, tr) => [s.title, stamp(s.updatedAt), tail(s.cwd), s.model || '-', statusText(s, tr)].join(' · ');
 
-function listText(sessions, tr) {
+const clean = value => String(value || '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim();
+function listText(sessions, tr, width = process.stdout.columns || 120) {
   if (!sessions.length) return tr('Belum ada sesi tersimpan.', 'No saved sessions yet.');
-  const rows = sessions.map(s => `${s.sessionId.slice(0, 12)}  ${stamp(s.updatedAt)}  ${String(s.title).slice(0, 40).padEnd(40)}  ${(s.model || '-').slice(0, 28).padEnd(28)}  ${statusText(s, tr)}`);
+  if (width < 126) {
+    const clip = value => {
+      const chars = Array.from(clean(value));
+      return chars.length > width - 2 ? chars.slice(0, Math.max(1,width - 3)).join('') + '…' : chars.join('');
+    };
+    return [...sessions.flatMap(s => [
+      s.sessionId.slice(0,12) + '  ' + stamp(s.updatedAt),
+      '  ' + clip(s.title), '  ' + clip(statusText(s,tr) + ' · ' + (s.model || '—'))
+    ]), '', tr('Lanjutkan dengan ', 'Resume with ') + resumeCommand('<id>')].join('\n');
+  }
+  const rows = sessions.map(s => `${s.sessionId.slice(0, 12)}  ${stamp(s.updatedAt)}  ${clean(s.title).slice(0, 40).padEnd(40)}  ${clean(s.model || '-').slice(0, 28).padEnd(28)}  ${statusText(s, tr)}`);
   return [tr('ID            Diperbarui        Judul                                     Model                         Status', 'ID            Updated           Title                                     Model                         Status'), ...rows, '',
     tr('Lanjutkan dengan: ', 'Resume with: ') + resumeCommand('<id>')].join('\n');
 }
 
 function createSessionUI({ rl, history, tr, print, updateHud, isBusy }) {
-  let synced = 0, titled = false;
+  const synced = new WeakSet();
+  let titled = false;
   const sync = () => {
     if (!history?.id || !Array.isArray(rl.messages)) return;
-    if (rl.messages.length < synced) synced = 0;  // `clear` empties the visible transcript; Core keeps the history
-    for (; synced < rl.messages.length; synced++) {
-      const m = rl.messages[synced];
+    // The renderer shifts old messages out at 200 rows; length is not a cursor.
+    for (const m of rl.messages) {
+      if (synced.has(m)) continue;
       if (m.pending) break;  // a response still streaming is journaled once it is complete
       history.record({ type: 'MESSAGE', role: m.role === 'user' ? 'user' : 'assistant', text: String(m.text) });
+      synced.add(m);
       if (m.role === 'user' && !titled) { titled = true; history.record({ type: 'TITLE', title: String(m.text).slice(0, 60) }); }
     }
   };
@@ -53,7 +66,7 @@ function createSessionUI({ rl, history, tr, print, updateHud, isBusy }) {
     if (waiting) { waiting = false; rl.notice = null; }
     rl.messages.length = 0;
     for (const m of detail.conversation) rl.messages.push({ role: m.role, text: m.text });
-    synced = rl.messages.length; titled = true; rl.scroll = 0;
+    rl.messages.forEach(m => synced.add(m)); titled = true; rl.scroll = 0;
     rl.usage = { snapshot: () => ({ ...detail.usage }) };
     updateHud('subagent', { state: 'READ_ONLY', namespace: 'subagent', runs: detail.subagents });
     const parts = [tr('Sesi dilanjutkan: ', 'Session resumed: ') + detail.title + ' (' + detail.messages + tr(' pesan).', ' messages).')];
@@ -80,9 +93,14 @@ function createSessionUI({ rl, history, tr, print, updateHud, isBusy }) {
     sync();
     const previous = history.id;
     try {
-      if (previous) await history.close();
+      if (previous && !await history.close()) {
+        print(tr('Sesi belum tersimpan. Periksa koneksi Core lalu coba pindah lagi.',
+          'Session not saved. Check the Core connection before switching again.'));
+        return;
+      }
       restore(await history.attach(id, { onWait: waitNotice }));
     } catch (error) {
+      if (waiting) { waiting = false; rl.notice = null; }
       print(tr('Tidak dapat membuka sesi itu: ', 'Could not open that session: ') + error.message);
       if (previous && !history.id) try { restore(await history.attach(previous)); } catch (again) { failNotice(again); }
     }
@@ -111,7 +129,7 @@ function createSessionUI({ rl, history, tr, print, updateHud, isBusy }) {
       const id = history.id;
       if (!id) return tr('Sesi ini tidak disimpan.', 'This session was not saved.');
       const summary = await history.close(), lines = [];
-      if (!summary) lines.push(tr('Sesi mungkin belum tersimpan lengkap: Core tidak menjawab (', 'The session may not be fully saved: Core did not respond (') + (history.lastError || 'NO_RESPONSE') + ').');
+      if (!summary || summary.unsaved) lines.push(tr('Sesi mungkin belum tersimpan lengkap: Core tidak menjawab (', 'The session may not be fully saved: Core did not respond (') + (history.lastError || 'NO_RESPONSE') + ').');
       else lines.push(tr('Sesi tersimpan.', 'Session saved.'));
       if (interrupted) lines.push(tr('Operasi ', 'Operation ') + interrupted.command + tr(' dihentikan saat keluar; hasil akhirnya tidak terkonfirmasi.', ' was stopped on exit; its final outcome is not confirmed.'));
       if (summary?.activeSubagentRuns) lines.push(tr(summary.activeSubagentRuns + ' run sub-agent masih diproses oleh Core. Hasilnya terlihat setelah sesi dilanjutkan.', summary.activeSubagentRuns + ' sub-agent run(s) are still processing in Core. Results are visible after you resume.'));

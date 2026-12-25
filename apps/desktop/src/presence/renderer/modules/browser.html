@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DAMAR BROWSER | Organ Browser Damar</title>
+  <link rel="stylesheet" href="/modules/module-shell.css" />
+  <style>
+    html, body { height: 100%; overflow: hidden; }
+    .bw-wrap { display: flex; flex-direction: column; height: 100vh; min-height: 0; padding: 8px 10px 10px; gap: 6px; }
+    .bw-bar { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; padding: 6px 8px; border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel-bg); min-width: 0; }
+    .bw-btn { background: rgba(20, 19, 24, 0.9); color: var(--text-primary); border: 1px solid var(--panel-border); border-radius: 7px; padding: 5px 9px; font-size: 11px; cursor: pointer; font-family: inherit; flex-shrink: 0; }
+    .bw-btn:hover:not(:disabled) { border-color: var(--panel-border-bright); color: var(--gold-pale); }
+    .bw-btn:disabled { opacity: 0.45; cursor: default; }
+    .bw-btn.primary { background: linear-gradient(180deg, rgba(212, 175, 55, 0.32), rgba(179, 135, 40, 0.22)); border-color: rgba(229, 193, 88, 0.6); color: var(--gold-pale); }
+    .bw-url { flex: 1; min-width: 100px; background: rgba(8, 9, 12, 0.82); color: var(--text-primary); border: 1px solid var(--panel-border); border-radius: 7px; padding: 6px 9px; font-size: 12px; font-family: var(--font-mono); outline: none; }
+    .bw-url:focus { border-color: var(--gold-imperial); }
+    .bw-notice { max-width: 230px; min-width: 0; font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bw-notice.warn { color: var(--gold-pale); }
+    .bw-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; padding: 0 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
+    .bw-tabs::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    .bw-tab { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 190px; padding: 3px 4px 3px 8px; border-radius: 7px; border: 1px solid var(--panel-border); background: rgba(15, 14, 19, 0.86); color: var(--text-secondary); font-size: 10.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bw-tab.active { color: var(--gold-pale); border-color: rgba(229, 193, 88, 0.62); background: rgba(38, 32, 18, 0.72); }
+    .bw-tab .bw-x { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 12px; line-height: 1; padding: 0 3px; }
+    .bw-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
+    .bw-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; border: 1px solid var(--panel-border); border-radius: 10px; overflow: hidden; background: radial-gradient(120% 140% at 20% 0%, rgba(212, 175, 55, 0.08), transparent 55%), linear-gradient(160deg, #0d0d11 0%, #070709 100%); }
+    .bw-stage .ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--text-secondary); font-size: 12px; }
+    .bw-stage .ph strong { color: var(--gold-pale); font-size: 13px; letter-spacing: 0.02em; }
+  </style>
+</head>
+<body>
+  <div class="bw-wrap">
+    <div class="bw-bar">
+      <button class="bw-btn" id="bwBack" title="Kembali">&#8592;</button>
+      <button class="bw-btn" id="bwFwd" title="Maju">&#8594;</button>
+      <button class="bw-btn" id="bwReload" title="Muat ulang">&#8635;</button>
+      <input class="bw-url" id="bwUrl" type="text" spellcheck="false" placeholder="https://..." />
+      <button class="bw-btn primary" id="bwGo">Buka</button>
+      <span class="bw-notice" id="bwNotice" hidden></span>
+      <button class="bw-btn" id="bwTakeover" disabled>Ambil Alih</button>
+      <button class="bw-btn" id="bwClose" disabled>Tutup</button>
+    </div>
+    <div class="bw-tabs" id="bwTabs"></div>
+    <div class="bw-main">
+      <div class="bw-stage" id="bwStage">
+        <div class="ph" id="bwPh">
+          <strong>Panel Browser Damar</strong>
+          <span id="bwPhMsg">Masukkan URL atau minta Damar membuka halaman. Halaman tampil langsung di panel ini.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/modules/module-shell.js"></script>
+  <script>
+    'use strict';
+    const { esc } = window.DamarModuleShell;
+    const $ = id => document.getElementById(id);
+    let state = { open: false, url: '', title: '', tabs: [], active: 0, takeover: false, visible: false, lastError: '' };
+    let panelSent = false;
+    let lastPanelSig = '';
+    let urlFocused = false;
+    let noticeTimer = 0;
+
+    async function api(path, method, body) {
+      const res = await fetch(path, {
+        method: method || 'GET', cache: 'no-store',
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const j = await res.json().catch(() => ({}));
+      const d = j && j.data !== undefined ? j.data : j;
+      if (!res.ok || (d && d.error)) throw new Error((d && d.error) || ('HTTP ' + res.status));
+      return d;
+    }
+
+    function setMsg(text, warn) {
+      const t = String(text || '');
+      const notice = $('bwNotice');
+      if (notice) {
+        notice.textContent = t;
+        notice.hidden = !t;
+        notice.classList.toggle('warn', Boolean(warn));
+      }
+      clearTimeout(noticeTimer);
+      if (t && !warn) noticeTimer = setTimeout(() => { if (notice) { notice.hidden = true; notice.textContent = ''; } }, 4500);
+    }
+
+    function stageRect() {
+      const r = $('bwStage').getBoundingClientRect();
+      let ox = 0, oy = 0;
+      try {
+        const fe = window.frameElement;
+        if (fe) { const fr = fe.getBoundingClientRect(); ox = fr.left; oy = fr.top; }
+      } catch (e) {}
+      return { x: Math.round(ox + r.left), y: Math.round(oy + r.top), w: Math.round(r.width), h: Math.round(r.height) };
+    }
+
+    async function pushPanel(visible) {
+      try {
+        const stageEl = $('bwStage');
+        if (!stageEl) return;
+        const r = stageRect();
+        const shown = stageEl.getClientRects().length > 0 && r.w > 0 && r.h > 0;
+        const hasTabs = Array.isArray(state.tabs) && state.tabs.length > 0;
+        const vis = Boolean(visible) && !document.hidden && panelSent && shown && (Boolean(state.open) || hasTabs);
+        const sig = [r.x, r.y, r.w, r.h, vis ? 1 : 0].join(',');
+        if (sig === lastPanelSig) return;
+        lastPanelSig = sig;
+        await api('/api/r9/browser/panel', 'POST', { x: r.x, y: r.y, w: r.w, h: r.h, visible: vis, rectSet: true });
+      } catch (e) {}
+    }
+
+    function render() {
+      const open = Boolean(state.open);
+      $('bwTakeover').textContent = state.takeover ? 'Kembalikan ke Damar' : 'Ambil Alih';
+      $('bwTakeover').disabled = !open;
+      $('bwClose').disabled = !open;
+      if (!urlFocused && state.url) $('bwUrl').value = state.url;
+      const tabs = Array.isArray(state.tabs) ? state.tabs : [];
+      $('bwTabs').innerHTML = tabs.map((t, i) =>
+        `<span class="bw-tab${i === state.active ? ' active' : ''}" data-i="${i}" title="${esc(t.url)}">${esc(t.title || t.url || ('Tab ' + (i + 1)))}<button class="bw-x" data-close="${i}" title="Tutup tab">&#215;</button></span>`
+      ).join('') + `<button class="bw-btn" id="bwNewTab" title="Tab baru dari URL di kolom alamat">+ Tab</button>`;
+      $('bwPh').style.display = open ? 'none' : 'flex';
+      if (!open) $('bwPhMsg').textContent = (state.lastError ? ('Percobaan terakhir: ' + state.lastError + '. ') : '') +
+        'Masukkan URL atau minta Damar membuka halaman. Halaman tampil langsung di panel ini.';
+    }
+
+    async function refresh() {
+      if (!panelSent || document.hidden || refreshing) return;
+      refreshing = true;
+      try {
+        const next = await api('/api/r9/browser/state');
+        if (!panelSent || document.hidden) return;
+        if (next && JSON.stringify(next) !== JSON.stringify(state)) { state = next; render(); }
+        await pushPanel(true);
+      } catch (e) { lastPanelSig = ''; }
+      finally { refreshing = false; }
+    }
+
+    async function act(op, body) {
+      try {
+        const r = await api('/api/r9/browser/' + op, 'POST', body || {});
+        if (r && r.open !== undefined) { state = r; render(); pushPanel(true); }
+        return r;
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        const friendly = /SELF_TARGET/i.test(msg) ? 'Browser Damar tidak boleh memuat Core atau Presence Damar sendiri.' : msg;
+        setMsg('Gagal: ' + friendly, true);
+        return { ok: false, error: msg };
+      }
+    }
+
+    function openUrl() {
+      const u = $('bwUrl').value.trim();
+      if (!u) { setMsg('URL kosong.'); return; }
+      setMsg('Membuka ' + u + '...');
+      act('open', { url: u }).then(r => {
+        if (r && r.open) { setMsg('Halaman dibuka di panel.'); lastPanelSig = ''; pushPanel(true); }
+      });
+    }
+
+    $('bwGo').onclick = openUrl;
+    $('bwUrl').addEventListener('focus', () => { urlFocused = true; });
+    $('bwUrl').addEventListener('blur', () => { urlFocused = false; });
+    $('bwUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openUrl(); } });
+    $('bwBack').onclick = () => act('back');
+    $('bwFwd').onclick = () => act('forward');
+    $('bwReload').onclick = () => act('reload');
+    $('bwClose').onclick = () => act('close').then(() => { setMsg('Browser ditutup.'); lastPanelSig = ''; pushPanel(false); });
+    $('bwTakeover').onclick = () => act(state.takeover ? 'release' : 'takeover').then(() => {
+      setMsg(state.takeover ? 'Owner memegang kendali. Klik dan ketik langsung di halaman; sesi dan isian tetap.' : 'Damar kembali memegang kendali.');
+    });
+    $('bwTabs').addEventListener('click', e => {
+      const cx = e.target.closest('[data-close]');
+      if (cx) { e.stopPropagation(); act('tab-close', { index: Number(cx.dataset.close) }).then(() => { lastPanelSig = ''; refresh(); }); return; }
+      if (e.target.closest('#bwNewTab')) {
+        const u = $('bwUrl').value.trim() || 'https://example.com';
+        act('tab-new', { url: u }).then(() => { setMsg('Tab baru dibuka.'); lastPanelSig = ''; refresh(); });
+        return;
+      }
+      const tb = e.target.closest('.bw-tab');
+      if (tb) act('tab-switch', { index: Number(tb.dataset.i) }).then(() => { lastPanelSig = ''; refresh(); });
+    });
+
+    let refreshing = false, poll = null;
+    function setPanelActive(active) {
+      panelSent = active;
+      clearInterval(poll);
+      poll = null;
+      lastPanelSig = '';
+      if (active && !document.hidden) {
+        refresh();
+        poll = setInterval(refresh, 1800);
+      } else pushPanel(false);
+    }
+    const ro = new ResizeObserver(() => pushPanel(true));
+    ro.observe($('bwStage'));
+    window.addEventListener('resize', () => pushPanel(true));
+    window.addEventListener('scroll', () => pushPanel(true), { passive: true });
+    window.addEventListener('message', ev => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && ev.data.type === 'damar-module-teardown') { setPanelActive(false); }
+      if (ev.data && ev.data.type === 'damar-module-data') { if (!panelSent) setPanelActive(true); }
+    });
+    document.addEventListener('visibilitychange', () => setPanelActive(panelSent));
+    window.addEventListener('pagehide', () => setPanelActive(false));
+    window.addEventListener('pageshow', () => { if (!panelSent) setPanelActive(true); });
+    setPanelActive(true);
+  </script>
+</body>
+</html>

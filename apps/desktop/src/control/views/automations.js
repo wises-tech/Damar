@@ -13,14 +13,14 @@
 // Categories without
 // real records render their honest empty state; nothing here is simulated.
 // UI language follows the shared CLI language setting
-// (GET /api/r9/cli/settings, cli.language; null -> English).
+// (GET /api/r9/cli/settings, cli.language; null -> Indonesian).
 (function (root) {
   'use strict';
-  var ot = { data: null, error: null, loading: false, lastLoad: 0, lang: 'en', busy: false, notice: null, noticeOk: false };
+  var ot = { data: null, error: null, loading: false, lastLoad: 0, lang: 'id', busy: false, notice: null, noticeOk: false };
   var H = null;
 
   var STR = {
-    en: { subtitle: 'The scheduled daily brief in the canonical daemon, read live from Core.',
+    en: { title: 'Automations', subtitle: 'The scheduled daily brief in the canonical daemon, read live from Core.',
       loading: 'Loading from Core…', briefPanel: 'Daily WhatsApp brief', status: 'Status', active: 'Active', inactive: 'Inactive',
       schedule: 'Daily schedule', atTime: 'at %s', lastProcessed: 'Last brief day processed', never: 'Never yet',
       scheduler: 'Daemon scheduler', running: 'Running', notRunning: 'Not running', readAt: 'Read at',
@@ -34,7 +34,7 @@
       when: 'Time', outcome: 'Outcome', recipients: 'Recipients', size: 'Brief size', chars: '%s characters',
       ocCompleted: 'Delivered', ocUnknown: 'Unknown',
       writePanel: 'Brief settings', enabledLabel: 'Daily brief active', timeLabel: 'Brief time', save: 'Save', runNow: 'Run now', savedOk: 'Saved. The daemon scheduler applies the new schedule from its next tick, with no daemon restart.', runOk: 'Brief run finished with governed outcome %s. Its record is in the brief history below.', writeDown: 'Settings cannot be changed right now: ', actionFailed: 'The action did not complete.' },
-    id: { subtitle: 'Brief harian terjadwal di daemon kanonis, dibaca langsung dari Core.',
+    id: { title: 'Otomasi', subtitle: 'Brief harian terjadwal di daemon kanonis, dibaca langsung dari Core.',
       loading: 'Memuat dari Core…', briefPanel: 'Brief harian WhatsApp', status: 'Status', active: 'Aktif', inactive: 'Nonaktif',
       schedule: 'Jadwal harian', atTime: 'pukul %s', lastProcessed: 'Hari brief terakhir diproses', never: 'Belum pernah',
       scheduler: 'Penjadwal daemon', running: 'Berjalan', notRunning: 'Tidak berjalan', readAt: 'Dibaca pada',
@@ -57,7 +57,7 @@
   function load() {
     if (!H || ot.loading) return;
     ot.loading = true;
-    H.get('/api/r9/cli/settings').then(function (r) { ot.lang = r.ok && r.data && r.data.cli && r.data.cli.language === 'id' ? 'id' : 'en'; });
+    H.get('/api/r9/cli/settings').then(function (r) { ot.lang = r.ok && r.data && r.data.cli && r.data.cli.language === 'en' ? 'en' : 'id'; });
     H.get('/api/r9/otomasi').then(function (r) {
       ot.loading = false; ot.lastLoad = Date.now();
       if (r.ok && r.data) { ot.data = r.data; ot.error = null; } else ot.error = r.error || ('HTTP ' + r.status);
@@ -129,8 +129,8 @@
     H = helpers;
     bindActions();
     if (Date.now() - ot.lastLoad > 15000) load();
-    var head = H.pageHeader('WORKSPACE • SCHEDULED WORK', 'Otomasi', T('subtitle'));
-    if (!ot.data) return head + H.panel('Otomasi', ot.error ? H.statusBadgeHtml('UNAVAILABLE', 'Core · ' + ot.error) : '<div style="font-size:12px;color:var(--text-muted);">' + esc(T('loading')) + '</div>', { span: 12 });
+    var head = H.pageHeader('WORKSPACE • SCHEDULED WORK', T('title'), T('subtitle'));
+    if (!ot.data) return head + H.panel(T('title'), ot.error ? H.statusBadgeHtml('UNAVAILABLE', 'Core · ' + ot.error) : '<div style="font-size:12px;color:var(--text-muted);">' + esc(T('loading')) + '</div>', { span: 12 });
     var d = ot.data;
     var html = head;
     if (d.available) {
@@ -160,7 +160,7 @@
       ]), { span: 5, badge: H.statusBadgeHtml(st.enabled ? 'READY' : 'NOT_AVAILABLE', st.enabled ? T('active') : T('inactive')) });
     } else {
       html += H.panel(T('briefPanel'), '<div style="font-size:12.5px;color:var(--text-secondary);">' + esc(reasonText(d.reason)) + '</div>',
-        { span: 5, badge: H.statusBadgeHtml('UNAVAILABLE', 'Otomasi') });
+        { span: 5, badge: H.statusBadgeHtml('UNAVAILABLE', T('title')) });
     }
     html += H.panel(T('writePanel'), writePanelHtml(d), { span: 7 });
     var histBody;
@@ -172,7 +172,7 @@
     return html + '</div>';
   }
 
-  var def = { label: 'Otomasi', render: render };
+  var def = { label: 'Automations', render: render };
   if (root.DamarControl && root.DamarControl.registerView) root.DamarControl.registerView('automations', def);
   if (typeof module !== 'undefined' && module.exports) module.exports = { def: def, state: ot, STR: STR };
 })(typeof window !== 'undefined' ? window : globalThis);

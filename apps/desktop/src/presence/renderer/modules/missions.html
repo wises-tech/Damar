@@ -377,6 +377,8 @@
       white-space: nowrap;
     }
     .sub-text-box {
+      pointer-events: auto;
+      cursor: pointer;
       max-width: 768px;
       padding: 8px 16px;
       background: rgba(8, 8, 12, 0.78);
@@ -391,6 +393,11 @@
       color: var(--amber-50);
       line-height: 1.55;
       min-height: 24px;
+      max-height: 66px;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
     }
 
     /* ---- BOTTOM LETTERBOX BAR ---- */
@@ -1784,31 +1791,50 @@
     }
 
     function stopStreaming() {
-      clearInterval(state.streamTimer);
+      clearTimeout(state.streamTimer); clearInterval(state.streamTimer);
       state.streamTimer = null;
     }
 
+    // Cinematic subtitle cues: a long Pandawa speech is shown as short
+    // rotating cues (max ~110 chars, 3 lines), never accumulated on the
+    // 3D stage. Full text stays in the log drawer; clicking the
+    // subtitle opens it.
+    function subtitleCues(fullText) {
+      const clean = String(fullText || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+      const cues = [];
+      for (const sent of sentences) {
+        let rest = sent.trim();
+        while (rest.length > 110) {
+          let cut = rest.lastIndexOf(' ', 110);
+          if (cut < 40) cut = 110;
+          cues.push(rest.slice(0, cut).trim());
+          rest = rest.slice(cut).trim();
+        }
+        if (rest) cues.push(rest);
+      }
+      return cues;
+    }
     function streamSubtitleText(fullText) {
       stopStreaming();
       const subEl = document.getElementById('sub-text');
-      const words = String(fullText || '').trim().split(/\s+/).filter(Boolean);
-      if (!words.length) {
-        subEl.textContent = '';
-        return;
-      }
-      if (state.isPaused) {
-        subEl.textContent = fullText;
-        return;
-      }
+      const cues = subtitleCues(fullText);
+      if (!cues.length) { subEl.textContent = ''; return; }
       let idx = 0;
-      subEl.textContent = '';
-      const stepMs = Math.max(32, Math.round(68 / state.speedMult));
-      state.streamTimer = setInterval(() => {
-        if (state.isPaused) return;
-        idx++;
-        subEl.textContent = words.slice(0, idx).join(' ');
-        if (idx >= words.length) stopStreaming();
-      }, stepMs);
+      const show = () => {
+        subEl.textContent = cues[idx] + (cues.length > 1 ? `  (${idx + 1}/${cues.length})` : '');
+      };
+      show();
+      if (cues.length === 1) return;
+      const tick = () => {
+        if (state.isPaused) { state.streamTimer = setTimeout(tick, 600); return; }
+        idx = (idx + 1) % cues.length;
+        show();
+        const dwell = Math.max(2200, Math.min(5200, cues[idx].length * 55)) / (state.speedMult || 1);
+        state.streamTimer = setTimeout(tick, dwell);
+      };
+      state.streamTimer = setTimeout(tick, Math.max(2200, Math.min(5200, cues[0].length * 55)) / (state.speedMult || 1));
     }
 
     function getSelectedCase() {
@@ -2276,9 +2302,16 @@
       renderStageStepper();
       updateTelemetryChips();
       renderGateBanner();
-      renderHistoryDrawer();
-      renderDossierDrawer();
-      renderLogDrawer();
+      // Rebuilding every drawer on each poll with long speeches caused
+      // layout thrash and Not Responding. Only rebuild when content
+      // actually changed.
+      const drawerKey = [state.stream.length, state.stream[state.stream.length-1]?.id || '', m.council?.history?.length || 0, m.council?.dossier?.literature?.length || 0, m.council?.dossier?.hypotheses?.length || 0, state.selectedCaseId || ''].join('|');
+      if (state._drawerKey !== drawerKey) {
+        state._drawerKey = drawerKey;
+        renderHistoryDrawer();
+        renderDossierDrawer();
+        renderLogDrawer();
+      }
 
       if (state.stream.length > 0) {
         const latest = state.stream[state.stream.length - 1];
@@ -2493,6 +2526,7 @@
       document.getElementById('btn-drawer-history').addEventListener('click', () => openDrawer('drawer-history'));
       document.getElementById('btn-drawer-dossier').addEventListener('click', () => openDrawer('drawer-dossier'));
       document.getElementById('btn-drawer-log').addEventListener('click', () => openDrawer('drawer-log'));
+      document.querySelector('.sub-text-box')?.addEventListener('click', () => openDrawer('drawer-log'));
       document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
         btn.addEventListener('click', closeAllDrawers);
       });

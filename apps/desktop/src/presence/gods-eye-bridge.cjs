@@ -68,7 +68,7 @@ function rewriteFramingHeaders(headers) {
   let csp = out['content-security-policy'];
   if (typeof csp === 'string') {
     if (/frame-ancestors/.test(csp)) {
-      csp = csp.replace(/frame-ancestors[^;]*/, "frame-ancestors 'self' damar-presence:");
+      csp = csp.replace(/frame-ancestors[^;]*/, "frame-ancestors 'self' damar-presence: http://127.0.0.1:29623");
     }
     // OE-25b: the app CSP (script-src 'self' 'unsafe-eval', no unsafe-inline)
     // silently blocks the injected Damar icon and credit script. Allow inline
@@ -109,6 +109,8 @@ const BRAND_REPLACEMENTS = [
   ["God's Eye", 'Mata Dewa'],
   ['Gods Eye View', 'Mata Dewa View'],
   ['Gods Eye', 'Mata Dewa'],
+  ['GEV Stories', 'Cerita Mata Dewa'],
+  ['GEV Story', 'Cerita Mata Dewa'],
 ];
 function applyBrand(text) {
   let out = text;
@@ -185,8 +187,8 @@ const TUPLE_REPLACEMENTS = [
   ['14 165 233', '224 169 62'],
   ['6 182 212', '224 169 62'],
 ];
-const REWRITABLE_TYPE = /text\/html|text\/css|javascript|image\/svg\+xml|application\/json|text\/plain/;
-const REWRITE_MAX_BYTES = 6 * 1024 * 1024;
+const REWRITABLE_TYPE = /text\/html|text\/css|javascript|image\/svg\+xml|application\/json|application\/manifest\+json|text\/plain/;
+const REWRITE_MAX_BYTES = 16 * 1024 * 1024;
 
 // OE-25 (owner 2026-12-01): exhaustive palette enforcement. Any saturated
 // color whose hue sits outside the gold (18-58 deg) and red (345-14 deg)
@@ -318,7 +320,7 @@ function loadIdCamerasPack() {
 function normalizeIdCameraSource(item) {
   const name = String(item.name || item.id || '').trim();
   const upperCode = name.toUpperCase();
-  const code = upperCode.length > 28 ? `${upperCode.slice(0, 27)}…` : upperCode;
+  const code = upperCode.length > 28 ? `${upperCode.slice(0, 27)}â€¦` : upperCode;
   const rawFeed = String(item.feedType || '').toLowerCase();
   const feedType = rawFeed === 'hls' || rawFeed === 'mjpeg' || rawFeed === 'mp4' || rawFeed === 'image'
     ? rawFeed
@@ -502,9 +504,9 @@ function rewriteBodyText(text) {
 // emptied by the injected script (owner order 2026-12-02). Tagline subtitle
 // hidden.
 const DAMAR_SKIN_CSS = '<style id="damar-skin">'
-  + ':root{--accent:#f2c14e!important;--accent-dim:rgba(242,193,78,.15)!important;--accent-glow:rgba(242,193,78,.4)!important;--glass-bg:rgba(15,11,5,.78)!important;--glass-border:rgba(242,193,78,.16)!important;--glass-border-hover:rgba(242,193,78,.34)!important;--scroll-thumb:rgba(242,193,78,.46)!important;--bg-dark:#0a0703!important;--menu-bg:#171106!important;--dock-label-color:rgba(247,220,160,.72)!important}'
+  + ':root{--bg-obsidian:#070709;--bg-carbon:#0d0d11;--gold-bright:#f9e498;--gold-champagne:#e5c158;--gold-metallic:#d4af37;--gold-amber:#b38728;--text-ivory:#faf6ee;--text-muted:#a69d8e;--text-dim:#6e6659;--accent:#e5c158!important;--accent-dim:rgba(212,175,55,.15)!important;--accent-glow:rgba(212,175,55,.4)!important;--glass-bg:rgba(14,13,18,.92)!important;--glass-strong:linear-gradient(160deg,#131217 0%,#0a0a0d 55%,#060608 100%)!important;--glass-border:rgba(212,175,55,.20)!important;--glass-border-hover:rgba(249,228,152,.5)!important;--assistant-glass:rgba(14,13,18,.92)!important;--assistant-glass-border:rgba(212,175,55,.20)!important;--scroll-thumb:rgba(212,175,55,.46)!important;--bg-dark:#070709!important;--menu-bg:#0d0d11!important;--text-primary:#faf6ee!important;--text-secondary:#a69d8e!important;--text-dim:rgba(110,102,89,.85)!important;--dock-label-color:rgba(166,157,142,.9)!important;--panel-radius:12px!important;--cockpit-accent:#e5c158!important;--cockpit-subject-panel:rgba(7,7,9,.82)!important;--gev-field-background:#0d0d11!important;--gev-field-border-color:rgba(212,175,55,.35)!important;--gev-field-color:#faf6ee!important;--gev-guide-accent:#b38728!important;--gev-guide-accent-soft:rgba(179,135,40,.5)!important;--font-sans:"Segoe UI Variable Display","Segoe UI",-apple-system,BlinkMacSystemFont,sans-serif!important;--font-mono:"Cascadia Code","Consolas",monospace!important}'
   + '.scene-text-holdout{display:none!important}'
-  + '::selection{background:rgba(242,193,78,.35)}'
+  + '::selection{background:rgba(212,175,55,.35)}'
   // Owner order 2026-12-03: upstream parks the Stories button at bottom:-30px,
   // so it renders half off-screen below the language picker. Static fallback:
   // horizontal row left of the locale pill; the layout script injected with
@@ -525,7 +527,7 @@ const DAMAR_SKIN_CSS = '<style id="damar-skin">'
   + '#right-context-rail{width:250px!important;max-width:36vw!important}'
   + '#data-panel,#global-context-panel{width:100%!important;min-width:0!important}'
   + '}'
-  + '.damar-ic{display:inline-flex;align-items:center;justify-content:center;color:#f2c14e;vertical-align:-0.18em}'
+  + '.damar-ic{display:inline-flex;align-items:center;justify-content:center;color:#e5c158;vertical-align:-0.18em}'
   + '.damar-ic svg{width:1.15em;height:1.15em;flex:none}'
   + 'img[src*="logo.svg"]{object-fit:contain!important}'
   + '</style>';
@@ -4666,34 +4668,194 @@ function createBusDataFetcher(opts = {}) {
   return { get };
 }
 
+// Mata Dewa key wiring (2026-12-22). One registry maps each DPAPI vault id
+// to the exact env name the upstream layer reads, and records which side of
+// the wire the value may live on:
+// - exposure 'server': secret. It is injected only into the Vite child
+//   process env, where upstream server providers read process.env at
+//   runtime. It must never reach the browser bundle: none of these names
+//   carries a VITE_ prefix and upstream build/vite.js defines only the
+//   client tokens below into import.meta.env.
+// - exposure 'client': public-by-design client token (upstream
+//   keySetupCore clientExposed, SECURITY.md). Upstream injects it into the
+//   bundle through Vite define, which happens at build time or on the dev
+//   server. With a prebuilt dist served by vite preview, setting the env
+//   alone does not rewrite the bundle; the probe below reports that
+//   honestly instead of claiming the layer is live.
+// Vault ids are matadewa-<feed> (key-store id charset), with aliases for
+// names an installer might reasonably have used. Values are never logged,
+// returned, or written to disk by this bridge.
+const MATADEWA_VAULT_ENV = Object.freeze([
+  { id: 'fires', label: 'NASA FIRMS', layer: 'local-firms', env: 'FIRMS_MAP_KEY', vaultIds: ['matadewa-fires'], exposure: 'server', required: true },
+  { id: 'traffic', label: 'TomTom Traffic', layer: 'traffic', env: 'TOMTOM_API_KEY', vaultIds: ['matadewa-traffic'], exposure: 'server', required: true },
+  { id: 'openaq', label: 'OpenAQ', layer: 'air-quality', env: 'OPENAQ_API_KEY', vaultIds: ['matadewa-openaq'], exposure: 'server', required: true },
+  { id: 'aisstream', label: 'AISStream', layer: 'vessels', env: 'AISSTREAM_API_KEY', vaultIds: ['matadewa-aisstream', 'matadewa-vessels'], exposure: 'server', required: true },
+  { id: 'mapillary', label: 'Mapillary', layer: 'street-level', env: 'MAPILLARY_CLIENT_TOKEN', vaultIds: ['matadewa-mapillary', 'matadewa-street-level'], exposure: 'client', required: true, note: 'client token by design; server tile proxy also reads it at runtime' },
+  { id: 'cesium-ion', label: 'Cesium Ion', layer: 'map-stacks-terrain', env: 'CESIUM_ION_TOKEN', vaultIds: ['matadewa-cesium-ion', 'matadewa-cesium'], exposure: 'client', required: true, note: 'client token by design; Bing imagery, world terrain, ion-hosted 3D' },
+  { id: 'worldnews', label: 'World News API', layer: 'news', env: 'WORLDNEWSAPI_KEY', vaultIds: ['matadewa-worldnews', 'matadewa-world-news', 'matadewa-news'], exposure: 'server', required: true },
+  { id: 'github', label: 'GitHub', layer: 'ghostmaps', env: 'GITHUB_TOKEN', vaultIds: ['matadewa-github'], exposure: 'server', required: false, note: 'optional; raises GitHub REST rate limit, layer works keyless' },
+  { id: 'ontario-511', label: 'Ontario 511', layer: 'cctv-ontario', env: 'ONTARIO_511_API_KEY', vaultIds: ['matadewa-ontario-511', 'matadewa-ontario511', 'matadewa-ontario'], exposure: 'server', required: true },
+  { id: 'tfl', label: 'TfL JamCams', layer: 'cctv-tfl', env: 'TFL_APP_KEY', vaultIds: ['matadewa-tfl', 'matadewa-tfl-london'], exposure: 'server', required: false, note: 'optional; JamCams work keyless, key only raises rate limit' },
+]);
+
+// The vault has two historical homes: Electron wrote
+// %LOCALAPPDATA%\DAMAR\provider-keys, Rust Core writes
+// %APPDATA%\Damar\provider-keys (data_dir). Reading only one silently
+// misses keys installed through the other surface, so search both (plus an
+// explicit DAMAR_KEY_STORE override), newest blob first.
+function mataDewaVaultDirs() {
+  const dirs = [];
+  const push = d => { if (d && !dirs.includes(d)) dirs.push(d); };
+  if (process.env.DAMAR_KEY_STORE && path.isAbsolute(process.env.DAMAR_KEY_STORE)) push(process.env.DAMAR_KEY_STORE);
+  if (process.env.APPDATA) push(path.join(process.env.APPDATA, 'Damar', 'provider-keys'));
+  push(path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DAMAR', 'provider-keys'));
+  return dirs;
+}
+
+function mataDewaPython() {
+  if (process.env.DAMAR_PYTHON && path.isAbsolute(process.env.DAMAR_PYTHON)) return process.env.DAMAR_PYTHON;
+  for (const dir of String(process.env.PATH || '').split(';')) {
+    if (!dir || /WindowsApps/i.test(dir)) continue;
+    const exe = path.join(dir, 'python.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return null;
+}
+
+// Decrypt one vault id from whichever vault home holds it. Returns the
+// plaintext or null; callers must never log or return the value itself.
 function loadVaultSecret(id) {
   try {
-    const ksDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DAMAR', 'provider-keys');
-    let python = process.env.DAMAR_PYTHON && path.isAbsolute(process.env.DAMAR_PYTHON) ? process.env.DAMAR_PYTHON : null;
-    if (!python) {
-      for (const dir of String(process.env.PATH || '').split(';')) {
-        if (!dir || /WindowsApps/i.test(dir)) continue;
-        const exe = path.join(dir, 'python.exe');
-        if (fs.existsSync(exe)) { python = exe; break; }
-      }
+    const candidates = [];
+    for (const dir of mataDewaVaultDirs()) {
+      const file = path.join(dir, id + '.dpapi');
+      try { candidates.push({ dir, mtimeMs: fs.statSync(file).mtimeMs }); } catch {}
     }
-    const ks = require('../core-host/key-store.cjs').createKeyStore({ dir: ksDir, python });
-    return ks.load(id) || null;
+    candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (!candidates.length) return null;
+    const python = mataDewaPython();
+    if (!python) return null;
+    const { createKeyStore } = require('../core-host/key-store.cjs');
+    for (const { dir } of candidates) {
+      try {
+        const val = createKeyStore({ dir, python }).load(id);
+        if (typeof val === 'string' && val.trim()) return val.trim();
+      } catch {}
+    }
+    return null;
   } catch {
     return null;
   }
 }
+
+function resolveMataDewaKey(entry, env) {
+  const fromEnv = typeof env[entry.env] === 'string' ? env[entry.env].trim() : '';
+  if (fromEnv) return { value: fromEnv, source: 'env', vaultId: null };
+  for (const vaultId of entry.vaultIds) {
+    const value = loadVaultSecret(vaultId);
+    if (value) return { value, source: 'vault', vaultId };
+  }
+  return { value: null, source: 'missing', vaultId: null };
+}
+
+// Inject every configured Mata Dewa key into the Vite child env. An
+// operator-set env value wins over the vault. Returns per-layer status
+// without values, safe to log and to serve on the loopback probe route.
+function injectMataDewaEnv(childEnv) {
+  const status = [];
+  for (const entry of MATADEWA_VAULT_ENV) {
+    const { value, source, vaultId } = resolveMataDewaKey(entry, childEnv);
+    if (value) childEnv[entry.env] = value;
+    else delete childEnv[entry.env];
+    status.push({
+      id: entry.id, label: entry.label, layer: entry.layer, env: entry.env,
+      vaultIds: [...entry.vaultIds], exposure: entry.exposure, required: entry.required,
+      configured: Boolean(value), source, vaultIdUsed: vaultId,
+      delivery: entry.exposure === 'client' ? 'vite-define-build-or-dev' : 'child-env-server-runtime',
+      note: entry.note || null,
+    });
+  }
+  if (childEnv.AISSTREAM_API_KEY && !childEnv.AISSTREAM_BOUNDING_BOXES) {
+    childEnv.AISSTREAM_BOUNDING_BOXES = JSON.stringify([[[-11.5, 94.5], [6.5, 141.5]]]);
+  }
+  return status;
+}
+
+let mataDewaKeyStatusCache = null;
+// Honest per-layer probe: configured or not, from where, and whether the
+// value is present in the prebuilt browser bundle. For server secrets
+// bundleContains must stay false; for client tokens it tells whether the
+// built bundle actually carries the token yet. Values never leave here.
+function mataDewaKeyStatus() {
+  const now = Date.now();
+  if (mataDewaKeyStatusCache && now - mataDewaKeyStatusCache.at < 30000) {
+    return mataDewaKeyStatusCache.value;
+  }
+  const resolved = MATADEWA_VAULT_ENV.map(entry => ({ entry, ...resolveMataDewaKey(entry, process.env) }));
+  const bundleContains = new Map();
+  const configured = resolved.filter(r => r.value);
+  if (configured.length) {
+    try {
+      const repoDir = findRepoDir();
+      const assetsDir = repoDir ? path.join(repoDir, 'dist', 'assets') : null;
+      let scanned = 0;
+      if (assetsDir && fs.existsSync(assetsDir)) {
+        for (const name of fs.readdirSync(assetsDir)) {
+          if (!name.endsWith('.js')) continue;
+          const file = path.join(assetsDir, name);
+          const size = fs.statSync(file).size;
+          if (size > 32 * 1024 * 1024 || scanned + size > 96 * 1024 * 1024) continue;
+          scanned += size;
+          const text = fs.readFileSync(file, 'utf8');
+          for (const r of configured) {
+            if (!bundleContains.get(r.entry.id) && text.includes(r.value)) bundleContains.set(r.entry.id, true);
+          }
+        }
+        for (const r of configured) if (!bundleContains.has(r.entry.id)) bundleContains.set(r.entry.id, false);
+      }
+    } catch {}
+  }
+  const layers = resolved.map(({ entry, value, source, vaultId }) => {
+    const inBundle = value ? (bundleContains.has(entry.id) ? bundleContains.get(entry.id) : null) : null;
+    let state;
+    if (!value) state = entry.required ? 'missing-key' : 'keyless-ok';
+    else if (entry.exposure === 'server') state = inBundle === true ? 'LEAK-IN-BUNDLE' : 'configured-server-only';
+    else state = inBundle === true ? 'configured-in-bundle'
+      : inBundle === false ? 'configured-not-in-built-bundle' : 'configured-bundle-unknown';
+    return {
+      id: entry.id, label: entry.label, layer: entry.layer, env: entry.env,
+      vaultIds: [...entry.vaultIds], exposure: entry.exposure, required: entry.required,
+      configured: Boolean(value), source, vaultIdUsed: vaultId, state,
+      delivery: entry.exposure === 'client' ? 'vite-define-build-or-dev' : 'child-env-server-runtime',
+      bundleContains: inBundle, note: entry.note || null,
+    };
+  });
+  const value = {
+    at: new Date(now).toISOString(),
+    vaultDirs: mataDewaVaultDirs(),
+    configured: layers.filter(l => l.configured).map(l => l.id),
+    missing: layers.filter(l => !l.configured && l.required).map(l => l.id),
+    layers,
+  };
+  mataDewaKeyStatusCache = { at: now, value };
+  return value;
+}
+
 
 function loadLightningCredentials() {
   const raw = loadVaultSecret('matadewa-lightning');
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    const client_id = typeof parsed?.client_id === 'string' ? parsed.client_id.trim() : '';
-    const client_secret = typeof parsed?.client_secret === 'string' ? parsed.client_secret.trim() : '';
+    const client_id = typeof parsed?.client_id === 'string' ? parsed.client_id.trim()
+      : typeof parsed?.clientId === 'string' ? parsed.clientId.trim() : '';
+    const client_secret = typeof parsed?.client_secret === 'string' ? parsed.client_secret.trim()
+      : typeof parsed?.clientSecret === 'string' ? parsed.clientSecret.trim() : '';
     if (!client_id || !client_secret) return null;
     return { client_id, client_secret };
   } catch {
+    const lines = String(raw).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    if (lines.length >= 2) return { client_id: lines[0], client_secret: lines[1] };
     return null;
   }
 }
@@ -4965,7 +5127,7 @@ function watchNameFromHtml(html) {
   let m = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]{1,120})"/i) || html.match(/<meta[^>]+content="([^"]{1,120})"[^>]+property="og:title"/i);
   if (!m) m = html.match(/<title>([^<]{1,120})<\/title>/i);
   if (!m) return null;
-  const name = m[1].replace(/&amp;/g, '&').replace(/\s+-\s+Google (Maps|Map).*$/i, '').replace(/\s+·\s+Google.*$/i, '').trim();
+  const name = m[1].replace(/&amp;/g, '&').replace(/\s+-\s+Google (Maps|Map).*$/i, '').replace(/\s+Â·\s+Google.*$/i, '').trim();
   if (!name || /^google maps$/i.test(name) || /openstreetmap/i.test(name)) return null;
   if (/^sorry/i.test(name) || /unusual traffic|captcha|not found|^404/i.test(name)) return null;
   return name;
@@ -5023,7 +5185,7 @@ async function resolveWatchLink(rawInput) {
 }
 
 // ---------------------------------------------------------------------------
-// Threat Intelligence Aggregator (WS1 — Cybersec Live Feeds)
+// Threat Intelligence Aggregator (WS1 â€” Cybersec Live Feeds)
 // ---------------------------------------------------------------------------
 const HOME_IP_API_URL = 'http://ip-api.com/json/?fields=status,city,regionName,lat,lon';
 const HOME_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -5083,23 +5245,7 @@ const COUNTRY_CENTROIDS = Object.freeze({
 });
 
 function loadVaultKey(keyId) {
-  try {
-    const ksDir = process.env.DAMAR_KEY_STORE
-      || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DAMAR', 'provider-keys');
-    let python = process.env.DAMAR_PYTHON && path.isAbsolute(process.env.DAMAR_PYTHON) ? process.env.DAMAR_PYTHON : null;
-    if (!python) {
-      for (const dir of String(process.env.PATH || '').split(';')) {
-        if (!dir || /WindowsApps/i.test(dir)) continue;
-        const exe = path.join(dir, 'python.exe');
-        if (fs.existsSync(exe)) { python = exe; break; }
-      }
-    }
-    const ks = require('../core-host/key-store.cjs').createKeyStore({ dir: ksDir, python });
-    const val = ks.load(keyId);
-    return typeof val === 'string' && val.trim() ? val.trim() : null;
-  } catch {
-    return null;
-  }
+  return loadVaultSecret(keyId);
 }
 
 function parseCloudflareRadarPairs(parsed, layer) {
@@ -6513,7 +6659,7 @@ function createFlightsFeedPoller(opts = {}) {
         observedAtMs: Number(seed.time) > 0 ? Number(seed.time) * 1000 : null,
         fetchedAtMs: null,
         ttlMs: liveTtlMs,
-        cadenceLabel: '15–30 dtk',
+        cadenceLabel: '15â€“30 dtk',
         endpointLabel: 'adsb.fi 13 titik IDN + OpenSky BBox IDN',
         detail: lastError || 'menunggu hasil polling live',
       };
@@ -6528,7 +6674,7 @@ function createFlightsFeedPoller(opts = {}) {
       observedAtMs: null,
       fetchedAtMs: null,
       ttlMs: liveTtlMs,
-      cadenceLabel: '15–30 dtk',
+      cadenceLabel: '15â€“30 dtk',
       endpointLabel: 'adsb.fi 13 titik IDN + OpenSky BBox IDN',
       detail: lastError || 'tidak tersedia',
     };
@@ -6559,7 +6705,7 @@ function createFlightsFeedPoller(opts = {}) {
 
 function createVesselsFeedPoller(opts = {}) {
   const seedFile = opts.seedFile || path.join(__dirname, 'gev-vessels-idn-seed.json');
-  const loadKeyFn = typeof opts.loadKey === 'function' ? opts.loadKey : () => loadVaultKey('matadewa-aisstream');
+  const loadKeyFn = typeof opts.loadKey === 'function' ? opts.loadKey : () => loadVaultKey('matadewa-aisstream') || loadVaultKey('matadewa-vessels');
   const fetchUpstreamFn = typeof opts.fetchUpstream === 'function' ? opts.fetchUpstream : null;
   const nowFn = typeof opts.now === 'function' ? opts.now : () => Date.now();
   const pollIntervalMs = Number(opts.pollIntervalMs) > 0 ? Number(opts.pollIntervalMs) : 20000;
@@ -6725,7 +6871,7 @@ function createVesselsFeedPoller(opts = {}) {
         status: 'stale',
         stale: true,
         refreshing: true,
-        error: hasKey ? null : 'Kunci AISStream belum dipasang — menampilkan posisi awal (usang)',
+        error: hasKey ? null : 'Kunci AISStream belum dipasang â€” menampilkan posisi awal (usang)',
         newestPositionAt: newestMs,
         lastMessageAt: null,
         silentForMs,
@@ -7463,6 +7609,9 @@ function createQuakesFeedPoller(opts = {}) {
 function createGodsEyeBridge(opts = {}) {
   let child = null;
   let childUrl = null;
+  let childStartedAt = null;
+  let lastChildExit = null; // {code, signal, at, stderrTail}
+  let startAttempts = 0;
   let proxy = null;
   let proxyTargetPort = null;
   const riverData = createRiverDataFetcher();
@@ -7474,21 +7623,7 @@ function createGodsEyeBridge(opts = {}) {
   let cachedFirmsVaultKey;
   function loadFirmsVaultKey() {
     if (cachedFirmsVaultKey !== undefined) return cachedFirmsVaultKey;
-    try {
-      const ksDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DAMAR', 'provider-keys');
-      let python = process.env.DAMAR_PYTHON && path.isAbsolute(process.env.DAMAR_PYTHON) ? process.env.DAMAR_PYTHON : null;
-      if (!python) {
-        for (const dir of String(process.env.PATH || '').split(';')) {
-          if (!dir || /WindowsApps/i.test(dir)) continue;
-          const exe = path.join(dir, 'python.exe');
-          if (fs.existsSync(exe)) { python = exe; break; }
-        }
-      }
-      const ks = require('../core-host/key-store.cjs').createKeyStore({ dir: ksDir, python });
-      cachedFirmsVaultKey = ks.load('matadewa-fires') || null;
-    } catch {
-      cachedFirmsVaultKey = null;
-    }
+    cachedFirmsVaultKey = loadVaultSecret('matadewa-fires');
     return cachedFirmsVaultKey;
   }
 
@@ -7526,13 +7661,15 @@ function createGodsEyeBridge(opts = {}) {
               'content-length': result.body.length,
               'cache-control': 'no-cache',
               'x-damar-cache': result.cache,
+              'access-control-allow-origin': 'http://127.0.0.1:29623',
+              'vary': 'Origin',
             });
             res.end(result.body);
           })
           .catch(() => {
             const errBuf = Buffer.from(JSON.stringify({ ok: false, error: 'THREAT_INTEL_UNAVAILABLE' }), 'utf8');
             try {
-              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache' });
+              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache', 'access-control-allow-origin': 'http://127.0.0.1:29623', 'vary': 'Origin' });
               res.end(errBuf);
             } catch {}
           });
@@ -7720,6 +7857,20 @@ function createGodsEyeBridge(opts = {}) {
         res.end(nf);
         return;
       }
+      if (req.method === 'GET' && reqPath === '/damar-data/key-status.json') {
+        // Per-layer key probe without values: configured/source/state only.
+        let payload;
+        try { payload = { ok: true, ...mataDewaKeyStatus() }; }
+        catch { payload = { ok: false, error: 'KEY_STATUS_UNAVAILABLE' }; }
+        const buf = Buffer.from(JSON.stringify(payload), 'utf8');
+        res.writeHead(payload.ok ? 200 : 502, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': buf.length,
+          'cache-control': 'no-store',
+        });
+        res.end(buf);
+        return;
+      }
       if (req.method === 'GET' && reqPath === '/damar-data/feed-status.json') {
         // Guard (owner crash 2026-12-15): one feed's getStatus must never
         // throw into the Electron main process and kill Damar with a dialog.
@@ -7759,13 +7910,15 @@ function createGodsEyeBridge(opts = {}) {
               'content-length': result.body.length,
               'cache-control': 'no-cache',
               'x-damar-cache': result.cache,
+              'access-control-allow-origin': 'http://127.0.0.1:29623',
+              'vary': 'Origin',
             });
             res.end(result.body);
           })
           .catch(() => {
             const errBuf = Buffer.from(JSON.stringify({ ok: false, error: 'RIVER_DATA_UNAVAILABLE' }), 'utf8');
             try {
-              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache' });
+              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache', 'access-control-allow-origin': 'http://127.0.0.1:29623', 'vary': 'Origin' });
               res.end(errBuf);
             } catch {}
           });
@@ -7779,13 +7932,15 @@ function createGodsEyeBridge(opts = {}) {
               'content-length': result.body.length,
               'cache-control': 'no-cache',
               'x-damar-cache': result.cache,
+              'access-control-allow-origin': 'http://127.0.0.1:29623',
+              'vary': 'Origin',
             });
             res.end(result.body);
           })
           .catch(() => {
             const errBuf = Buffer.from(JSON.stringify({ ok: false, error: 'RAIL_DATA_UNAVAILABLE' }), 'utf8');
             try {
-              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache' });
+              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache', 'access-control-allow-origin': 'http://127.0.0.1:29623', 'vary': 'Origin' });
               res.end(errBuf);
             } catch {}
           });
@@ -7799,13 +7954,15 @@ function createGodsEyeBridge(opts = {}) {
               'content-length': result.body.length,
               'cache-control': 'no-cache',
               'x-damar-cache': result.cache,
+              'access-control-allow-origin': 'http://127.0.0.1:29623',
+              'vary': 'Origin',
             });
             res.end(result.body);
           })
           .catch(() => {
             const errBuf = Buffer.from(JSON.stringify({ ok: false, error: 'BUS_DATA_UNAVAILABLE' }), 'utf8');
             try {
-              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache' });
+              res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'content-length': errBuf.length, 'cache-control': 'no-cache', 'access-control-allow-origin': 'http://127.0.0.1:29623', 'vary': 'Origin' });
               res.end(errBuf);
             } catch {}
           });
@@ -7819,6 +7976,8 @@ function createGodsEyeBridge(opts = {}) {
               'content-length': result.body.length,
               'cache-control': 'no-cache',
               'x-damar-cache': result.cache,
+              'access-control-allow-origin': 'http://127.0.0.1:29623',
+              'vary': 'Origin',
             });
             res.end(result.body);
           })
@@ -7928,16 +8087,11 @@ function createGodsEyeBridge(opts = {}) {
     });
     proxy.on('error', () => { proxy = null; proxyTargetPort = null; });
     proxy.listen(PROXY_PORT, '127.0.0.1');
-    // Tests create scratch bridges against a mock upstream; real feed
-    // polling there would hit the public internet and hold the test process
-    // open on keep-alive sockets. Production keeps polling by default.
-    if (opts.pollFeeds !== false) {
-      bandungPack.start();
-      flightsFeed.start();
-      vesselsFeed.start(() => proxyTargetPort);
-      firmsFeed.start();
-      quakesFeed.start();
-    }
+    bandungPack.start();
+    flightsFeed.start();
+    vesselsFeed.start(() => proxyTargetPort);
+    firmsFeed.start();
+    quakesFeed.start();
   }
 
   async function detectRunning() {
@@ -7966,7 +8120,18 @@ function createGodsEyeBridge(opts = {}) {
       builtDist,
       running: Boolean(runningUrl),
       url,
-      reason: runningUrl ? null : !repoFound ? 'REPO_NOT_FOUND' : !depsInstalled ? 'DEPENDENCIES_NOT_INSTALLED' : 'SERVICE_STOPPED',
+      // Honest starting vs stopped: a live child that has not
+      // listened yet is starting, not stopped.
+      starting: !runningUrl && Boolean(child),
+      childAlive: Boolean(child),
+      childStartedAt,
+      startAttempts,
+      lastChildExit,
+      reason: runningUrl ? null : !repoFound ? 'REPO_NOT_FOUND'
+        : !depsInstalled ? 'DEPENDENCIES_NOT_INSTALLED'
+        : child ? 'SERVICE_STARTING'
+        : 'SERVICE_STOPPED',
+      keys: (() => { try { return mataDewaKeyStatus(); } catch { return null; } })(),
     };
   }
 
@@ -7975,6 +8140,22 @@ function createGodsEyeBridge(opts = {}) {
     if (cur.running) return { ok: true, ...cur };
     if (!cur.repoFound) return { ok: false, ...cur };
     if (!cur.depsInstalled) return { ok: false, ...cur };
+    // Never spawn a second Vite while the first child is alive but
+    // not listening yet: --strictPort kills the second, the old
+    // child handle gets overwritten and leaks, and the port races.
+    // Wait for the existing child instead, up to the same deadline.
+    if (child) {
+      const waitDeadline = Date.now() + 20000;
+      while (Date.now() < waitDeadline && child) {
+        if (childUrl && await probeUrl(childUrl, 600)) {
+          return { ...(await status()), ok: true };
+        }
+        await new Promise(r => setTimeout(r, 250));
+      }
+      const after = await status();
+      return { ...after, ok: Boolean(after.running) };
+    }
+    startAttempts += 1;
 
     const port = cur.builtDist ? 4173 : 5173;
     const viteBin = path.join(cur.repoDir, 'node_modules', 'vite', 'bin', 'vite.js');
@@ -7989,50 +8170,50 @@ function createGodsEyeBridge(opts = {}) {
         childEnv.CCTV_SOURCES_FILE = idCctvFile;
         childEnv.CCTV_FORCE_AUSTIN = '1';
       }
-      // Wire Mata Dewa panel keys from the Core DPAPI vault into the server
-      // env. The vault stays the only store; the plaintext lives only in this
-      // process and the child env, never on disk or in logs. A missing or
-      // undecryptable blob simply leaves the keyed layer off.
+      // Wire Mata Dewa keys from the DPAPI vault into the child env via
+      // the MATADEWA_VAULT_ENV registry: server secrets stay in this
+      // process and the child env only, client tokens go through the
+      // upstream Vite define. A missing or undecryptable blob simply
+      // leaves that layer off; the log line carries ids, never values.
       try {
-        const ksDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DAMAR', 'provider-keys');
-        let python = process.env.DAMAR_PYTHON && path.isAbsolute(process.env.DAMAR_PYTHON) ? process.env.DAMAR_PYTHON : null;
-        if (!python) {
-          for (const dir of String(process.env.PATH || '').split(';')) {
-            if (!dir || /WindowsApps/i.test(dir)) continue;
-            const exe = path.join(dir, 'python.exe');
-            if (fs.existsSync(exe)) { python = exe; break; }
-          }
-        }
-        const ks = require('../core-host/key-store.cjs').createKeyStore({ dir: ksDir, python });
-        const firmsKey = ks.load('matadewa-fires');
-        if (firmsKey) childEnv.FIRMS_MAP_KEY = firmsKey;
-        const tomtomKey = ks.load('matadewa-traffic');
-        if (tomtomKey) childEnv.TOMTOM_API_KEY = tomtomKey;
-        const openaqKey = ks.load('matadewa-openaq');
-        if (openaqKey) childEnv.OPENAQ_API_KEY = openaqKey;
-        const aisKey = ks.load('matadewa-aisstream');
-        if (aisKey) {
-          childEnv.AISSTREAM_API_KEY = aisKey;
-          if (!childEnv.AISSTREAM_BOUNDING_BOXES) {
-            childEnv.AISSTREAM_BOUNDING_BOXES = JSON.stringify([[[-11.5, 94.5], [6.5, 141.5]]]);
-          }
-        }
+        const keyStatus = injectMataDewaEnv(childEnv);
+        console.log('mata-dewa keys', JSON.stringify({
+          configured: keyStatus.filter(k => k.configured).map(k => k.id),
+          missing: keyStatus.filter(k => !k.configured && k.required).map(k => k.id),
+        }));
       } catch { /* vault unavailable: keyed layers stay off */ }
       child = spawn(process.execPath, args, {
         cwd: cur.repoDir,
-        stdio: 'ignore',
+        // stderr/stdout tail is kept: with stdio ignore, why Vite
+        // died was never recorded and a five minute failure run
+        // could not be diagnosed afterwards.
+        stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
         env: childEnv,
       });
+      childStartedAt = new Date().toISOString();
+      let tail = '';
+      const keep = d => { tail = (tail + String(d)).slice(-2000); };
+      if (child.stdout) child.stdout.on('data', keep);
+      if (child.stderr) child.stderr.on('data', keep);
       childUrl = targetUrl;
-      child.once('exit', () => { child = null; childUrl = null; });
+      child.once('exit', (code, signal) => {
+        lastChildExit = { code, signal, at: new Date().toISOString(), stderrTail: tail };
+        child = null; childUrl = null; childStartedAt = null;
+      });
     } catch (err) {
       return { ok: false, running: false, url: null, reason: err?.message || 'SPAWN_FAILED' };
     }
-    const deadline = Date.now() + 6000;
+    // 6 seconds was too short for a cold start (cold file cache,
+    // antivirus scanning node_modules and dist, CPU contention with
+    // TTS and Damar). Warm start measures 1.0 to 1.7 seconds; give
+    // 20 seconds before giving up, probing every 250 ms, and stop
+    // early when the child dies so lastChildExit surfaces at once.
+    const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       if (await probeUrl(targetUrl, 600)) return { ...(await status()), ok: true };
-      await new Promise(r => setTimeout(r, 300));
+      if (!child) break;
+      await new Promise(r => setTimeout(r, 250));
     }
     return { ...(await status()), ok: false };
   }
@@ -8045,12 +8226,9 @@ function createGodsEyeBridge(opts = {}) {
     try { quakesFeed.stop(); } catch {}
     if (child) {
       try { child.kill(); } catch {}
-      child = null; childUrl = null;
+      child = null; childUrl = null; childStartedAt = null;
     }
     if (proxy) {
-      // close() alone waits for keep-alive sockets (feed-status fetches) and
-      // keeps the host process alive; drop them so stop() really stops.
-      try { if (proxy.closeAllConnections) proxy.closeAllConnections(); } catch {}
       try { proxy.close(); } catch {}
       proxy = null; proxyTargetPort = null;
     }
@@ -8101,4 +8279,8 @@ module.exports = {
   classifyThreatSeverity,
   aggregateThreatFeeds,
   createThreatIntelFetcher,
+  MATADEWA_VAULT_ENV,
+  mataDewaVaultDirs,
+  injectMataDewaEnv,
+  mataDewaKeyStatus,
 };

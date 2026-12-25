@@ -75,7 +75,7 @@
       if (opts.autoRecover === false || !doFetch) return Promise.resolve(false);
       if (recovering) return recovering;
       recovering = doFetch(base + '/api/r9/control/session-recover', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(6000),
         headers: { accept: 'application/json', 'x-damar-control-recover': '1' },
         cache: 'no-store',
         credentials: 'omit',
@@ -94,14 +94,14 @@
           }
           return true;
         });
-      }, function () { return false; }).then(function (ok) { recovering = null; return ok; });
+      }, function () { return false; }).catch(function () { return false; }).then(function (ok) { recovering = null; return ok; });
       return recovering;
     }
     function call(method, route, body, retried) {
       var isConsole = route.indexOf('/api/v1/console/') === 0;
       // Memory-entry writes are Owner-gated at the Core front door: they carry
       // the owner credential even though the route lives under /console.
-      var memoryWrite = isConsole && method !== 'GET' && /^\/api\/v1\/console\/memory\/entries(\/[0-9]+)?$/.test(route.split('?')[0]);
+      var memoryWrite = isConsole && method !== 'GET' && /^\/api\/v1\/console\/memory\/entries(\/[^/]+)?$/.test(route.split('?')[0]);
       var cred = isConsole && !memoryWrite ? consoleCred : ownerCred;
       if (!cred) {
         if (!retried && opts.autoRecover !== false) {
@@ -114,7 +114,11 @@
       var headers = { accept: 'application/json', authorization: 'Bearer ' + cred };
       if (body !== undefined) headers['content-type'] = 'application/json';
       var started = Date.now();
-      return doFetch(base + route, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', credentials: 'omit', redirect: 'error' })
+      var deadline = new AbortController();
+      var budgetMs = method === 'GET' ? 8000 : 120000;
+      if (route === '/api/r9/lifecycle' || /\/sessions\/[^/]+\/events$/.test(route)) budgetMs = 4000;
+      var timer = setTimeout(function () { deadline.abort(); }, opts.timeoutMs || budgetMs);
+      return doFetch(base + route, { signal: deadline.signal, method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', credentials: 'omit', redirect: 'error' })
         .then(function (r) {
           if (r.status === 401 && !retried && opts.autoRecover !== false) {
             return recoverCredentials().then(function (ok) {
@@ -133,16 +137,19 @@
             var error = j && typeof j.error === 'string' ? j.error.replace(/[^A-Za-z0-9_:. -]/g, '').slice(0, 120) : 'HTTP_' + r.status;
             return { ok: false, status: r.status, error: error, data: j && j.data ? redact(j.data, known) : null, ms: ms };
           });
-        }, function () { return { ok: false, status: 0, error: 'CORE_UNREACHABLE', data: null, ms: Date.now() - started }; });
+        }).catch(function () {
+          return { ok: false, status: 0, error: deadline.signal.aborted ? 'CORE_TIMEOUT' : 'CORE_UNREACHABLE', data: null, ms: Date.now() - started };
+        }).finally(function () { clearTimeout(timer); });
     }
     // Server-sent events with the Owner credential. Calls onEvent per event (secrets redacted); returns an abort function.
     function stream(route, onEvent, onEnd, retried) {
       var ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      doFetch(base + route, { headers: { accept: 'text/event-stream', authorization: 'Bearer ' + ownerCred }, cache: 'no-store', credentials: 'omit', signal: ctl && ctl.signal })
+      function connect(retried) {
+        return doFetch(base + route, { redirect: 'error', headers: { accept: 'text/event-stream', authorization: 'Bearer ' + ownerCred }, cache: 'no-store', credentials: 'omit', signal: ctl && ctl.signal })
         .then(function (r) {
           if (r.status === 401 && !retried && opts.autoRecover !== false) {
             return recoverCredentials().then(function (ok) {
-              if (ok) return stream(route, onEvent, onEnd, true);
+              if (ok && !ctl.signal.aborted) return connect(true);
               throw Error('STREAM_UNAVAILABLE');
             });
           }
@@ -160,7 +167,9 @@
               return pump();
             });
           })();
-        }).then(function () { if (onEnd) onEnd(null); }, function (e) { if (onEnd) onEnd(e); });
+        });
+      }
+      connect(false).then(function () { if (onEnd) onEnd(null); }, function (e) { if (onEnd) onEnd(e); });
       return function () { if (ctl) ctl.abort(); };
     }
     return { get: function (route) { return call('GET', route); }, post: function (route, body) { return call('POST', route, body || {}); }, patch: function (route, body) { return call('PATCH', route, body || {}); }, del: function (route) { return call('DELETE', route); }, stream: stream };
@@ -171,12 +180,20 @@
   var LANG = 'id';
   var ID = {
     'Workspace': 'Ruang kerja', 'Summary': 'Ringkasan', 'Damar Mind': 'Pikiran Damar', 'Damar Organs': 'Organ Damar', 'Models & Providers': 'Model dan Provider', 'Tools & Capabilities': 'Kemampuan', 'System': 'Sistem', 'Security': 'Keamanan', 'Overview': 'Ikhtisar', 'Sessions': 'Sesi', 'Usage': 'Pemakaian', 'Automations': 'Otomasi', 'AI Infrastructure': 'Infrastruktur AI',
-    'Capabilities Hub': 'Pusat Kapabilitas', 'Models': 'Model', 'Providers': 'Provider', 'Skills': 'Skill', 'Plugins': 'Plugin', 'MCP Servers': 'Server MCP',
-    'DAMAR Intelligence': 'Kecerdasan DAMAR', 'Memory & Continuity': 'Memori & Kontinuitas', 'Development': 'Pengembangan', 'Runtime': 'Runtime', 'Logs': 'Log',
-    'Diagnostics': 'Diagnostik', 'Administration': 'Administrasi', 'Security & Governance': 'Keamanan & Tata Kelola', 'Settings': 'Pengaturan', 'Damar CLI': 'Damar CLI',
+    'Capabilities Hub': 'Pusat Kemampuan', 'Finance': 'Keuangan', 'Damar Cyber': 'Cybersec', 'Log': 'Log',
+    'WORKSPACE • CORE SESSION LEDGER': 'RUANG KERJA • BUKU SESI CORE', 'WORKSPACE • TOKEN RECEIPTS & TELEMETRY': 'RUANG KERJA • BUKTI TOKEN DAN TELEMETRI',
+    'AI INFRASTRUCTURE • CAPABILITIES': 'INFRASTRUKTUR AI • KEMAMPUAN', 'AI INFRASTRUCTURE • MODEL CATALOG': 'INFRASTRUKTUR AI • KATALOG MODEL',
+    'PROVIDER GATEWAYS': 'GERBANG PROVIDER', 'DAMAR INTELLIGENCE • PANDAWA COUNCIL': 'KECERDASAN DAMAR • PANDAWA COUNCIL', 'DAMAR INTELLIGENCE • SECURITY POSTURE': 'KECERDASAN DAMAR • POSTUR KEAMANAN',
+    'DAMAR INTELLIGENCE • PANDAWA TEAM': 'KECERDASAN DAMAR • TIM PANDAWA', 'DAMAR INTELLIGENCE • MISSION ORCHESTRATION': 'KECERDASAN DAMAR • ORKESTRASI MISI',
+    'DEVELOPMENT • CORE LOGS': 'PENGEMBANGAN • LOG CORE', 'DAMAR INTELLIGENCE • MEMORY & CONTINUITY': 'KECERDASAN DAMAR • MEMORI DAN KESINAMBUNGAN',
+    'DEVELOPMENT • DAMAR CLI': 'PENGEMBANGAN • DAMAR CLI', 'DEVELOPMENT • CORE RUNTIME': 'PENGEMBANGAN • RUNTIME CORE',
+    'DEVELOPMENT • DIAGNOSTICS': 'PENGEMBANGAN • DIAGNOSTIK', 'ADMINISTRATION • SECURITY & GOVERNANCE': 'ADMINISTRASI • KEAMANAN DAN TATA KELOLA',
+    'ADMINISTRATION • CORE SETTINGS': 'ADMINISTRASI • PENGATURAN CORE', 'AI INFRASTRUCTURE • MCP PRODUKTIVITAS': 'INFRASTRUKTUR AI • MCP PRODUKTIVITAS', 'Models': 'Model', 'Providers': 'Provider', 'Skills': 'Skill', 'Plugins': 'Plugin', 'MCP Servers': 'Server MCP',
+    'DAMAR Intelligence': 'Kecerdasan DAMAR', 'Memory & Continuity': 'Memori dan Kesinambungan', 'Development': 'Pengembangan', 'Runtime': 'Runtime', 'Logs': 'Log',
+    'Diagnostics': 'Diagnostik', 'Administration': 'Administrasi', 'Security & Governance': 'Keamanan dan Tata Kelola', 'Settings': 'Pengaturan', 'Damar CLI': 'Damar CLI',
     'Manage intelligence, runtime operations, tools and system governance.': 'Kelola kecerdasan, operasi runtime, tool, dan tata kelola sistem.',
     'View Sessions': 'Lihat Sesi', 'Pandawa Runs': 'Run Pandawa', 'Runtime State': 'Status Runtime', 'Outstanding Work': 'Pekerjaan Berjalan', 'Active Provider': 'Provider Aktif',
-    'Session Tokens': 'Token Sesi', 'Capabilities': 'Kapabilitas', 'Recent Pandawa Runs': 'Run Pandawa Terbaru', 'Provider Budget': 'Anggaran Provider', 'Budget': 'Anggaran',
+    'Session Tokens': 'Token Sesi', 'Capabilities': 'Kemampuan', 'Recent Pandawa Runs': 'Run Pandawa Terbaru', 'Provider Budget': 'Anggaran Provider', 'Budget': 'Anggaran',
     'From Core run ledger': 'Dari ledger run Core', 'Inspect Runtime →': 'Periksa Runtime →', 'Lifecycle:': 'Siklus hidup:', 'Active provider:': 'Provider aktif:',
     'Live inference:': 'Inferensi live:', 'Emergency stop:': 'Henti darurat:', 'Session Ledger': 'Ledger Sesi', 'Title': 'Judul', 'Session': 'Sesi', 'Model': 'Model', 'State': 'Status',
     'Tokens': 'Token', 'Updated': 'Diperbarui', 'Inspect': 'Periksa', 'Per-session usage': 'Pemakaian per sesi', 'Load receipts': 'Muat bukti', 'Status': 'Status', 'Cost': 'Biaya',
@@ -197,9 +214,9 @@
     'Project Plugins': 'Plugin Proyek', 'Trusted': 'Dipercaya', 'Get started': 'Mulai', 'Hide': 'Sembunyikan', 'Connect a model provider': 'Hubungkan provider model',
     'Allow models (grant *)': 'Izinkan model (grant *)', 'Start the DAMAR CLI': 'Jalankan DAMAR CLI', 'Done': 'Selesai', 'Next': 'Berikutnya',
     'Owner action': 'Aksi Owner', 'Sent to DAMAR Core': 'Dikirim ke DAMAR Core', 'Skip to main content': 'Lewati ke konten utama', 'New Run': 'Run Baru',
-    'Search capabilities, models, tools, or jump to view...': 'Cari kapabilitas, model, tool, atau buka tampilan...', 'Idle Presence Surface': 'Permukaan Idle Presence',
+    'Search capabilities, models, tools, or jump to view...': 'Cari kemampuan, model, tool, atau buka tampilan...', 'Idle Presence Surface': 'Permukaan Idle Presence',
     'Core Host': 'Host Core', 'Owner credential required': 'Kredensial Owner diperlukan', 'Nothing reported by Core.': 'Tidak ada data dari Core.',
-    'accepted by Core': 'diterima Core', 'Discussions': 'Diskusi', 'Discussion': 'Diskusi', 'Projects': 'Project', 'Project': 'Project', 'Projects born from Pandawa Council discussions, approved by the Owner.': 'Project yang lahir dari diskusi Pandawa Council, disetujui oleh Owner.', 'No projects yet. Approved Council projects will appear here.': 'Belum ada project. Project Council yang disetujui akan tampil di sini.', '+ New discussion': '+ Diskusi baru', 'New discussion': 'Diskusi baru', 'Team debates run as a sequential chain: each member answers the previous speaker, short and sharp, until they converge or DAMAR rules a deadlock and closes with a decision. Delegations run in parallel.': 'Debat tim berjalan sebagai rantai berurutan: tiap anggota menjawab pembicara sebelumnya, singkat dan tajam, sampai mereka konvergen atau DAMAR memutuskan buntu dan menutup dengan keputusan. Delegasi berjalan paralel.', 'No provider calls yet.': 'Belum ada panggilan provider.', 'Interjection': 'Selaan', '(active)': '(aktif)', 'Open': 'Buka', 'Topic': 'Topik', 'Mode': 'Mode', 'Round': 'Ronde', 'round': 'ronde',
+    'accepted by Core': 'diterima Core', 'Discussions': 'Diskusi', 'Discussion': 'Diskusi', 'Projects': 'Proyek', 'Project': 'Proyek', 'Projects born from Pandawa Council discussions, approved by the Owner.': 'Proyek yang lahir dari diskusi Pandawa Council, disetujui oleh Owner.', 'No projects yet. Approved Council projects will appear here.': 'Belum ada proyek. Proyek Council yang disetujui akan tampil di sini.', '+ New discussion': '+ Diskusi baru', 'New discussion': 'Diskusi baru', 'Team debates run as a sequential chain: each member answers the previous speaker, short and sharp, until they converge or DAMAR rules a deadlock and closes with a decision. Delegations run in parallel.': 'Debat tim berjalan sebagai rantai berurutan: tiap anggota menjawab pembicara sebelumnya, singkat dan tajam, sampai mereka konvergen atau DAMAR memutuskan buntu dan menutup dengan keputusan. Delegasi berjalan paralel.', 'No provider calls yet.': 'Belum ada panggilan provider.', 'Interjection': 'Selaan', '(active)': '(aktif)', 'Open': 'Buka', 'Topic': 'Topik', 'Mode': 'Mode', 'Round': 'Ronde', 'round': 'ronde',
     'Team': 'Tim', 'Member': 'Anggota', 'Calls': 'Panggilan', 'In': 'Masuk', 'Out': 'Keluar', 'Send': 'Kirim', 'Stop': 'Hentikan', 'Per-member usage': 'Pemakaian per anggota', 'Transcript': 'Transkrip',
     'You (interjection)': 'Anda (sela)', 'did not reply': 'tidak menjawab', 'synthesis (Decision / Rationale / Dissent)': 'sintesis (Keputusan / Alasan / Perbedaan pendapat)',
     'Open a discussion to follow it live.': 'Buka diskusi untuk mengikutinya secara langsung.', 'Add your view to the discussion…': 'Tambahkan pendapat Anda…',
@@ -292,6 +309,7 @@
     'Close dialog': 'Tutup dialog', 'Inspector Drawer': 'Panel pemeriksaan', 'Detail View': 'Tampilan detail', 'Close inspector drawer': 'Tutup panel pemeriksaan',
     'Idle Presence is a separate desktop surface': 'Idle Presence adalah tampilan desktop terpisah', 'Open navigation menu': 'Buka menu navigasi', 'Breadcrumb': 'Jejak navigasi',
     'normal': 'biasa', 'jarvis': 'Jarvis', 'enabled': 'aktif', 'disabled': 'nonaktif', 'system': 'sistem', 'on': 'aktif',
+    'EXECUTABLE': 'SIAP', 'Sign out': 'Keluar dari sesi', 'UNKNOWN': 'BELUM DIKETAHUI', 'TIMEOUT': 'WAKTU HABIS',
     'CONNECTING': 'MENGHUBUNGKAN', 'READY': 'SIAP', 'RUNNING': 'BERJALAN', 'IDLE': 'SIAGA', 'UNREACHABLE': 'TIDAK TERJANGKAU',
     'UNAUTHORIZED': 'TANPA IZIN', 'WARN': 'PERINGATAN', 'CLOSED': 'DITUTUP', 'ATTACHED': 'TERHUBUNG', 'OUTCOME_UNKNOWN': 'HASIL BELUM PASTI',
     'Control Center': 'Pusat Kontrol', 'Updated': 'Diperbarui', 'turns': 'giliran', 'runs': 'run', 'jobs': 'tugas',
@@ -468,6 +486,7 @@
     PRESENCE_SETTINGS_INVALID: ['A presence value is out of range.', 'Check the delays and choices, then save again.', 'Nilai presence di luar batas.', 'Periksa lalu simpan lagi.'],
     CLI_SETTINGS_INVALID: ['A CLI setting is not valid.', 'Choose one of the listed options.', 'Pengaturan CLI tidak valid.', 'Pilih salah satu opsi.'],
     QUEUE_FULL: ['Core is busy with queued work.', 'Wait for runs to finish, then try again.', 'Core sedang sibuk.', 'Tunggu run selesai lalu coba lagi.'],
+    PROVIDER_AUTH_REQUIRED: ['The provider rejected the API key, or no key was sent.', 'Paste the provider API key into the API key field, then connect again. The model is optional; pick it later in the model catalog.', 'Kunci API ditolak provider, atau kunci belum terkirim.', 'Tempel kunci API provider ke kolom Kunci API, lalu sambungkan lagi. Model opsional; pilih nanti di katalog model.'],
     RUN_NOT_FOUND: ['That run no longer exists.', 'Refresh the run list.', 'Run itu tidak ada lagi.', 'Muat ulang daftar run.'],
     ALREADY_TERMINAL: ['That run has already finished.', 'Nothing to cancel.', 'Run itu sudah selesai.', 'Tidak ada yang dibatalkan.'],
     CORE_RESTART_SUPERVISOR_UNAVAILABLE: ['This Core instance is running without a respawn supervisor.', 'Restart Core manually from the launcher instead.', 'Proses Core ini berjalan tanpa supervisor mulai ulang.', 'Mulai ulang Core lewat perintah damar core stop lalu damar core start; Core tidak dihentikan agar sesi tetap hidup.'],
@@ -495,8 +514,8 @@
   var READS = {
     provider: '/api/r9/provider', budget: '/api/r9/provider/budget', grant: '/api/r9/provider/model-grant', padmin: '/api/r9/provider-admin/state', oauth: '/api/r9/oauth',
     lifecycle: '/api/r9/lifecycle', sandbox: '/api/r9/sandbox', runs: '/api/r9/pandawa/runs', sessions: '/api/r9/sessions',
-    tools: '/api/v1/console/tools', plugins: '/api/v1/console/plugins', mcp: '/api/v1/console/mcp/servers',
-    presence: '/api/r9/presence/settings', cliSettings: '/api/r9/cli/settings', discussions: '/api/r9/pandawa/discussions', councilProjects: '/api/r9/pandawa/projects', councilProposals: '/api/r9/pandawa/proposals', agents: '/api/v1/console/agents', safety: '/api/v1/console/safety', memoryStats: '/api/v1/console/memory/stats', context: '/api/v1/console/context', activityFeed: '/api/r9/activity'
+    tools: '/api/v1/console/tools', plugins: '/api/v1/console/plugins', mcp: '/api/v1/console/mcp/servers', automations: '/api/r9/otomasi',
+    presence: '/api/r9/presence/settings', cliSettings: '/api/r9/cli/settings', discussions: '/api/r9/pandawa/discussions', councilProjects: '/api/r9/pandawa/projects', councilProposals: '/api/r9/pandawa/proposals', agents: '/api/v1/console/agents', safety: '/api/v1/console/safety', memoryStats: '/api/v1/console/memory/stats', context: '/api/v1/console/context', activityFeed: '/api/r9/activity?approvals=1'
   };
   var UNAVAILABLE = {
     matadewa: { title: 'Mata Dewa', kicker: 'DAMAR INTELLIGENCE • SYSTEM OBSERVABILITY', why: 'Tampilan Mata Dewa belum termuat. Data Mata Dewa disajikan Core lewat tampilannya sendiri; muat ulang halaman ini.' },
@@ -514,14 +533,17 @@
     skillsRegistry: null, skillsQuery: '', skillsSource: 'all', skillsOffset: 0,
     modelQuery: '', modelCapFilter: 'all', logFileFilter: 'all', logLevelFilter: 'all', logQuery: '',
     telemetryHistory: [],
-    picker: {
+    picker: createPicker(),
+    control: { id: null, client: null, held: {} }, workspace: ''
+  };
+  function createPicker() {
+    return {
       open: {}, tests: {}, groupMsg: {}, advanced: false,
       customCompat: 'openai',
       customDraft: { name: '', id: '', idTouched: false, baseUrl: '', model: '', remember: true, allowAll: true },
       customStatus: null
-    },
-    control: { id: null, client: null, held: {} }, workspace: ''
-  };
+    };
+  }
   var core = null;
   var TERMINAL = ['COMPLETED', 'COMPLETED_NO_ARTIFACT', 'FAILED', 'CANCELLED', 'OUTCOME_UNKNOWN'];
   var LIVE = { ok: function (k) { return !!(state.core[k] && state.core[k].ok); }, d: function (k) { return state.core[k] && state.core[k].ok ? state.core[k].data : null; } };
@@ -632,9 +654,9 @@
   function table(headers, rows, empty) { return cardTable(headers, rows, empty); }
   function mono(v) { return '<span style="font-family:var(--font-mono);font-size:11.5px;">' + escapeHtml(v) + '</span>'; }
   function tile(label, badge, value, tag, meta, jump) {
-    return '<div class="signal-tile"' + (jump ? ' data-jump-view="' + jump + '"' : '') + '><div class="signal-top"><span class="signal-label">' + escapeHtml(L(label)) + '</span>' + badge + '</div>' +
-      '<div class="signal-value-row"><div class="signal-value">' + escapeHtml(value) + '</div><span class="signal-index-tag">' + escapeHtml(tag) + '</span></div>' +
-      '<div class="signal-meta"><span>' + escapeHtml(meta) + '</span></div></div>';
+    var open = jump ? '<button type="button" class="signal-tile" data-jump-view="' + jump + '">' : '<div class="signal-tile">';
+    return open + '<span class="signal-top"><span class="signal-label">' + escapeHtml(L(label)) + '</span>' + badge + '</span>' +
+      '<span class="signal-value">' + escapeHtml(value) + '</span><span class="signal-meta">' + escapeHtml(meta) + '</span>' + (jump ? '</button>' : '</div>');
   }
 
   // ---- Grafana-style telemetry panels (100% real Core data, zero fabricated curves) ----
@@ -959,63 +981,122 @@
   function num(v) { return v === null || v === undefined ? '-' : String(v); }
   function btn(label, attrs, kind) { return '<button type="button" class="btn ' + (kind || 'btn-secondary') + ' btn-sm" ' + attrs + '>' + escapeHtml(L(label)) + '</button>'; }
 
+  function tr(id, en) { return LANG === 'id' ? id : en; }
+  function connection() {
+    var r = state.core.lifecycle, lc = LIVE.d('lifecycle');
+    if (lc) return lc.state.state;
+    if (!r) return 'CONNECTING';
+    if (r.status === 401 || r.status === 403) return 'UNAUTHORIZED';
+    if (r.error === 'CORE_TIMEOUT') return 'TIMEOUT';
+    return r.status ? 'UNAVAILABLE' : 'UNREACHABLE';
+  }
+  function lastContact() {
+    return state.lastContact ? tr('Terakhir berhasil ', 'Last response ') + new Date(state.lastContact).toLocaleTimeString(LANG === 'id' ? 'id-ID' : 'en-GB') : '';
+  }
   function liveStrip() {
-    var lc = LIVE.d('lifecycle'), pv = LIVE.d('provider'), sf = LIVE.d('safety');
-    var st = lc ? lc.state.state : (state.core.lifecycle ? 'UNREACHABLE' : 'CONNECTING');
-    return '<div class="governance-strip" role="region" aria-label="' + escapeHtml(L('Live DAMAR Core')) + '"><div class="gov-strip-items">' +
-      '<span class="badge badge-gold">' + escapeHtml(L('Live DAMAR Core')) + ' · ' + escapeHtml(state.endpoint || L('same origin')) + '</span>' +
-      '<span class="gov-kv"><span class="gov-k">' + escapeHtml(L('Lifecycle:')) + '</span><span class="gov-v">' + escapeHtml(L(st)) + '</span></span>' +
-      '<span class="gov-kv"><span class="gov-k">' + escapeHtml(L('Active provider:')) + '</span><span class="gov-v">' + escapeHtml(pv ? pv.active + ' / ' + (pv.model || L('no model')) : '-') + '</span></span>' +
-      '<span class="gov-kv"><span class="gov-k">' + escapeHtml(L('Live inference:')) + '</span><span class="gov-v" style="color:' + (pv && pv.liveInference ? 'var(--status-success)' : 'var(--status-critical)') + ';">' + (pv ? L(pv.liveInference ? 'AUTHORIZED' : 'NOT AUTHORIZED') : '-') + '</span></span>' +
-      '<span class="gov-kv"><span class="gov-k">' + escapeHtml(L('Emergency stop:')) + '</span><span class="gov-v">' + (sf ? L(sf.stopped ? 'ENGAGED' : 'OFF') : '-') + '</span></span>' +
-      '</div><button type="button" class="btn btn-ghost btn-sm" data-jump-view="runtime">' + escapeHtml(L('Inspect Runtime →')) + '</button></div>';
+    var lc = LIVE.d('lifecycle'), pv = LIVE.d('provider'), sf = LIVE.d('safety'), alerts = [];
+    var st = connection();
+    function notice(text, target, action) {
+      alerts.push('<div class="health-line"><span>' + escapeHtml(text) + '</span>' + btn(action, target ? 'data-jump-view="' + target + '"' : 'data-run-diagnostics="1"') + '</div>');
+    }
+    if (!lc) {
+      var message = st === 'UNAUTHORIZED' ? tr('Pulihkan sesi Owner','Restore owner session') :
+        st === 'CONNECTING' ? tr('Memeriksa Core','Checking Core') : tr('Core tidak merespons','Core not responding');
+      notice([message, st, lastContact()].filter(Boolean).join(' · '), null, tr('Periksa ulang','Retry'));
+    } else {
+      if (sf && sf.stopped) notice(tr('Penghentian darurat aktif','Emergency stop engaged'), 'security', L('Security & Governance'));
+      if (lc.outstanding.pendingPermissions) notice(lc.outstanding.pendingPermissions + tr(' izin menunggu',' pending approvals'), 'security', tr('Tinjau','Review'));
+      if (pv && !pv.executable) notice(tr('Model aktif belum siap','Active model is not ready'), 'providers', L('Providers'));
+      var failed = ['provider','sessions','runs','safety','budget','tools','context'].filter(function (k) { return state.core[k] && !state.core[k].ok; });
+      if (failed.length) notice(tr('Data belum tersedia · ','Data unavailable · ') + failed.join(', '), 'diagnostics', L('Diagnostics'));
+    }
+    return alerts.length ? '<section class="health-list">' + alerts.join('') + '</section>' : '';
   }
 
-  // ==========================================================================
-  // 4. NAVIGATION (prototype groups; labels map to real Core data)
-  // ==========================================================================
   var NAV_GROUPS = [
+
     { group: 'Summary', items: [
+
       { id: 'overview', label: 'Overview', icon: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' },
+
       { id: 'activity', label: 'Sessions', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', badgeFn: function () { var d = LIVE.d('sessions'); return d ? d.sessions.length : null; } },
+
       { id: 'tasks', label: 'Usage', icon: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>' }
+
     ] },
+
     { group: 'Damar Mind', items: [
+
       { id: 'norma', label: 'Norma', icon: '<path d="M12 3v18M5 7l7-4 7 4M5 7v6a3.5 3.5 0 0 0 7 0V7M12 7v6a3.5 3.5 0 0 0 7 0V7"/>' },
+
       { id: 'memory', label: 'Memory & Continuity', icon: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>' },
+
       { id: 'discussions', label: 'Discussions', icon: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', badgeFn: function () { var d = LIVE.d('discussions'); return d ? d.discussions.filter(function (x) { return x.state === 'RUNNING'; }).length + ' live' : null; } },
+
       { id: 'pandawa', label: 'Pandawa', icon: '<circle cx="12" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><line x1="10.5" y1="8.5" x2="7.5" y2="15.5"/><line x1="13.5" y1="8.5" x2="16.5" y2="15.5"/><line x1="9" y1="18" x2="15" y2="18"/>', badgeFn: function () { var d = LIVE.d('runs'); return d ? d.runs.filter(function (r) { return TERMINAL.indexOf(r.state) < 0; }).length + ' active' : null; } }
+
     ] },
+
     { group: 'Damar Organs', items: [
+
       { id: 'projects', label: 'Projects', icon: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>' },
+
       { id: 'automations', label: 'Automations', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9l2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9l2.12-2.12"/>' },
+
       { id: 'damar-notch', label: 'Damar Notch', icon: '<rect x="5" y="4" width="14" height="5" rx="2.5"/><rect x="3" y="12" width="18" height="8" rx="2"/>' },
+
       { id: 'matadewa', label: 'Mata Dewa', icon: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' },
+
       { id: 'cyber', label: 'Damar Cyber', icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' },
+
       { id: 'finance', label: 'Finance', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4 0 1.3-1.3 2.3-3 2.3-1.4 0-2.6-.6-3.2-1.7"/>' }
+
     ] },
+
     { group: 'Models & Providers', items: [
+
       { id: 'providers', label: 'Providers', icon: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>', badgeFn: function () { var d = LIVE.d('provider'); return d ? d.providers.filter(function (p) { return p.executable; }).length + ' exec' : null; }, badgeClass: 'badge-warn' },
+
       { id: 'models', label: 'Models', icon: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>' }
+
     ] },
+
     { group: 'Tools & Capabilities', items: [
+
       { id: 'capabilities', label: 'Capabilities Hub', icon: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>', badgeFn: function () { var d = LIVE.d('tools'); return d ? d.total : null; } },
+
       { id: 'skills', label: 'Skills', icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
+
       { id: 'plugins', label: 'Plugins', icon: '<path d="M12 2v4m-4-2v4m8-4v4M6 6h12a2 2 0 0 1 2 2v5a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V8a2 2 0 0 1 2-2zm4 13v3m4-3v3"/>' },
+
       { id: 'mcp', label: 'MCP Servers', icon: '<rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>' },
+
       { id: 'mcp-harnesses', label: 'Katalog Harness (MCP)', icon: '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.6" y1="7.5" x2="10.7" y2="15.2"/><line x1="15.4" y1="7.5" x2="13.3" y2="15.2"/>' },
+
       { id: 'mcp-productivity', label: 'Produktivitas (MCP)', icon: '<rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>' }
+
     ] },
+
     { group: 'System', items: [
+
       { id: 'runtime', label: 'Runtime', icon: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>' },
+
       { id: 'logs', label: 'Logs', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
+
       { id: 'diagnostics', label: 'Diagnostics', icon: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>' },
+
       { id: 'cli', label: 'Damar CLI', icon: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>' }
+
     ] },
+
     { group: 'Security', items: [
+
       { id: 'security', label: 'Security & Governance', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', badgeFn: function () { var d = LIVE.d('safety'); return d ? (d.stopped ? 'STOP' : d.risk ? d.risk.destructive + ' destr.' : null) : null; }, badgeClass: 'badge-crit' },
+
       { id: 'settings', label: 'Settings', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>' }
+
     ] }
+
   ];
 
   // ==========================================================================
@@ -1050,30 +1131,38 @@
     var out = lc ? lc.outstanding : null;
     var active = runs ? runs.runs.filter(function (r) { return TERMINAL.indexOf(r.state) < 0; }).length : null;
     var tokens = ss ? ss.sessions.reduce(function (n, s) { return n + (s.tokens && s.tokens.total || 0); }, 0) : null;
-    var sSeries = sessionTokenSeries(ss);
-    var bdLimits = (bd && bd.limits) || {};
-    var html = '<div class="page-header"><div class="page-title-group">' +
-       '<h1 class="page-title" style="display:flex;align-items:center;gap:12px;"><img src="damaricon-clean.png" alt="DAMAR" style="width:32px;height:36px;object-fit:contain;filter:drop-shadow(0 0 8px rgba(247,223,148,0.5));" /><span><span class="gold-gradient-text">DAMAR</span> ' + escapeHtml(L('Control Center')) + '</span></h1>' +
-      '<p class="page-subtitle">' + escapeHtml(L('Manage intelligence, runtime operations, tools and system governance.')) + '</p></div>' +
-      '<div class="page-actions"><button type="button" class="btn btn-secondary" data-jump-view="activity"><span>' + escapeHtml(L('View Sessions')) + '</span></button><button type="button" class="btn btn-primary" data-jump-view="pandawa"><span>' + escapeHtml(L('Pandawa Runs')) + '</span></button></div></div>';
-    html += liveStrip();
-    html += onboarding();
-    html += '<div class="status-strip-grid">';
-    html += tile('Runtime State', statusBadgeHtml(lc ? lc.state.state : 'UNREACHABLE'), lc ? L(lc.state.state) : '-', 'SYS-01', lc ? L('Updated') + ' ' + when(lc.state.updatedAt) : readErr('lifecycle'), 'runtime');
-    html += tile('Outstanding Work', statusBadgeHtml(out && (out.activeTurns || out.activePandawaRuns || out.activeJobs) ? 'RUNNING' : 'IDLE'), out ? String(out.activeTurns + out.activePandawaRuns + out.activeJobs) : '-', 'SYS-02', out ? out.activeTurns + ' ' + L('turns') + ' • ' + out.activePandawaRuns + ' ' + L('runs') + ' • ' + out.activeJobs + ' ' + L('jobs') : readErr('lifecycle'), 'runtime');
-    html += tile('Active Provider', statusBadgeHtml(pv ? (pv.executable ? 'EXECUTABLE' : 'BLOCKED') : 'UNAVAILABLE'), pv ? pv.active : '-', 'SYS-03', pv ? (pv.model || L('no model')) : readErr('provider'), 'providers');
-    html += tile('Pandawa Runs', statusBadgeHtml(active ? 'RUNNING' : 'IDLE', active === null ? '-' : active + ' ' + L('active')), runs ? String(runs.runs.length) : '-', 'SYS-04', runs ? runs.queued + ' ' + L('queued (last 32 shown)') : readErr('runs'), 'pandawa');
-    html += tile('Session Tokens', statusBadgeHtml(ss ? 'CONFIRMED' : 'UNAVAILABLE', L('Core receipts')), tokens === null ? '-' : fmtInt(tokens), 'SYS-05', ss ? ss.sessions.length + ' ' + L('sessions') + ' • ' + L('cost unavailable') : readErr('sessions'), 'tasks');
-    html += tile('Capabilities', statusBadgeHtml(tl ? 'READY' : 'UNAVAILABLE'), tl ? fmtInt(tl.total) : '-', 'SYS-06', tl ? L('tools registered in Core') : readErr('tools'), 'capabilities');
-    html += '</div>';
 
+    var bdLimits = (bd && bd.limits) || {};
+    var known = out && out.jobStateAvailable !== false;
+    var html = '<section class="overview-home"><div class="page-header"><div class="page-title-group"><h1 class="page-title">' +
+      escapeHtml(tr('Ringkasan kerja', 'Workspace overview')) + '</h1><p class="page-subtitle">' +
+      escapeHtml([state.endpoint, lastContact()].filter(Boolean).join(' · ')) + '</p></div><div class="page-actions">' +
+      btn('Diagnostics','data-jump-view="diagnostics"') + btn('View Sessions','data-jump-view="activity"','btn-primary') + '</div></div>';
+    html += liveStrip();
+    var setup = onboarding();
+    if (setup) html += '<details class="system-details"' + (!pv.executable ? ' open' : '') + '><summary>' + tr('Panduan konfigurasi', 'Setup guide') + '</summary>' + setup + '</details>';
+    html += '<div class="status-strip-grid">';
+    html += tile('Outstanding Work', statusBadgeHtml(!known ? 'UNKNOWN' : out.activeTurns || out.activePandawaRuns || out.activeJobs ? 'RUNNING' : 'IDLE'),
+      known ? String(out.activeTurns + out.activePandawaRuns + out.activeJobs) : '-', '', out ? out.activeTurns + ' ' + L('turns') + ' · ' + out.activePandawaRuns + ' runs · ' + (known ? out.activeJobs : '?') + ' jobs' : readErr('lifecycle'), 'runtime');
+    html += tile('Active Provider', statusBadgeHtml(pv ? (pv.executable ? 'EXECUTABLE' : 'BLOCKED') : 'UNAVAILABLE'), pv ? pv.active : '-', '', pv ? (pv.model || L('no model')) : readErr('provider'), 'providers');
+    html += tile('Pandawa Runs', statusBadgeHtml(active === null ? 'UNKNOWN' : active ? 'RUNNING' : 'IDLE'), active === null ? '-' : String(active), '', runs ? tr('Aktif dari ', 'Active from ') + runs.runs.length + tr(' run terakhir', ' recent runs') : readErr('runs'), 'pandawa');
+    html += '</div>';
+    var recent = runs ? runs.runs.slice().reverse() : [];
+    var lastFailure = recent.find(function (r) { return r.state === 'FAILED'; });
+    if (lastFailure) html += '<div class="health-line"><span>' + escapeHtml(tr('Run gagal terakhir · ', 'Latest failed run · ') + (lastFailure.worker || 'Pandawa') + ' · ' + String(lastFailure.error || lastFailure.reason || lastFailure.state).slice(0,120)) + '</span>' + btn('Logs', 'data-run-logs="' + escapeHtml(lastFailure.runId) + '"') + '</div>';
+    html += panel('Recent Pandawa Runs', runsTable(recent.slice(0, 6), !runs), { subtitle: tr('Maksimal 6 dari 32 run terakhir','Up to 6 of the last 32 runs') });
+    html += '<details class="system-details"><summary>' + tr('Sistem dan pemakaian','System and usage') + '</summary><div class="status-strip-grid">';
+    html += tile('Runtime State', statusBadgeHtml(connection()), lc ? L(connection()) : '-', '', lastContact(), 'runtime');
+    html += tile('Session Tokens', statusBadgeHtml(ss ? 'CONFIRMED' : 'UNAVAILABLE'), tokens === null ? '-' : fmtInt(tokens), '', ss ? ss.sessions.length + ' / 200 ' + L('sessions') : readErr('sessions'), 'tasks');
+    html += tile('Capabilities', statusBadgeHtml(tl ? 'READY' : 'UNAVAILABLE'), tl ? fmtInt(tl.total) : '-', '', tl ? L('tools registered in Core') : readErr('tools'), 'capabilities');
+    html += '</div>';
     html += '<div class="grafana-grid">';
     html += grafanaStatPanel({
       span: 4,
       title: 'Total Metered Tokens',
       value: bd ? fmtInt(bd.totalTokens) : '-',
       unit: bd ? 'tok' : '',
-      series: sSeries,
+      series: [],
       source: 'CORE METER',
       subtitle: bd ? (fmtInt(bd.attempts) + ' permintaan · mode ' + (bd.mode || 'live')) : readErr('budget'),
       jump: 'tasks'
@@ -1105,19 +1194,16 @@
     });
     html += '</div>';
 
-    html += '<div class="workspace-grid-12">';
-    html += panel('Recent Pandawa Runs', runsTable(runs ? runs.runs.slice(-6).reverse() : [], !runs), { span: 7, flush: true, subtitle: 'From Core run ledger' });
-    html += panel('Provider Budget', readState('budget', 'budget') || kvList([kv('Mode', bd.mode), kv('Attempts', fmtInt(bd.attempts)), kv('Total tokens', fmtInt(bd.totalTokens)), kv('Blocked', bd.blocked ? 'YES' : 'no')]), { span: 5 });
-    html += '</div>';
-    return html;
+    return html + '</details></section>';
   }
   // First run: connect a provider -> allow models (grant '*') -> start the CLI. Each step is derived from Core state.
   function onboarding() {
     var pv = LIVE.d('provider'), ss = LIVE.d('sessions');
     if (!pv || state.onboardingHidden) return '';
     var live = pv.providers.filter(function (p) { return p.kind === 'live'; });
-    var connected = live.length > 0;
-    var granted = live.some(function (p) { return p.grantStatus === 'granted'; }), started = !!(ss && ss.sessions.length);
+    var connected = live.some(function (p) { return p.id === pv.active && (p.executable || p.connected || p.configured); });
+    var granted = live.some(function (p) { return p.id === pv.active && p.grantStatus === 'granted'; });
+    var started = !!(ss && ss.sessions.some(function (session) { return session.surface === 'cli'; }));
     if (connected && granted && started) return '';
     var id = LANG === 'id';
     var stepCard = function (n, done, title, text, action) {
@@ -1142,14 +1228,16 @@
       var canCancel = TERMINAL.indexOf(r.state) < 0 && !r.cancelRequested;
       return gridCard({
         titleHtml: '<span style="font-weight:700;color:var(--damar-gold-bright);">' + escapeHtml(r.worker || 'pandawa') + '</span>',
-        subHtml: mono(r.runId || '-'),
+        subHtml: (r.updatedAt ? escapeHtml(when(r.updatedAt)) + ' · ' : '') + mono(r.runId || '-'),
         badge: statusBadgeHtml(r.state) + (r.cancelRequested ? ' <span class="badge badge-review">' + escapeHtml(L('cancel requested')) + '</span>' : ''),
         meta: [
           ['Provider / model', escapeHtml((r.provider || '-') + ' / ' + (r.model || '-'))],
           ['Attempts', '<span class="td-num">' + fmtInt(r.attempts) + '</span>']
         ],
         bodyHtml: (r.error || r.reason || r.outputPreview) ? escapeHtml(String(r.error || r.reason || r.outputPreview).slice(0, 220)) : '',
-        footHtml: canCancel ? ('<span style="flex:1;"></span>' + btn('Cancel', 'data-cancel-run="' + escapeHtml(r.runId) + '"', 'btn-danger')) : ''
+        footHtml: btn(tr('Salin ID','Copy ID'), 'data-copy-model="' + escapeHtml(r.runId) + '"', 'btn-ghost') +
+          btn('Logs', 'data-run-logs="' + escapeHtml(r.runId) + '"') +
+          (canCancel ? ('<span style="flex:1;"></span>' + btn('Cancel', 'data-cancel-run="' + escapeHtml(r.runId) + '"', 'btn-danger')) : '')
       });
     });
     return cardGrid(cards, 'No Pandawa runs recorded in this Core session.');
@@ -1504,7 +1592,7 @@
       var kapP = state.kapabilitas; if (!kapP) ensureKapabilitas();
       var addBarP = '<div style="display:flex;justify-content:flex-end;margin:0 0 12px;">' + btn('+ Pasang plugin…', 'data-kap-plugin-add="1"', 'btn-primary') + '</div>';
       if (kapP && kapP.ok) {
-        var pItems = kapP.data.plugins.items || [];
+        var pItems = (kapP.data.plugins && kapP.data.plugins.items) || kapP.data.plugins || (kapP.data.pluginsRegistry && kapP.data.pluginsRegistry.items) || [];
         body = addBarP + cardGrid(pItems.map(function (x) {
           var status = x.loaded ? statusBadgeHtml('ACTIVE', 'Dimuat') : (x.valid === false ? statusBadgeHtml('ERROR', 'Manifest tidak valid') : statusBadgeHtml('DISABLED', 'Tidak dimuat'));
           var acts = x.source === 'user' && x.id
@@ -1561,13 +1649,13 @@
         '</div>' : '';
       var srvGrid;
       if (kapM && kapM.ok) {
-        srvGrid = cardGrid((kapM.data.mcp.servers || []).map(function (x) {
-          var cmdText = x.command + (x.args && x.args.length ? ' ' + x.args.join(' ') : '');
+        srvGrid = cardGrid(((kapM.data.mcp && kapM.data.mcp.servers) || kapM.data.mcpServers || []).map(function (x) {
+          var cmdText = (x.command || x.url || x.transport || '') + (x.args && x.args.length ? ' ' + x.args.join(' ') : '');
           return gridCard({
             title: x.id,
             subHtml: mono(cmdText),
             badge: statusBadgeHtml(x.running ? 'RUNNING' : 'IDLE', x.running ? 'Berjalan' : 'Terkonfigurasi'),
-            meta: [['Tool', escapeHtml((x.tools || []).join(', ') || (x.lastError ? String(x.lastError) : '-'))]],
+            meta: [['Tool', escapeHtml((Array.isArray(x.tools) ? x.tools.join(', ') : String(x.tools || '')) || (x.lastError ? String(x.lastError) : '-'))]],
             footHtml: '<span style="flex:1;"></span>' + btn('Hapus', 'data-kap-mcp-remove="' + escapeHtml(x.id) + '"', 'btn-danger')
           });
         }), 'Belum ada server MCP klien yang terkonfigurasi di Core.');
@@ -1637,7 +1725,7 @@
     var groups = [];
     (providers || []).forEach(function (p) {
       var m = state.models[p.id];
-      var list = m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : []);
+      var list = (m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : [])).map(function (x) { return typeof x === 'string' ? x : (x && (x.model || x.id || x.name)) || ''; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; });
       var entryMap = {};
       if (m && m.ok && Array.isArray(m.data.entries)) {
         m.data.entries.forEach(function (e) { if (e && e.id) entryMap[e.id] = e; });
@@ -1685,7 +1773,7 @@
 
     pv.providers.forEach(function (p) {
       var m = state.models[p.id];
-      var list = m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : []);
+      var list = (m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : [])).map(function (x) { return typeof x === 'string' ? x : (x && (x.model || x.id || x.name)) || ''; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (!m) loadingNotes.push(p.label + ': memuat daftar model…');
       else if (!m.ok) loadingNotes.push(p.label + ': ' + m.error);
       list.forEach(function (name) {
@@ -1708,7 +1796,7 @@
     }).join('');
     var visibleCount = pv.providers.reduce(function (acc, p) {
       var m = state.models[p.id];
-      var list = m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : []);
+      var list = (m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : [])).map(function (x) { return typeof x === 'string' ? x : (x && (x.model || x.id || x.name)) || ''; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; });
       return acc + list.filter(function (name) {
         var meta = resolveModelMetadata(p.id, name, null, p);
         if (capF === 'vision' && !meta.vision) return false;
@@ -1813,7 +1901,7 @@
           field('cpBaseUrl', 'Base URL Endpoint', '<input type="text" class="input-field" id="cpBaseUrl" style="width:100%;font-family:var(--font-mono);" placeholder="' + escapeHtml(baseUrlPlaceholder) + '" value="' + escapeHtml(draft.baseUrl || '') + '" autocomplete="off" />') +
         '</div>' +
         field('cpApiKey', 'Kunci API (write-only ke vault DPAPI; kosongkan untuk lokal tanpa kunci)', '<input type="password" class="input-field" id="cpApiKey" style="width:100%;" placeholder="sk-..." autocomplete="off" />') +
-        field('cpModel', 'Model Kustom / Default (opsional)', '<input type="text" class="input-field" id="cpModel" style="width:100%;font-family:var(--font-mono);" placeholder="' + escapeHtml(modelPlaceholder) + '" value="' + escapeHtml(draft.model || '') + '" autocomplete="off" />') +
+        field('cpModel', 'Model (opsional, pilih nanti di katalog)', '<input type="text" class="input-field" id="cpModel" style="width:100%;font-family:var(--font-mono);" placeholder="' + escapeHtml(modelPlaceholder) + '" value="' + escapeHtml(draft.model || '') + '" autocomplete="off" />') +
       '</div>' +
       '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(229,193,101,0.14);">' +
         '<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">' +
@@ -2209,9 +2297,61 @@
     return html;
   }
 
+  function projectTextItem(x) {
+    if (x == null) return '';
+    if (typeof x === 'string') return x;
+    if (typeof x === 'object') return String(x.text || x.summary || x.title || x.detail || x.hypothesis || x.label || JSON.stringify(x));
+    return String(x);
+  }
+  function projectDetailHtml(p, isProposal) {
+    var esc = escapeHtml;
+    var list = function (title, rows) {
+      var arr = Array.isArray(rows) ? rows.map(projectTextItem).filter(Boolean) : [];
+      if (!arr.length) return '';
+      return '<div style="margin-top:10px;"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px;">' + esc(title) + '</div>' +
+        arr.map(function (x) { return '<div style="font-size:12px;line-height:1.5;color:var(--text-secondary);white-space:pre-wrap;border-left:2px solid var(--border-subtle);padding:2px 0 2px 8px;margin:4px 0;">' + esc(String(x)) + '</div>'; }).join('') + '</div>';
+    };
+    var rows = isProposal ? [
+      kv('Status', p.status || '-'), kv('Domain', p.domain || '-'), kv('Diskusi', p.discussionId || '-', true),
+      kv('Proposal', p.proposalId || p.id || '-', true), kv('Dibuat', p.createdAt ? new Date(p.createdAt).toLocaleString('id-ID') : '-'),
+      kv('Kemunculan', p.occurrenceCount != null ? String(p.occurrenceCount) : '-')
+    ] : [
+      kv('Status', p.status || '-'), kv('Jenis', p.projectKind === 'improvement' ? 'Perbaikan Project' : 'Project Baru'),
+      kv('Project', p.projectId || p.id || '-', true), kv('Folder', p.targetDir || p.folderPath || '-', true),
+      kv('Proposal', p.proposalId || '-', true), kv('Diskusi', p.discussionId || '-', true)
+    ];
+    return kvList(rows) +
+      '<div style="margin-top:12px;font-size:12px;"><strong>Misi</strong><div style="white-space:pre-wrap;color:var(--text-secondary);line-height:1.55;margin-top:4px;">' + esc(String(p.mission || p.basis || '-')) + '</div></div>' +
+      (p.basis ? '<div style="margin-top:8px;font-size:12px;color:var(--text-secondary);"><strong>Basis:</strong> ' + esc(String(p.basis)) + '</div>' : '') +
+      (p.dissent ? '<div style="margin-top:8px;font-size:12px;color:var(--text-secondary);"><strong>Dissent:</strong> ' + esc(String(p.dissent)) + '</div>' : '') +
+      list('Literature', p.literature) + list('Hipotesis', p.hypotheses) + list('Strategi', p.strategy) + list('Kebutuhan Data', p.dataRequirements);
+  }
   // ---- Council projects (born from Pandawa Council briefs approved by the Owner) ----
+  function projectFormHtml(p) {
+    p = p || {};
+    var esc = escapeHtml;
+    var statuses = ['ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED'];
+    var cur = String(p.status || 'ACTIVE').toUpperCase();
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">' +
+      field('prjTitle', 'Judul Project', '<input id="prjTitle" class="input-field" maxlength="240" value="' + esc(p.title || '') + '" style="width:100%;" />') +
+      field('prjDomain', 'Domain', '<input id="prjDomain" class="input-field" maxlength="120" value="' + esc(p.domain || 'Pandawa Council') + '" style="width:100%;" />') +
+      field('prjStatus', 'Status', '<select id="prjStatus" class="select-field" style="width:100%;">' + statuses.map(function (s) { return '<option value="' + s + '"' + (s === cur ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>') +
+      '</div>' + field('prjDir', 'Folder tujuan (path absolut)', '<input id="prjDir" class="input-field" maxlength="1000" value="' + esc(p.targetDir || p.folderPath || '') + '" style="width:100%;font-family:var(--font-mono);" />') +
+      field('prjMission', 'Misi', '<textarea id="prjMission" class="input-field" rows="4" maxlength="8000" style="width:100%;">' + esc(p.mission || '') + '</textarea>') +
+      field('prjNote', 'Catatan owner (opsional)', '<textarea id="prjNote" class="input-field" rows="2" maxlength="1000" style="width:100%;">' + esc(p.ownerNote || '') + '</textarea>');
+  }
+  function proposalApproveHtml(p) {
+    p = p || {};
+    var esc = escapeHtml;
+    return field('propTargetDir', 'Folder tujuan project (path absolut)', '<input id="propTargetDir" class="input-field" maxlength="1000" value="' + esc(p.suggestedRoot || p.targetDir || '') + '" style="width:100%;font-family:var(--font-mono);" />') +
+      field('propKind', 'Jenis project', '<select id="propKind" class="select-field" style="width:100%;"><option value="new">Project Baru</option><option value="improvement">Perbaikan Project</option></select>') +
+      field('propNote', 'Catatan ACC (opsional)', '<textarea id="propNote" class="input-field" rows="2" maxlength="1000" style="width:100%;"></textarea>');
+  }
+  function proposalRejectHtml() {
+    return field('propRejectNote', 'Alasan penolakan (opsional)', '<textarea id="propRejectNote" class="input-field" rows="2" maxlength="1000" style="width:100%;"></textarea>');
+  }
   function renderProjectsView() {
-    var html = pageHeader('DAMAR INTELLIGENCE • PANDAWA COUNCIL', 'Projects', 'Projects born from Pandawa Council discussions, approved by the Owner.');
+    var html = pageHeader('DAMAR INTELLIGENCE • PANDAWA COUNCIL', 'Projects', 'Projects born from Pandawa Council discussions, approved by the Owner.', btn('Project Baru', 'data-project-new="1"', 'btn-primary'));
     var pj = LIVE.d('councilProjects');
     var pr = LIVE.d('councilProposals');
     var projects = pj && Array.isArray(pj.projects) ? pj.projects : [];
@@ -2221,12 +2361,15 @@
       grafanaStatPanel({ span: 6, title: 'Pengajuan Menunggu ACC Owner', value: fmtInt(pending.length), subtitle: 'Menunggu persetujuan pemilik', source: 'PROPOSALS', tone: pending.length > 0 ? 'warn' : '' }) +
       '</div>';
     if (pending.length) {
-      html += panel('Pengajuan Menunggu ACC Owner (' + pending.length + ')', table(['Judul', 'Domain', 'Diskusi', 'Dibuat'], pending.map(function (p) {
+      html += panel('Pengajuan Menunggu ACC Owner (' + pending.length + ')', table(['Judul', 'Domain', 'Diskusi', 'Dibuat', ''], pending.map(function (p) {
+        var pid = String(p.proposalId || p.id || '');
+        var aid = escapeHtml(pid);
         return [
-          '<span style="color:var(--text-ivory);">' + escapeHtml(String(p.title || '-').slice(0, 90)) + '</span>',
+          '<button type="button" class="btn btn-ghost btn-sm" style="padding:0;height:auto;text-align:left;color:var(--text-ivory);" data-proposal-detail="' + aid + '">' + escapeHtml(String(p.title || '-').slice(0, 110)) + '</button>',
           escapeHtml(p.domain || 'Pandawa Council'),
           mono(p.discussionId || '-'),
-          p.createdAt ? escapeHtml(new Date(p.createdAt).toLocaleString('id-ID')) : '-'
+          p.createdAt ? escapeHtml(new Date(p.createdAt).toLocaleString('id-ID')) : '-',
+          btn('Setujui (ACC)', 'data-proposal-approve="' + aid + '"', 'btn-primary') + ' ' + btn('Tolak', 'data-proposal-reject="' + aid + '"', 'btn-danger')
         ];
       }), 'Tidak ada pengajuan menunggu.'), { flush: true });
     }
@@ -2238,14 +2381,17 @@
       var kindLabel = p.projectKind === 'improvement' ? 'Perbaikan Project' : 'Project Baru';
       var strat = Array.isArray(p.strategy) ? p.strategy : [];
       var reqs = Array.isArray(p.dataRequirements) ? p.dataRequirements : [];
+      var aid = escapeHtml(String(p.projectId || p.id || p.title || ''));
       var bodyParts = '<div style="white-space:pre-wrap;"><strong>Misi:</strong> ' + escapeHtml(p.mission || '-') + '</div>' +
         (strat.length ? '<div style="margin-top:6px;"><strong>Strategi (' + strat.length + '):</strong> ' + strat.map(function (s) { return escapeHtml((s.agent || s.label || 'Pandawa') + ': ' + String(s.detail || '').slice(0, 140)); }).join(' · ') + '</div>' : '') +
         (reqs.length ? '<div style="margin-top:6px;color:var(--text-muted);"><strong>Kebutuhan Data:</strong> ' + reqs.map(function (r) { return escapeHtml(String(r)); }).join(' · ') + '</div>' : '');
       return gridCard({
-        title: p.title || 'Project Council',
+        titleHtml: '<button type="button" class="btn btn-ghost btn-sm" style="padding:0;height:auto;text-align:left;color:var(--text-ivory);font-size:inherit;" data-project-detail="' + aid + '">' + escapeHtml(p.title || 'Project Council') + '</button>',
         sub: 'Folder: ' + (p.targetDir || '-'),
         badge: statusBadgeHtml(p.status || 'ACTIVE') + ' <span class="model-cap-pill">' + escapeHtml(kindLabel) + '</span>',
-        bodyHtml: bodyParts
+        bodyHtml: bodyParts,
+        footHtml: btn('Buka detail penuh', 'data-project-detail="' + aid + '"', 'btn-secondary') + ' ' +
+          btn('Edit', 'data-project-edit="' + aid + '"') + ' ' + btn('Hapus', 'data-project-delete="' + aid + '"', 'btn-danger')
       });
     });
     html += panel('Projects (' + projects.length + ')', cardGrid(projectCards), { flush: true });
@@ -2509,6 +2655,40 @@
     return html + panel('Catatan Jurnal (' + filtered.length + ')', toolbar + sourceBar + tableHtml, { flush: true });
   }
 
+  function renderAutomationsView() {
+    var a = LIVE.d('automations');
+    var html = pageHeader('WORKSPACE • SCHEDULED WORK', 'Automations', 'Kelola jadwal dan watch Damar yang tersimpan di Core. Semua perubahan ditulis ke registry otomasi.');
+    if (!a) return html + '<section class="panel"><div class="panel-body" style="font-size:12.5px;color:var(--text-secondary);">Memuat atau gagal membaca /api/r9/otomasi dari Core.</div></section>';
+    var items = Array.isArray(a.items) ? a.items : [];
+    var form = '<section class="panel" style="margin-bottom:14px;"><div class="panel-header"><div class="panel-title-wrap"><h2 class="panel-title">Tambah / Ubah Jadwal</h2></div><div style="display:flex;gap:6px;">' +
+      btn('Reset', 'data-auto-reset="1"', 'btn-ghost') + btn('Simpan', 'data-auto-save="1"', 'btn-primary') + '</div></div><div class="panel-body"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">' +
+      field('autoId', 'ID (kosong = baru)', '<input type="text" class="input-field" id="autoId" placeholder="auto-..." />') +
+      field('autoName', 'Nama', '<input type="text" class="input-field" id="autoName" placeholder="Nama jadwal / watch" />') +
+      field('autoCadence', 'Irama', '<input type="text" class="input-field" id="autoCadence" placeholder="Harian 08:00 / tiap 15 menit" />') +
+      field('autoKind', 'Jenis', '<select class="input-field" id="autoKind" style="width:100%;"><option value="schedule">Jadwal</option><option value="watch">Watch</option></select>') +
+      field('autoEnabled', 'Status', '<select class="input-field" id="autoEnabled" style="width:100%;"><option value="on">Aktif</option><option value="off">Nonaktif</option></select>') +
+      '</div></div></section>';
+    var cards = items.length ? cardGrid(items.map(function (it) {
+      var id = String(it.id || '');
+      var enabled = it.enabled !== false;
+      var cadence = it.cadence || it.schedule || it.cron || it.when || 'Belum diatur';
+      var next = it.nextRunAt ? new Date(Number(it.nextRunAt)).toLocaleString('id-ID') : '-';
+      return gridCard({
+        title: it.name || it.title || id || 'Tanpa nama',
+        subHtml: mono(id || '-'),
+        badge: statusBadgeHtml(enabled ? 'ACTIVE' : 'DISABLED', enabled ? 'Aktif' : 'Nonaktif'),
+        meta: [['Jenis', escapeHtml(it.kind || 'schedule')], ['Irama', escapeHtml(cadence)], ['Berikutnya', escapeHtml(next)]],
+        bodyHtml: escapeHtml(it.description || it.reason || ''),
+        footHtml: '<span style="flex:1;"></span><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+          btn('Edit', 'data-auto-edit="' + escapeHtml(id) + '"') +
+          btn(enabled ? 'Nonaktifkan' : 'Aktifkan', 'data-auto-toggle="' + escapeHtml(id) + '" data-enabled="' + (enabled ? 'true' : 'false') + '"') +
+          btn('Hapus', 'data-auto-delete="' + escapeHtml(id) + '"', 'btn-danger') +
+          '</div>',
+      });
+    }), 'Belum ada otomasi tersimpan.') : '<div class="empty"><strong>Belum ada otomasi tersimpan</strong><span>Tambahkan jadwal atau watch pertama lewat formulir di atas.</span></div>';
+    return html + form + cards;
+  }
+
   function renderUnavailableView(id) {
     var u = UNAVAILABLE[id];
     return pageHeader(u.kicker, u.title, null) + '<section class="panel" data-unavailable="' + id + '"><div class="panel-header"><div class="panel-title-wrap"><h2 class="panel-title">' + escapeHtml(u.title) + '</h2></div>' +
@@ -2545,7 +2725,7 @@
     html += panel('Core Memory Store', ms ? kvList([kv('Memories', fmtInt(ms.memories.total) + ' (' + fmtInt(ms.memories.pinned) + ' pinned, ' + fmtInt(ms.memories.sensitive) + ' sensitive)'), kv('Entities', fmtInt(ms.entities.total)),
       kv('Documents', fmtInt(ms.documents.total) + ' (' + fmtInt(ms.documents.chunks) + ' chunks)'), kv('Embeddings', ms.embeddings.available ? 'available (' + fmtInt(ms.embeddings.vectors) + ' vectors)' : 'unavailable' + (ms.embeddings.lastError ? ', ' + ms.embeddings.lastError : ''))]) : readState('memoryStats', 'memory stats'), { span: 5 });
     var listing = '';
-    if (pm && pm.ok) listing = table(['Note', 'Added', ''], (Array.isArray(pm.data) ? pm.data : []).map(function (n) { return [escapeHtml(n.text), escapeHtml(when(n.t || n.createdAt)), btn('Forget', 'data-forget-memory="' + escapeHtml(n.id) + '"', 'btn-danger')]; }), 'No project memory for this workspace.');
+    if (pm && pm.ok) listing = table(['Note', 'Added', ''], (Array.isArray(pm.data) ? pm.data : []).map(function (n) { return [escapeHtml(n.text), escapeHtml(when(n.t || n.createdAt)), btn('Edit', 'data-edit-memory="' + escapeHtml(n.id) + '"') + ' ' + btn('Forget', 'data-forget-memory="' + escapeHtml(n.id) + '"', 'btn-danger')]; }), 'No project memory for this workspace.');
     else if (pm) listing = '<div style="font-size:12px;">' + statusBadgeHtml('ERROR', pm.error) + '</div>';
     html += panel('Project Memory', '<div style="display:flex;flex-direction:column;gap:10px;"><label for="memoryRootInput" style="font-size:11.5px;color:var(--text-secondary);">Workspace folder (absolute path)</label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;"><input type="text" class="input-field" id="memoryRootInput" style="flex:1;min-width:200px;font-family:var(--font-mono);" value="' + escapeHtml(state.workspace) + '" />' + btn('List', 'data-memory-list="1"', 'btn-primary') + btn('Add note…', 'data-memory-add="1"') + '</div>' + listing + '</div>', { span: 7 });
@@ -2673,6 +2853,15 @@
   function renderDiagnosticsView() {
     var html = pageHeader('DEVELOPMENT • DIAGNOSTICS', 'Diagnostics', 'Measured from this browser: status and latency of every Core read Control uses.', btn('Re-run checks', 'data-run-diagnostics="1"', 'btn-primary'));
     var keys = Object.keys(READS);
+    var lifecycle = LIVE.d('lifecycle');
+    if (lifecycle && lifecycle.deployment) {
+      var diag = lifecycle.diagnostics || {}, release = lifecycle.deployment;
+      html += panel(tr('Proses dan versi Core','Core process and build'), kvList([
+        kv('Listener PID', num(diag.listenerPid)), kv('RSS (MiB)', num(diag.rssMiB)),
+        kv('Event loop p99 (ms)', num(diag.loopP99Ms)), kv('Jobs (ms)', num(diag.jobReadMs)),
+        kv('Snapshot SHA-256', release.snapshot, true), kv('Commit', release.commit || '-', true)
+      ]));
+    }
     var measured = keys.map(function (k) { return { key: k, r: state.core[k] }; }).filter(function (x) { return x.r; });
     var okCount = measured.filter(function (x) { return x.r.ok; }).length;
     var withMs = measured.filter(function (x) { return typeof x.r.ms === 'number' && isFinite(x.r.ms); });
@@ -2786,10 +2975,10 @@
       kv('Policy enforcement', sf.policy && sf.policy.enforcement && sf.policy.enforcement.enabled ? 'enabled' : 'disabled')]) : readState('safety', 'safety'), { span: 6, badge: sf ? statusBadgeHtml(sf.stopped ? 'STOPPED' : 'READY', sf.stopped ? 'stopped' : 'running') : '' });
     var af = LIVE.d('activityFeed'), afAnswers = {}, afHist = [];
     if (af && af.events) { af.events.forEach(function (e) { if (e.kind === 'permission_answer') afAnswers[e.permissionId] = e; }); af.events.forEach(function (e) { if (e.kind === 'permission') afHist.push(e); }); afHist = afHist.slice(-8).reverse(); }
-    var afHistHtml = afHist.length ? '<div style="margin-top:12px;"><div style="color:var(--text-ivory);font-weight:600;font-size:12px;margin-bottom:8px;">Riwayat persetujuan (sesi Core ini; jurnal lengkap di approvals.jsonl profil)</div>' +
+    var afHistHtml = afHist.length ? '<div style="margin-top:12px;"><div style="color:var(--text-ivory);font-weight:600;font-size:12px;margin-bottom:8px;">' + tr('Riwayat persetujuan profil · 8 permintaan terbaru', 'Profile approval history · last 8 requests') + '</div>' +
       cardGrid(afHist.map(function (h) {
         var a = afAnswers[h.permissionId];
-        var dec = a ? (a.decision === 'once' && a.mode === 'nonaktif' ? 'Disetujui otomatis (Gate Nonaktif)' : a.decision === 'once' ? 'Disetujui sekali' : a.decision === 'session' ? 'Disetujui untuk sesi' : 'Ditolak') : 'Tanpa jawaban';
+        var dec = a ? (a.decision === 'once' && a.mode === 'nonaktif' ? 'Disetujui otomatis (Gate Nonaktif)' : a.decision === 'once' ? 'Disetujui sekali' : a.decision === 'session' ? 'Disetujui untuk sesi' : 'Ditolak') : tr('Jawaban belum tercatat', 'Decision not recorded');
         return gridCard({
           titleHtml: '<code class="model-code-pill">' + escapeHtml(h.tool || 'Tindakan') + '</code>',
           sub: h.at ? new Date(h.at).toLocaleTimeString('id-ID') : '-',
@@ -2834,12 +3023,12 @@
       field('auPatrol', 'Patroli Werkudara Cybersec otomatis', sel('auPatrol', ['on', 'off'], au.werkudaraPatrol === false ? 'off' : 'on')) +
       '</div><div style="display:flex;justify-content:flex-end;margin-top:12px;">' + btn('Simpan otomatis', 'data-save-automation="1"', 'btn-primary') + '</div>', { span: 12 });
     html += panel('Idle Presence & Notch', '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
-      field('prIdleOrb', 'Presence → orb (detik, 5–3600)', '<input type="number" class="input-field" id="prIdleOrb" min="5" max="3600" style="width:100%;" value="' + escapeHtml(pr.idleToOrbSec) + '" />') +
-      field('prOrbNotch', 'Orb → Notch (detik, 5–3600)', '<input type="number" class="input-field" id="prOrbNotch" min="5" max="3600" style="width:100%;" value="' + escapeHtml(pr.orbToNotchSec) + '" />') +
-      field('prNotchHide', 'Notch sembunyi (detik, 10–86400)', '<input type="number" class="input-field" id="prNotchHide" min="10" max="86400" style="width:100%;" value="' + escapeHtml(pr.notchHideSec) + '" />') +
+      field('prIdleOrb', 'Presence → orb (detik, 5-3600)', '<input type="number" class="input-field" id="prIdleOrb" min="5" max="3600" style="width:100%;" value="' + escapeHtml(pr.idleToOrbSec) + '" />') +
+      field('prOrbNotch', 'Orb → Notch (detik, 5-3600)', '<input type="number" class="input-field" id="prOrbNotch" min="5" max="3600" style="width:100%;" value="' + escapeHtml(pr.orbToNotchSec) + '" />') +
+      field('prNotchHide', 'Notch sembunyi (detik, 10-86400)', '<input type="number" class="input-field" id="prNotchHide" min="10" max="86400" style="width:100%;" value="' + escapeHtml(pr.notchHideSec) + '" />') +
       field('prCharSound', 'Suara karakter', sel('prCharSound', ['enabled', 'disabled'], pr.characterSoundEnabled === false ? 'disabled' : 'enabled')) +
-      field('prCharVol', 'Volume suara karakter (%, 0–100)', '<input type="number" class="input-field" id="prCharVol" min="0" max="100" style="width:100%;" value="' + escapeHtml(pr.characterSoundVolume) + '" />') +
-      field('prMorph', 'Morph duration (ms, 0–5000)', '<input type="number" class="input-field" id="prMorph" min="0" max="5000" style="width:100%;" value="' + escapeHtml(pr.morphMs) + '" />') +
+      field('prCharVol', 'Volume suara karakter (%, 0-100)', '<input type="number" class="input-field" id="prCharVol" min="0" max="100" style="width:100%;" value="' + escapeHtml(pr.characterSoundVolume) + '" />') +
+      field('prMorph', 'Morph duration (ms, 0-5000)', '<input type="number" class="input-field" id="prMorph" min="0" max="5000" style="width:100%;" value="' + escapeHtml(pr.morphMs) + '" />') +
       field('prMotion', 'Reduced motion', sel('prMotion', ['system', 'on', 'off'], pr.reducedMotion)) +
       field('prNotch', 'Notch', sel('prNotch', ['enabled', 'disabled'], pr.notchEnabled === false ? 'disabled' : 'enabled')) +
       field('prPrivacy', 'Notification privacy', sel('prPrivacy', ['redacted', 'counts-only', 'hidden'], pr.notificationPrivacy)) +
@@ -2887,7 +3076,15 @@
       [['local', 'Lokal (Supertonic TTS + Whisper STT)'], ['provider', 'Provider (OpenAI-compatible TTS/STT)'], ['auto', 'Otomatis (Provider dulu, fallback Lokal)']].map(function (pair) {
         return '<option value="' + pair[0] + '"' + ((vx.mode || 'local') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
       }).join('') + '</select>';
-    html += panel('Voice', '<div style="display:flex;flex-direction:column;gap:6px;">' +
+    var wkx = vx.wake || {};
+    var wakeText = wkx.ready ? 'Siap di idle orb; bukti capture mikrofon belum diverifikasi'
+      : !wkx.enabled ? 'Nonaktif di Control (izin mikrofon mati)'
+      : wkx.reason === 'MIC_NOT_FOUND' ? 'Mikrofon tidak ditemukan'
+      : wkx.reason === 'VOICE_STT_ENGINE_MISSING' ? 'STT lokal belum siap'
+      : ('Status: ' + (wkx.reason || 'belum siap'));
+    var wakeHtml = '<div style="font-size:11.5px;color:var(--text-secondary);padding:7px 9px;border:1px solid rgba(212,175,55,.22);border-radius:8px;background:rgba(13,13,17,.55);">' +
+      'Kata panggil: <strong>Dam, Damar, Halo Damar, Mar, tepuk 2x</strong> - ' + escapeHtml(wakeText) + '</div>';
+    html += panel('Voice', '<div style="display:flex;flex-direction:column;gap:6px;">' + wakeHtml +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:6px;">' +
       field('vcMode', 'Mode suara (TTS & STT)', voiceModeSel) +
       field('vcProviderId', 'Provider suara', voiceProvSel) +
@@ -2946,37 +3143,102 @@
     skills: function () { return renderCapabilitiesView('Skills'); }, plugins: function () { return renderCapabilitiesView('Plugins'); }, mcp: function () { return renderCapabilitiesView('MCP'); },
     models: renderModelsView, providers: renderProvidersView, pandawa: renderPandawaView, discussions: renderDiscussionsView, projects: renderProjectsView, memory: renderMemoryView, cli: renderCliView, runtime: renderRuntimeView,
     diagnostics: renderDiagnosticsView, security: renderSecurityView, settings: renderSettingsView,
-    matadewa: function () { return renderUnavailableView('matadewa'); }, cyber: function () { return renderUnavailableView('cyber'); },
-    automations: function () { return renderUnavailableView('automations'); }, logs: renderLogsView
+    matadewa: function () { return renderUnavailableView('matadewa'); }, cyber: function () { return renderUnavailableView('cyber'); }, evolution: function () { return renderUnavailableView('evolution'); },
+    automations: function () { return renderAutomationsView(); }, logs: renderLogsView
   };
-  function renderView(id, s) { if (s) state = s; return (VIEWS[id] || VIEWS.overview)(); }
+  function renderView(id, s) { if (s) state = s; if (!state.picker) state.picker = createPicker(); return (VIEWS[id] || VIEWS.overview)(); }
 
   // ==========================================================================
   // 6. CORE DATA LOADING & OWNER ACTIONS
   // ==========================================================================
-  function refresh() {
-    var keys = Object.keys(READS);
-    return Promise.all(keys.map(function (k) { return core.get(READS[k]).then(function (r) { state.core[k] = r; }); })).then(function () {
-      state.loaded = true;
-      var cs = LIVE.d('cliSettings'); if (cs) LANG = (cs.cli || cs.defaults).language === 'id' ? 'id' : 'en';
-      var cx = LIVE.d('context'), bd = LIVE.d('budget');
-      if (cx && cx.system) {
-        if (!Array.isArray(state.telemetryHistory)) state.telemetryHistory = [];
-        state.telemetryHistory.push({
-          t: Date.now(),
-          cpu: Number(cx.system.cpu),
-          mem: Number(cx.system.memory),
-          tokens: bd ? Number(bd.totalTokens || 0) : null
-        });
-        if (state.telemetryHistory.length > 60) state.telemetryHistory = state.telemetryHistory.slice(-60);
+  // Lifecycle is independent of slow views. A refresh commits one complete generation.
+  var probePending, batchPending, followUp, failures = 0, generation = 0;
+  async function limited(items, work) {
+    var index = 0;
+    async function worker() {
+      while (index < items.length) await work(items[index++]);
+    }
+    await Promise.all(Array.from({ length: Math.min(items.length, 4) }, worker));
+  }
+  async function readPanels(view, get) {
+    var selected = {
+      overview: 'provider sessions runs budget safety tools context cliSettings',
+      activity: 'sessions runs provider budget cliSettings',
+      pandawa: 'runs provider sessions budget cliSettings',
+      logs: 'cliSettings', security: 'provider safety activityFeed tools sandbox cliSettings',
+      models: 'provider padmin grant budget oauth cliSettings',
+      providers: 'provider padmin grant budget oauth cliSettings',
+      discussions: 'discussions councilProjects councilProposals provider runs cliSettings',
+      projects: 'discussions councilProjects councilProposals provider runs cliSettings'
+    };
+    var keys = Object.hasOwn(selected, view) ? selected[view].split(' ') :
+      Object.keys(READS).filter(function (k) { return k !== 'lifecycle' && (view === 'diagnostics' || k !== 'activityFeed'); });
+    var results = {};
+    await limited(keys, async function (k) { results[k] = await get(READS[k]); });
+    return results;
+  }
+  function probe() {
+    if (probePending) return probePending;
+    probePending = core.get(READS.lifecycle).then(function (r) {
+      if (r.ok && (!r.data || !r.data.state || !r.data.outstanding)) r = {ok:false, status:r.status, error:'INVALID_RESPONSE'};
+      var old = state.core.lifecycle;
+      if (r.ok) {
+        state.lastContact = Date.now();
+        failures = 0;
+      } else {
+        failures++;
+        if (!old || old.ok) {
+          generation++;
+          state.models = {};
+          Object.keys(state.core).forEach(function (k) {
+            state.core[k] = { ok:false, error:'STALE', status:0 };
+          });
+        }
       }
-      // Changes made in the CLI (or another Control) show up here: re-read session-bound settings while held.
-      if (state.settings && state.settings.ok && state.control.id && state.control.held[state.control.id])
-        core.post('/api/r9/settings', { action: 'read', cliSession: state.control.id, client: state.control.client }).then(function (r) { if (r.ok) state.settings = r; });
-      var pv = LIVE.d('provider');
-      if (pv && (state.activeView === 'models' || state.activeView === 'providers' || !Object.keys(state.models).length))
-        return Promise.all(pv.providers.map(function (p) { return core.get('/api/r9/models?provider=' + encodeURIComponent(p.id)).then(function (r) { state.models[p.id] = r; }); }));
-    });
+      state.core.lifecycle = r;
+      updateHeader();
+      if (!old || old.ok !== r.ok || old.status !== r.status) renderLive();
+      return r.ok;
+    }).finally(function () { probePending = null; });
+    return probePending;
+  }
+  async function batch() {
+    if (!await probe()) return;
+    var view = state.activeView, version = generation;
+    var results = await readPanels(view, core.get);
+    if (version !== generation || view !== state.activeView) return;
+    Object.assign(state.core, results);
+    state.loaded = true;
+    var cs = LIVE.d('cliSettings');
+    if (cs) LANG = (cs.cli || cs.defaults || {}).language === 'en' ? 'en' : 'id';
+    var cx = LIVE.d('context'), bd = LIVE.d('budget');
+    if (results.context && cx && cx.system) {
+      state.telemetryHistory.push({t:Date.now(),cpu:Number(cx.system.cpu),mem:Number(cx.system.memory),tokens:bd ? Number(bd.totalTokens || 0) : null});
+      if (state.telemetryHistory.length > 60) state.telemetryHistory.shift();
+    }
+    if (view === 'settings' && !state.formDirty && state.settings && state.settings.ok && state.control.held[state.control.id] &&
+        Date.now() - (state.settingsAt || 0) > 30000) {
+      state.settingsAt = Date.now();
+      var settingsResult = await core.post('/api/r9/settings', { action:'read', cliSession:state.control.id, client:state.control.client });
+      if (settingsResult.ok && !state.formDirty && version === generation) state.settings = settingsResult;
+    }
+    var pv = LIVE.d('provider');
+    if (pv && ['models','providers','tasks'].includes(view)) {
+      var models = {};
+      await limited(pv.providers || [], async function (p) {
+        models[p.id] = await core.get('/api/r9/models?provider=' + encodeURIComponent(p.id));
+      });
+      if (version === generation && view === state.activeView) state.models = models;
+    }
+  }
+  function refresh(background) {
+    if (batchPending) {
+      if (background) return batchPending;
+      if (!followUp) followUp = batchPending.then(function () { followUp = null; return refresh(); });
+      return followUp;
+    }
+    batchPending = batch().finally(function () { batchPending = null; });
+    return batchPending;
   }
 
   function newClientId() { var a = new Uint8Array(12); root.crypto.getRandomValues(a); return 'ctl_' + Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
@@ -2984,12 +3246,18 @@
   function load(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
 
   // The Owner Control session: a normal Core session (same ledger, same lease rules) used for session-bound routes.
+  var attaching = null;
   function controlSession() {
+    if (!attaching) attaching = attachControl().finally(function () { attaching = null; });
+    return attaching;
+  }
+  function attachControl() {
     var c = state.control;
     if (c.id && c.held[c.id]) return Promise.resolve(c.id);
     var attach = c.id ? core.post('/api/r9/sessions/' + c.id + '/attach', { client: c.client }) : Promise.resolve({ ok: false });
     return attach.then(function (a) {
       if (a.ok) return c.id;
+      if (c.id && a.status !== 404 && a.error !== 'SESSION_CLOSED') throw a;
       return core.post('/api/r9/sessions', { client: c.client, cwd: state.workspace || 'DAMAR Control', title: 'DAMAR Control' }).then(function (r) {
         if (!r.ok) throw r;
         c.id = r.data.sessionId; store('damar.control.session', c.id); return c.id;
@@ -3002,7 +3270,7 @@
   // Lease heartbeat for every session Control holds (empty event batch, the CLI's own pattern).
   function heartbeat() {
     Object.keys(state.control.held).forEach(function (id) {
-      core.post('/api/r9/sessions/' + id + '/events', { client: state.control.client, events: [] }).then(function (r) { if (!r.ok) delete state.control.held[id]; });
+      core.post('/api/r9/sessions/' + id + '/events', { client: state.control.client, events: [] }).then(function (r) { if (r.status === 404 || r.status === 409) delete state.control.held[id]; });
     });
   }
 
@@ -3074,6 +3342,15 @@
     if (!core || state.settings || state.settingsLoading) return;
     state.settingsLoading = true;
     loadSettings().then(function () { state.settingsLoading = false; }, function () { state.settingsLoading = false; });
+  }
+
+  function reloadAutomations() {
+    if (!core) return Promise.resolve(null);
+    return core.get('/api/r9/otomasi').then(function (r) {
+      state.core.automations = r;
+      if (state.activeView === 'automations') renderAll();
+      return r;
+    });
   }
 
   // Confirm dialog -> Core mutation -> toast with Core's own result/error; then re-read Core.
@@ -3341,7 +3618,6 @@
       var baseUrl = String(draft.baseUrl || '').trim();
       var keyEl = document.getElementById('cpApiKey');
       var apiKey = keyEl ? keyEl.value.trim() : '';
-      if (keyEl) keyEl.value = '';
       if (!baseUrl) {
         state.picker.customStatus = { ok: false, text: 'Base URL wajib diisi sebelum menyambungkan provider.' };
         showToast(state.picker.customStatus.text);
@@ -3356,6 +3632,13 @@
         renderAll();
         return;
       }
+      if (validHttps && !apiKey) {
+        state.picker.customStatus = { ok: false, text: 'Kunci API wajib diisi untuk endpoint https. Kolom yang masih menampilkan sk-... berarti kunci belum terisi. Tempel kunci dari provider, lalu klik Sambungkan lagi. Model boleh kosong, pilih nanti di katalog model.' };
+        showToast(state.picker.customStatus.text);
+        renderAll();
+        return;
+      }
+      if (keyEl) keyEl.value = '';
       var connectBody = { provider: id, label: label, baseUrl: baseUrl };
       if (apiKey) {
         connectBody.apiKey = apiKey;
@@ -3700,6 +3983,44 @@
         return controlSession().then(function (id) { return core.post('/api/r9/memory', { action: 'clear', cliSession: id, client: state.control.client, root: state.workspace }); });
       }, 'This cannot be undone.');
     },
+    'data-auto-reset': function () {
+      var idEl = document.getElementById('autoId');
+      if (idEl) { idEl.value = ''; idEl.readOnly = false; }
+      var nameEl = document.getElementById('autoName'); if (nameEl) nameEl.value = '';
+      var cadEl = document.getElementById('autoCadence'); if (cadEl) cadEl.value = '';
+      var kindEl = document.getElementById('autoKind'); if (kindEl) kindEl.value = 'schedule';
+      var enEl = document.getElementById('autoEnabled'); if (enEl) enEl.value = 'on';
+    },
+    'data-auto-edit': function (id) {
+      var a = LIVE.d('automations');
+      var it = (a && Array.isArray(a.items) ? a.items : []).find(function (x) { return String(x.id) === String(id); });
+      if (!it) return;
+      var idEl = document.getElementById('autoId'); if (idEl) { idEl.value = it.id || ''; idEl.readOnly = true; }
+      var nameEl = document.getElementById('autoName'); if (nameEl) nameEl.value = it.name || it.title || '';
+      var cadEl = document.getElementById('autoCadence'); if (cadEl) cadEl.value = it.cadence || it.schedule || it.cron || '';
+      var kindEl = document.getElementById('autoKind'); if (kindEl) kindEl.value = it.kind === 'watch' ? 'watch' : 'schedule';
+      var enEl = document.getElementById('autoEnabled'); if (enEl) enEl.value = it.enabled === false ? 'off' : 'on';
+    },
+    'data-auto-save': function () {
+      var id = val('autoId').trim(), name = val('autoName').trim();
+      if (!name) { showToast('Nama otomasi wajib diisi'); return; }
+      var payload = { name: name, cadence: val('autoCadence').trim(), kind: val('autoKind') || 'schedule', enabled: val('autoEnabled') !== 'off', updatedAt: Date.now() };
+      ownerAction(id ? 'Ubah otomasi' : 'Tambah otomasi', '<p style="font-size:12.5px;">Simpan <strong>' + escapeHtml(name) + '</strong> di registry otomasi Core?</p>', function () {
+        var req = id ? core.patch('/api/r9/otomasi/' + encodeURIComponent(id), payload) : core.post('/api/r9/otomasi', payload);
+        return req.then(function (r) { if (r.ok) { ACTIONS['data-auto-reset'](); reloadAutomations(); } return r; });
+      });
+    },
+    'data-auto-toggle': function (id, el) {
+      var on = el.getAttribute('data-enabled') === 'true';
+      ownerAction(on ? 'Nonaktifkan otomasi' : 'Aktifkan otomasi', '<p style="font-size:12.5px;">Ubah status <strong>' + escapeHtml(id) + '</strong>?</p>', function () {
+        return core.patch('/api/r9/otomasi/' + encodeURIComponent(id), { enabled: !on }).then(function (r) { if (r.ok) reloadAutomations(); return r; });
+      });
+    },
+    'data-auto-delete': function (id) {
+      ownerAction('Hapus otomasi', '<p style="font-size:12.5px;">Hapus <strong>' + escapeHtml(id) + '</strong> dari registry otomasi Core?</p>', function () {
+        return core.del('/api/r9/otomasi/' + encodeURIComponent(id)).then(function (r) { if (r.ok) reloadAutomations(); return r; });
+      });
+    },
     'data-save-automation': function () {
       var automation = { councilAuto: val('auCouncil') === 'on', werkudaraPatrol: val('auPatrol') === 'on' };
       ownerAction('Simpan otomatis', '<pre style="font-size:11px;white-space:pre-wrap;">' + escapeHtml(JSON.stringify(automation, null, 1)) + '</pre>', function () {
@@ -3728,6 +4049,14 @@
       state.workspace = val('memoryRootInput');
       ownerAction('Add project memory', field('memText', 'Note (the agent follows it in this workspace)', '<textarea class="input-field" id="memText" style="width:100%;min-height:80px;"></textarea>'), function () {
         return controlSession().then(function (id) { return core.post('/api/r9/memory', { action: 'add', cliSession: id, client: state.control.client, root: state.workspace, text: val('memText') }); })
+          .then(function (r) { if (r.ok) ACTIONS['data-memory-list'](); return r; });
+      });
+    },
+    'data-edit-memory': function (id) {
+      var list = state.memory && state.memory.ok && Array.isArray(state.memory.data) ? state.memory.data : [];
+      var cur = list.filter(function (n) { return String(n.id) === String(id); })[0];
+      ownerAction('Edit project memory', field('memEditText', 'Note (the agent follows it in this workspace)', '<textarea class="input-field" id="memEditText" style="width:100%;min-height:80px;">' + escapeHtml(cur ? cur.text : '') + '</textarea>'), function () {
+        return controlSession().then(function (s) { return core.post('/api/r9/memory', { action: 'update', cliSession: s, client: state.control.client, root: state.workspace, id: id, text: val('memEditText') }); })
           .then(function (r) { if (r.ok) ACTIONS['data-memory-list'](); return r; });
       });
     },
@@ -3821,12 +4150,8 @@
     },
     'data-kap-skill-toggle': function (name, el) {
       var on = el.getAttribute('data-enabled') === 'true';
-      var st = state.settings; if (!st || !st.ok) return;
-      var disabled = (st.data.skills.disabled || []).slice();
-      disabled = on ? disabled.concat([name]) : disabled.filter(function (n) { return n !== name; });
-      ownerAction(on ? 'Nonaktifkan skill' : 'Aktifkan skill', '<p style="font-size:12.5px;">' + escapeHtml(L(on ? 'Nonaktifkan skill ini untuk routing Core?' : 'Aktifkan kembali skill ini untuk routing Core?')) + ' <strong>' + escapeHtml(name) + '</strong></p>', function () {
-        return controlSession().then(function (id) { return core.post('/api/r9/settings', { action: 'update', cliSession: id, client: state.control.client, values: { skills: { disabled: disabled } } }); }).then(function (r) { if (r.ok) { loadSettings(); loadKapabilitas(); loadSkillsRegistry(); } return r; });
-      });
+      ownerAction(on ? 'Nonaktifkan skill' : 'Aktifkan skill', '<p style="font-size:12.5px;">' + escapeHtml(L(on ? 'Nonaktifkan skill ini untuk routing Core?' : 'Aktifkan kembali skill ini untuk routing Core?')) + ' <strong>' + escapeHtml(name) + '</strong></p>',
+        function () { return core.post('/api/r9/kapabilitas/skills/enabled', { id: name, enabled: !on }).then(function (r) { if (r.ok) { loadSettings(); loadKapabilitas(); loadSkillsRegistry(); } return r; }); });
     },
     'data-kap-skill-remove': function (name) {
       ownerAction('Hapus skill', '<p style="font-size:12.5px;">' + escapeHtml(L('Hapus skill')) + ' <strong>' + escapeHtml(name) + '</strong> ' + escapeHtml(L('dari folder skill profil Core? Foldernya dihapus.')) + '</p>', function () {
@@ -3847,10 +4172,70 @@
       state.skillsOffset = Math.max(0, Number(off) || 0);
       loadSkillsRegistry();
     },
+    'data-run-logs': function (id) { state.runFilter = id; state.previousLogFilter = state.logFileFilter; state.logFileFilter = 'all'; navigateTo('logs'); },
+    'data-clear-run': function () { state.runFilter = ''; state.logFileFilter = state.previousLogFilter || 'all'; renderAll(); },
     'data-run-diagnostics': function () { refresh().then(renderAll); },
     'data-jump-view': function (v) { navigateTo(v); },
     // Provider steps are delegated to whatever the provider views expose: DamarControl.onboarding = { connect(), grant() }.
     'data-onboard': function (stepName) { var hook = root.DamarControl && root.DamarControl.onboarding; if (hook && typeof hook[stepName] === 'function') hook[stepName](helpers); else navigateTo('providers'); },
+    'data-proposal-detail': function (id) {
+      var pr = LIVE.d('councilProposals') || {}, all = (pr.proposals || []).concat(pr.pending || []);
+      var p = all.filter(function (x) { return String(x.id || x.proposalId || '') === String(id); })[0];
+      if (!p) { showToast('Pengajuan tidak ditemukan di Core.'); return; }
+      openInspectorDrawer('PENGAJUAN', p.title || 'Pengajuan Pandawa Council', projectDetailHtml(p, true) +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' + btn('Setujui (ACC)', 'data-proposal-approve="' + escapeHtml(id) + '"', 'btn-primary') + btn('Tolak', 'data-proposal-reject="' + escapeHtml(id) + '"', 'btn-danger') + '</div>');
+    },
+    'data-proposal-approve': function (id) {
+      var pr = LIVE.d('councilProposals') || {}, all = (pr.proposals || []).concat(pr.pending || []);
+      var p = all.filter(function (x) { return String(x.id || x.proposalId || '') === String(id); })[0] || { title: id };
+      ownerAction('Setujui pengajuan', '<p style="font-size:12.5px;">Setujui <strong>' + escapeHtml(p.title || id) + '</strong> dan buat Project di workspace Damar?</p>' + proposalApproveHtml(p), function () {
+        return core.post('/api/r9/pandawa/proposals/' + encodeURIComponent(id) + '/decide', {
+          decision: 'approve', projectKind: val('propKind') || 'new', targetDir: val('propTargetDir'), note: val('propNote')
+        });
+      }, 'Core hanya membuat Project setelah ACC owner diterima; folder tujuan harus ada.');
+    },
+    'data-proposal-reject': function (id) {
+      var pr = LIVE.d('councilProposals') || {}, all = (pr.proposals || []).concat(pr.pending || []);
+      var p = all.filter(function (x) { return String(x.id || x.proposalId || '') === String(id); })[0] || { title: id };
+      ownerAction('Tolak pengajuan', '<p style="font-size:12.5px;">Tolak pengajuan <strong>' + escapeHtml(p.title || id) + '</strong>? Tidak ada Project yang dibuat.</p>' + proposalRejectHtml(), function () {
+        return core.post('/api/r9/pandawa/proposals/' + encodeURIComponent(id) + '/decide', { decision: 'reject', note: val('propRejectNote') });
+      }, 'Keputusan owner disimpan jujur di Core.');
+    },
+    'data-project-new': function () {
+      ownerAction('Project Baru', projectFormHtml(null), function () {
+        return core.post('/api/r9/pandawa/projects', {
+          title: val('prjTitle'), domain: val('prjDomain'), status: val('prjStatus'), targetDir: val('prjDir'),
+          mission: val('prjMission'), ownerNote: val('prjNote')
+        });
+      }, 'Project dibuat lewat API Core dan disimpan ke store Project asli.');
+    },
+    'data-project-detail': function (id) {
+      var pj = LIVE.d('councilProjects') || {}, all = Array.isArray(pj.projects) ? pj.projects : [];
+      var p = all.filter(function (x) { return String(x.projectId || x.id || x.title || '') === String(id); })[0];
+      if (!p) { showToast('Project tidak ditemukan di Core.'); return; }
+      openInspectorDrawer('PROJECT', p.title || 'Project Council', projectDetailHtml(p, false) +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' +
+        btn('Edit Project', 'data-project-edit="' + escapeHtml(String(p.projectId || p.id || p.title || '')) + '"', 'btn-primary') +
+        btn('Hapus Project', 'data-project-delete="' + escapeHtml(String(p.projectId || p.id || p.title || '')) + '"', 'btn-danger') + '</div>');
+    },
+    'data-project-edit': function (id) {
+      var pj = LIVE.d('councilProjects') || {}, all = Array.isArray(pj.projects) ? pj.projects : [];
+      var p = all.filter(function (x) { return String(x.projectId || x.id || x.title || '') === String(id); })[0];
+      if (!p) { showToast('Project tidak ditemukan di Core.'); return; }
+      ownerAction('Edit Project', projectFormHtml(p), function () {
+        return core.post('/api/r9/pandawa/projects/' + encodeURIComponent(id) + '/update', {
+          title: val('prjTitle'), domain: val('prjDomain'), status: val('prjStatus'), targetDir: val('prjDir'),
+          mission: val('prjMission'), ownerNote: val('prjNote')
+        });
+      }, 'Perubahan Project ditulis ke store Project asli melalui API Core.');
+    },
+    'data-project-delete': function (id) {
+      var pj = LIVE.d('councilProjects') || {}, all = Array.isArray(pj.projects) ? pj.projects : [];
+      var p = all.filter(function (x) { return String(x.projectId || x.id || x.title || '') === String(id); })[0] || { title: id };
+      ownerAction('Hapus Project', '<p style="font-size:12.5px;">Hapus Project <strong>' + escapeHtml(p.title || id) + '</strong> dari daftar aktif? Tombstone tetap tersimpan untuk audit.</p>', function () {
+        return core.post('/api/r9/pandawa/projects/' + encodeURIComponent(id) + '/delete', {});
+      }, 'Project tidak lagi muncul di daftar aktif setelah tombstone Core.');
+    },
     'data-hide-onboarding': function () { state.onboardingHidden = true; store('damar.control.onboarding', 'hidden'); renderAll(); }
   };
   function checkpointRun(id, kind) {
@@ -3912,12 +4297,29 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-title]'), function (el) { el.setAttribute('title', L(el.getAttribute('data-i18n-title'))); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-placeholder]'), function (el) { el.setAttribute('placeholder', L(el.getAttribute('data-i18n-placeholder'))); });
     var lc = LIVE.d('lifecycle'), r = state.core.lifecycle;
-    var st = lc ? lc.state.state : r ? (r.status === 401 ? 'UNAUTHORIZED' : 'UNREACHABLE') : 'CONNECTING';
-    document.getElementById('runtimeTruthState').textContent = L(st);
+    var st = connection();
+    var status = document.getElementById('runtimeTruthState');
+    if (status.textContent !== L(st)) status.textContent = L(st);
+    document.getElementById('topbarNewTaskBtn').disabled = !lc;
     document.getElementById('runtimeTruthDot').className = 'status-dot ' + (st === 'READY' ? 'dot-healthy' : lc ? 'dot-simulated' : r ? 'dot-blocked' : 'dot-neutral');
-    document.getElementById('runtimeTruthDetail').textContent = L('Owner session');
-    document.getElementById('topbarPendingCount').textContent = lc ? String(lc.outstanding.pendingPermissions) : '–';
+    document.getElementById('runtimeTruthDetail').textContent = lc ? (r.ms || 0) + ' ms' : lastContact();
+    document.getElementById('topbarPendingCount').textContent = lc ? String((lc.outstanding && lc.outstanding.pendingPermissions) ?? 0) : '-';
     document.getElementById('sidebarEndpointLabel').textContent = state.endpoint || '-';
+  }
+  function renderLive() {
+    var active = document.activeElement, main = document.getElementById('mainWorkspaceContent');
+    if (state.formDirty || activeCc2Dialog || (active && (active.matches('input,textarea,select,[contenteditable=true]') || active.closest('#sidebarNavContainer')))) return;
+    if (window.getSelection && !window.getSelection().isCollapsed) return;
+    // Keep controls stable while navigating with the keyboard.
+    if (main.contains(active) && active !== main && active !== document.body && active.matches('button,a,summary') && LIVE.ok('lifecycle')) return;
+    var scrollables = '.table-wrap, .table-scroll, .panel-body, [style*="overflow"]';
+    var scroll = Array.from(main.querySelectorAll(scrollables), function (el) { return [el.scrollLeft, el.scrollTop]; });
+    var details = Array.from(main.querySelectorAll('details')).map(function (el) { return el.open; });
+    renderAll();
+    main.querySelectorAll('details').forEach(function (el, i) { if (details[i] !== undefined) el.open = details[i]; });
+    main.querySelectorAll(scrollables).forEach(function (el, i) {
+      if (scroll[i]) { el.scrollLeft = scroll[i][0]; el.scrollTop = scroll[i][1]; }
+    });
   }
   function renderAll() {
     var shell = document.getElementById('dashboardShell');
@@ -3925,13 +4327,17 @@
     shell.classList.toggle('mobile-drawer-open', !!state.mobileDrawerOpen);
     renderSidebar(); updateHeader();
     var main = document.getElementById('mainWorkspaceContent');
-    if (!state.credentialsPresent) main.innerHTML = pageHeader('DAMAR CONTROL', 'Kredensial Owner diperlukan', 'Buka Control dari Presence (ikon roda gigi) atau dari launcher Owner. Sesi yang sudah masuk bertahan selama sesi browser ini; halaman ini tidak pernah meminta atau menyimpan kredensial.');
-    else main.innerHTML = renderView(state.activeView);
+    if (!state.credentialsPresent) main.innerHTML = pageHeader('DAMAR CONTROL', tr('Hubungkan sesi Owner','Connect owner session'),
+      tr('Buka Control dari Presence. Kredensial disimpan di sesi tab sampai Anda keluar atau menutup tab.', 'Open Control from Presence. Credentials stay in this tab session until you sign out or close it.'), btn(tr('Hubungkan kembali','Reconnect'), 'data-run-diagnostics="1"'));
+    else {
+      var filter = state.activeView === 'logs' && state.runFilter ? '<div class="health-line">' + mono(state.runFilter) + btn(tr('Hapus filter','Clear filter'), 'data-clear-run="1"') + '</div>' : '';
+      main.innerHTML = filter + renderView(state.activeView);
+    }
   }
   function navigateTo(viewId) {
     state.activeView = viewId; state.mobileDrawerOpen = false; state.formDirty = false;
     store('damar.control.view', viewId);
-    if (viewId === 'models' || viewId === 'providers') refresh().then(renderAll);
+    refresh().then(renderLive);
     if (viewId === 'settings' && state.control.id && !state.settings) loadSettings();
     renderAll(); window.scrollTo({ top: 0, behavior: 'auto' });
     var main = document.getElementById('mainWorkspaceContent'); main.setAttribute('tabindex', '-1'); main.focus({ preventScroll: true });
@@ -4038,8 +4444,12 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); state.sidebarCollapsed = !state.sidebarCollapsed; renderAll(); }
     });
-    window.addEventListener('mousemove', function (e) {
-      Array.prototype.forEach.call(document.querySelectorAll('.signal-tile, .panel, .cap-card, .provider-card, .model-meta-card, .damar-grid-card, .grafana-panel'), function (c) { var r = c.getBoundingClientRect(); c.style.setProperty('--mx', (e.clientX - r.left) + 'px'); c.style.setProperty('--my', (e.clientY - r.top) + 'px'); });
+    document.getElementById('endOwnerSession').addEventListener('click', function () {
+      try {
+        root.sessionStorage.removeItem('damar.control.creds');
+        root.sessionStorage.setItem('damar.control.signedOut', '1');
+      } catch (e) {}
+      root.location.replace('about:blank');
     });
     window.addEventListener('resize', updateMobileSidebarInert);
     // An edited, unsaved form is never replaced by the 5 s live refresh.
@@ -4063,6 +4473,11 @@
     // dashboard. A fresh browser session holds nothing and still gets the
     // credential requirement; the protection itself is unchanged.
     try {
+      if (creds.owner) root.sessionStorage.removeItem('damar.control.signedOut');
+      else if (root.sessionStorage.getItem('damar.control.signedOut')) {
+        document.getElementById('dashboardShell').textContent = tr('Sesi berakhir. Buka Control dari Presence untuk masuk kembali.', 'Signed out. Reopen Control from Presence.');
+        return;
+      }
       if (creds.owner) root.sessionStorage.setItem('damar.control.creds', JSON.stringify({ owner: creds.owner, console: creds.console }));
       else { var savedCreds = JSON.parse(root.sessionStorage.getItem('damar.control.creds') || 'null'); if (savedCreds && savedCreds.owner) creds = { owner: savedCreds.owner, console: savedCreds.console || '', view: creds.view }; }
     } catch (e) {}
@@ -4083,21 +4498,19 @@
       },
     });
     initGlobalEvents(); renderAll(); updateMobileSidebarInert();
-    function startLivePolling() {
-      refresh().then(renderAll);
-      setInterval(heartbeat, 5000);
-      // Live refresh; skipped while the Owner is typing or a dialog is open, so input is never clobbered.
-      setInterval(function () {
-        var a = document.activeElement;
-        if (activeCc2Dialog || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-        refresh().then(function () { if (!state.formDirty) renderAll(); });
-      }, 5000);
+    function tick() {
+      refresh(true).then(renderLive).finally(function () {
+        setTimeout(tick, document.hidden ? 30000 : Math.min(30000, 5000 * Math.pow(2, failures)));
+      });
     }
-    if (!state.credentialsPresent) {
-      core.get('/api/r9/lifecycle').then(function (r) { if (r && r.ok) startLivePolling(); else renderAll(); });
-      return;
-    }
-    startLivePolling();
+    tick();
+    setInterval(heartbeat, 5000);
+    setInterval(function () {
+      if (!document.hidden && (batchPending || failures)) probe();
+    }, 5000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) refresh().then(renderLive);
+    });
   }
 
   // Extension point for separately shipped views (src/control/views/*.js, injected by serve.cjs after control.js):
@@ -4124,8 +4537,36 @@
     logLine: logLine, deriveConnectionId: deriveConnectionId, resolveModelMetadata: resolveModelMetadata,
     cardGrid: cardGrid, gridCard: gridCard, cardTable: cardTable,
     grafanaStatPanel: grafanaStatPanel, grafanaGaugePanel: grafanaGaugePanel, grafanaTimeSeriesPanel: grafanaTimeSeriesPanel, grafanaBarGaugePanel: grafanaBarGaugePanel,
-    READS: READS, UNAVAILABLE: UNAVAILABLE, VIEWS: Object.keys(VIEWS)
+    readPanels: readPanels, READS: READS, UNAVAILABLE: UNAVAILABLE, VIEWS: Object.keys(VIEWS)
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof document !== 'undefined') boot();
 })(typeof window !== 'undefined' ? window : globalThis);
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t === document || t === document.documentElement || t === document.body) {
+      var d = document.documentElement;
+      d.classList.add('is-scrolling');
+      clearTimeout(d._scrollHintTimer);
+      d._scrollHintTimer = setTimeout(function () { d.classList.remove('is-scrolling'); }, 700);
+      return;
+    }
+    if (!t || !t.classList) return;
+    t.classList.add('is-scrolling');
+    clearTimeout(t._scrollHintTimer);
+    t._scrollHintTimer = setTimeout(function () { t.classList.remove('is-scrolling'); }, 700);
+  }, true);
+  var scrollableFrom = function (el) {
+    for (var n = el && el.nodeType === 1 ? el : null; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) return n;
+    }
+    return null;
+  };
+  document.addEventListener('mouseover', function (e) { var t = scrollableFrom(e.target); if (t) t.classList.add('is-hovering'); });
+  document.addEventListener('mouseout', function (e) {
+    var t = scrollableFrom(e.target);
+    if (t && (!e.relatedTarget || !t.contains(e.relatedTarget))) t.classList.remove('is-hovering');
+  });
+}

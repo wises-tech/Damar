@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-sync-window-state"
+description = "Enables the shell_sync_window_state command without any pre-configured scope."
+commands.allow = ["shell_sync_window_state"]
+
+[[permission]]
+identifier = "deny-shell-sync-window-state"
+description = "Denies the shell_sync_window_state command without any pre-configured scope."
+commands.deny = ["shell_sync_window_state"]

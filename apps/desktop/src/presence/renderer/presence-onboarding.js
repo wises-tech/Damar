@@ -267,7 +267,8 @@
     .dob2-sumrow { font-size: clamp(17px, 1.7vw, 22px); font-weight: 300; color: #f7f1e3; }
     .dob2-sumrow span { color: rgba(240,232,214,.45); font-size: .72em; letter-spacing: .14em; text-transform: uppercase; margin-right: 12px; }
     .dob2-picker { width: min(640px, 92vw); max-height: 32vh; overflow-y: auto; margin-top: 20px;
-      display: flex; flex-direction: column; align-items: stretch; scrollbar-width: thin; }
+      display: flex; flex-direction: column; align-items: stretch; scrollbar-width: none; }
+    .dob2-picker::-webkit-scrollbar { display: none; }
     .dob2-pgroup { margin: 12px 0 2px; font-size: 11px; font-weight: 400; letter-spacing: .22em;
       text-transform: uppercase; color: rgba(240,232,214,.38); text-align: left; }
     .dob2-prisk { font-size: 12.5px; font-weight: 300; line-height: 1.5; color: rgba(250,214,150,.72);

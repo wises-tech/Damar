@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Runtime-only public gate: the published tree ships no unit-test suites,
+// prototypes, or owner data, so `npm test` runs exactly what a fresh clone
+// can honestly verify:
+//   1. syntax of every tracked JS/CJS/MJS and Python file,
+//   2. Finance ships empty (no owner finance data in the tracked set),
+//   3. Rust workspace tests (serial: several tests mutate process env).
+// CI pins the MSVC toolchain through DAMAR_CARGO_TOOLCHAIN; locally the
+// default host toolchain is used.
+"use strict";
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+function run(label, exe, args) {
+    console.log(`\n== ${label} ==`);
+    const r = spawnSync(exe, args, { cwd: root, stdio: "inherit", shell: false });
+    if (r.error) {
+        console.error(`${label}: could not start ${exe}: ${r.error.message}`);
+        process.exit(1);
+    }
+    if (r.status !== 0) {
+        console.error(`${label}: failed with exit code ${r.status}`);
+        process.exit(r.status || 1);
+    }
+}
+
+run("check-syntax", process.execPath, [path.join(__dirname, "check-syntax.js")]);
+
+const pyCandidates = process.platform === "win32"
+    ? [["python", []], ["py", ["-3"]], ["python3", []]]
+    : [["python3", []], ["python", []]];
+let py = null;
+for (const [exe, pre] of pyCandidates) {
+    const probe = spawnSync(exe, [...pre, "--version"], { cwd: root, stdio: "ignore" });
+    if (!probe.error && probe.status === 0) { py = [exe, pre]; break; }
+}
+if (!py) {
+    console.error("scan-finance: Python 3 not found");
+    process.exit(1);
+}
+run("scan-finance-public", py[0],
+    [...py[1], path.join(__dirname, "scan-finance-public.py"), "--tracked"]);
+
+const cargoArgs = [];
+if (process.env.DAMAR_CARGO_TOOLCHAIN) {
+    cargoArgs.push(`+${process.env.DAMAR_CARGO_TOOLCHAIN}`);
+}
+cargoArgs.push("test", "--manifest-path", path.join("rust", "Cargo.toml"),
+    "--workspace", "--", "--test-threads=1");
+run("cargo test (Rust workspace)", "cargo", cargoArgs);
+
+console.log("\nruntime tests OK: check-syntax, finance scan, cargo test.");

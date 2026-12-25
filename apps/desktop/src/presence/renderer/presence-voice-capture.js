@@ -20,7 +20,7 @@
   const DAMAR_DISAMBIG_MAX_LOGPROB = -0.65;
 
   function isWakeConfidenceAccepted(avgLogprob, minLogprob = WAKE_MIN_AVG_LOGPROB) {
-    if (typeof avgLogprob !== 'number' || !Number.isFinite(avgLogprob)) return true;
+    if (typeof avgLogprob !== 'number' || !Number.isFinite(avgLogprob)) return false;
     return avgLogprob >= minLogprob;
   }
 
@@ -748,11 +748,11 @@
   }
 
   // Browser-only: open the mic and record until stop()/endpointer. Resolves the stream errors as real codes.
-  async function startCapture({ onLevel, onAuto, endpointer } = {}) {
+  async function startCapture({ onLevel, onAuto, endpointer, transfer } = {}) {
     const md = root.navigator && root.navigator.mediaDevices;
     if (!md || typeof md.getUserMedia !== 'function') throw Object.assign(new Error('MIC_API_MISSING'), { code: 'MIC_API_MISSING' });
-    let stream;
-    try {
+    let stream = transfer?.stream;
+    if (!stream) try {
       // Disable WebRTC autoGainControl so post-speech silence is never amplified above the endpointer threshold.
       stream = await md.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     } catch (e1) {
@@ -781,6 +781,17 @@
     const sink = ctx.createGain(); sink.gain.value = 0;
     const chunks = []; let stopped = false, autoFired = false;
     const ep = endpointer || createEndpointer();
+    // Only carry post-wake frames. Feed them to the same endpoint detector as live speech.
+    let bufferedEnd = false;
+    if (transfer?.rate === ctx.sampleRate) {
+      for (const frame of transfer.frames) {
+        chunks.push(frame);
+        if (ep.push(rms(frame), frame.length * 1000 / ctx.sampleRate) === 'end') {
+          bufferedEnd = true;
+          break;
+        }
+      }
+    }
     proc.onaudioprocess = ev => {
       if (stopped) return;
       const data = ev.inputBuffer.getChannelData(0), copy = new Float32Array(data);
@@ -798,7 +809,7 @@
         bands = [cleanAmp * 0.92, cleanAmp * 0.76, cleanAmp * 0.56, cleanAmp * 0.36];
       }
       try { onLevel && onLevel(cleanAmp, bands); } catch {}
-      const verdict = ep.push(level, (copy.length / ctx.sampleRate) * 1000);
+      const verdict = bufferedEnd ? 'end' : ep.push(level, (copy.length / ctx.sampleRate) * 1000);
       if (verdict && !autoFired) { autoFired = true; try { onAuto && onAuto(verdict); } catch {} }
     };
     src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);

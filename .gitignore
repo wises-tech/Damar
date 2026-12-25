@@ -1,6 +1,7 @@
 node_modules
 node_modules/
 .env*
+!.env.example
 *.log
 
 # --- Konfigurasi runtime: LOKAL SAJA -------------------------------
@@ -236,3 +237,37 @@ data/uix-w4-*.json
 /tools/checkpoint.ps1
 /apps/desktop/prototype-w5-cli/
 /patches/
+
+# --- FINANCE OWNER DATA: LOKAL SAJA, PUBLIK KOSONG -------------------
+# Finance bawaan publik harus kosong. Store, sinkron Apps Script, ledger,
+# ekspor FinancialFlow, dan backup Finance hanya hidup di data root lokal
+# owner dan backup pribadi, tidak pernah di kode, seed, fixture,
+# screenshot, atau dokumen. Sebelum push jalankan:
+#   python scripts/scan-finance-public.py --tracked
+**/finance.json
+**/finance-sync.json
+**/finance-ledger.json
+**/finance-*.json
+**/FinancialFlow*
+**/finance-backup*
+**/backups/finance-*.json
+
+# --- PUSH GATE: rahasia deploy, tes, prototipe, audit, artefak build ---
+# deploy/immich/.env asli dan backup-nya tidak pernah ikut publik;
+# hanya .env.example berplaceholder yang boleh terlacak.
+/deploy/immich/.env
+/deploy/immich/.env.backup-*
+!/deploy/immich/.env.example
+/apps/desktop/test/
+/apps/desktop/runtime/
+/apps/desktop/inherited-v53/
+/docs/architecture/
+/providers/external/Gemini-API/tests/
+/rust/target/
+/AUDIT-*.md
+/rust/AUDIT-*.md
+/rust/CUTOVER-CHECKLIST.md
+*.egg-info/
+*.bak
+*.bak-*
+/native/sandbox-host/*.exe

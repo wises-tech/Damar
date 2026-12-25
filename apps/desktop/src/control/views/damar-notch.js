@@ -137,13 +137,13 @@
       '<option value="off"' + (s.reducedMotion === 'off' ? ' selected' : '') + '>Off</option></select>');
     html += fieldRow(isId() ? 'Idle ke Orb (detik)' : 'Idle to Orb (sec)',
       '<input type="number" min="5" max="3600" class="input-field" id="dnIdleToOrb" value="' + esc(s.idleToOrbSec) + '" style="width:100%;" />',
-      isId() ? 'Bawaan terkunci: 120 detik.' : 'Locked default: 120s.');
+      isId() ? 'Bawaan: 120 detik.' : 'Default: 120s.');
     html += fieldRow(isId() ? 'Orb ke Notch (detik)' : 'Orb to Notch (sec)',
       '<input type="number" min="5" max="3600" class="input-field" id="dnOrbToNotch" value="' + esc(s.orbToNotchSec) + '" style="width:100%;" />',
-      isId() ? 'Bawaan terkunci: 120 detik.' : 'Locked default: 120s.');
+      isId() ? 'Bawaan: 120 detik.' : 'Default: 120s.');
     html += fieldRow(isId() ? 'Notch sembunyi otomatis (detik)' : 'Notch auto-hide (sec)',
       '<input type="number" min="10" max="86400" class="input-field" id="dnNotchHide" value="' + esc(s.notchHideSec) + '" style="width:100%;" />',
-      isId() ? 'Bawaan terkunci: 1800 detik.' : 'Locked default: 1800s.');
+      isId() ? 'Bawaan: 1800 detik.' : 'Default: 1800s.');
     html += fieldRow(isId() ? 'Durasi transisi morph (ms)' : 'Morph duration (ms)',
       '<input type="number" min="0" max="5000" class="input-field" id="dnMorphMs" value="' + esc(s.morphMs) + '" style="width:100%;" />',
       isId() ? 'Bawaan: 620 ms.' : 'Default: 620 ms.');

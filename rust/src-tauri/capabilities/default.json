@@ -1,0 +1,35 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "Damar",
+  "identifier": "default",
+  "permissions": [
+    "core:default",
+    "allow-status",
+    "allow-presence-message",
+    "allow-notch-window",
+    "allow-shell-sync-window-state",
+    "allow-shell-set-ignore-mouse",
+    "allow-shell-set-hit-regions",
+    "allow-shell-set-focusable",
+    "allow-shell-set-standby-mode",
+    "allow-shell-window-control",
+    "allow-shell-log-mode-transition",
+    "allow-shell-set-drop-arm",
+    "allow-shell-launch-cli",
+    "allow-shell-pick-folder",
+    "allow-shell-media-control",
+    "allow-shell-decide-permission",
+    "allow-shell-drop-files",
+    "allow-computer-use-execute",
+    "allow-computer-use-status",
+    "allow-computer-use-ground"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:29623/*"
+    ]
+  },
+  "windows": [
+    "presence"
+  ]
+}

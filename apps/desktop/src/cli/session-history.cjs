@@ -10,7 +10,7 @@ const HEARTBEAT_MS = 5000, LEASE_WAIT_MS = 16000;   // Core's session lease is 1
 class SessionHistory {
   constructor(client) {
     this.client = client; this.clientId = newId('cli_'); this.id = null;
-    this.pending = []; this.chain = Promise.resolve(); this.timer = null; this.lastError = null;
+    this.pending = []; this.inFlight = null; this.timer = null; this.lastError = null;
   }
   async call(route, body) {
     const r = await this.client.r9(route, body ? { method: 'POST', body } : {});
@@ -50,25 +50,27 @@ class SessionHistory {
   }
   record(event) { if (!this.id) return; this.pending.push({ eventId: newId('e_'), ...event }); this.flush().catch(() => {}); }
   flush() {
-    const run = this.chain.then(async () => {
+    if (this.inFlight) return this.inFlight;
+    this.inFlight = Promise.resolve().then(async () => {
       while (this.id) {
         const events = this.pending.splice(0, 32);
         try { await this.call('/api/r9/sessions/' + this.id + '/events', { client: this.clientId, events }); this.lastError = null; }
         catch (error) { this.pending.unshift(...events); this.lastError = error.message; throw error; }
         if (!this.pending.length) return;
       }
-    });
-    this.chain = run.catch(() => {});
-    return run;
+    }).finally(() => { this.inFlight = null; });
+    return this.inFlight;
   }
   // Flush and release the lease. Returns the final summary, or null when nothing could be confirmed.
   async close() {
     clearInterval(this.timer); this.timer = null;
     if (!this.id) return null;
     const id = this.id;
-    try { await this.flush(); } catch {}
+    // Never move unsaved events into the next CLI session.
+    try { await this.flush(); }
+    catch { this.bind(id); return null; }
     try { const summary = await this.call('/api/r9/sessions/' + id + '/close', { client: this.clientId }); this.id = null; return { ...summary, unsaved: this.pending.length }; }
-    catch (error) { this.lastError = error.message; return null; }
+    catch (error) { this.lastError = error.message; this.bind(id); return null; }
   }
 }
 module.exports = { SessionHistory, ID };

@@ -385,9 +385,9 @@ async function verifyShot({ title, pid }, signal, { reuse = false } = {}) {
   const grid = await runHelper({ op: 'ink', hwnd: win.hwnd }, signal);
   if (grid.ok !== true) throw Error('DESKTOP_CAPTURE_FAILED_' + (grid.error || 'UNKNOWN'));
   const prev = lastAfterShot;
-  if (reuse && prev && prev.hwnd === win.hwnd && prev.title === win.title && prev.rect.join() === win.rect.join() && prev.capture.sha256 === grid.hash)
+  if (reuse && prev && prev.pid === win.pid && prev.hwnd === win.hwnd && prev.title === win.title && prev.rect.join() === win.rect.join() && prev.capture.sha256 === grid.hash)
     return { ...prev, reused: true };
-  return { hwnd: win.hwnd, title: win.title, rect: win.rect, reused: false,
+  return { hwnd: win.hwnd, pid: win.pid, title: win.title, rect: win.rect, reused: false,
     windows: windows.map(w => ({ title: w.title, pid: w.pid, rect: w.rect })),
     capture: { sha256: grid.hash }, analysis: { ink: grid.ink } };
 }
@@ -406,13 +406,22 @@ function inkChanged(before, after) {
 }
 async function settledShot(args, signal, before) {
   const t0 = Date.now();
-  let shot = await verifyShot(args, signal), prev = null, polls = 1;
-  while (Date.now() - t0 < SETTLE_MAX_MS) {
-    if (inkChanged(before, shot) && prev && prev.capture.sha256 === shot.capture.sha256) break;
-    await new Promise(r => setTimeout(r, SETTLE_POLL_MS));
-    if (signal?.aborted) throw Error('DESKTOP_CANCELLED');
-    prev = shot; shot = await verifyShot(args, signal); polls++;
-  }
+  // Verify the exact pre-dispatch handle, PID and title in the broker on every poll.
+  // Enumerating the entire desktop again is slower and could match a different window.
+  let shot, prev, polls = 0;
+  do {
+    if (polls) await new Promise(r => setTimeout(r, SETTLE_POLL_MS));
+    const grid = await runHelper({op:'ink', verify_target:true, hwnd:before.hwnd, pid:before.pid, title:before.title}, signal);
+    if (!grid.ok) throw Error(grid.error || 'DESKTOP_CAPTURE_FAILED');
+    if (!Array.isArray(grid.rect) || grid.rect[2]-grid.rect[0] < 8 || grid.rect[3]-grid.rect[1] < 8) throw Error('WINDOW_TOO_SMALL');
+    shot = { ...before, rect:grid.rect, reused:false, capture:{sha256:grid.hash}, analysis:{ink:grid.ink},
+      windows:[{title:before.title,pid:before.pid,rect:grid.rect}] };
+    polls++;
+    // Cursor-only movement has no pixel-change requirement. Other actions keep
+    // the original two stable captures and observed-effect verification.
+    if (args.action === 'move' || (prev === grid.hash && (args.action === 'wheel' || inkChanged(before, shot)))) break;
+    prev = grid.hash;
+  } while (Date.now() - t0 < SETTLE_MAX_MS);
   return { ...shot, settleMs: Date.now() - t0, settlePolls: polls };
 }
 
@@ -466,6 +475,7 @@ function wsSend(method, params = {}, sessionId = null) {
 
 async function attachBrowser(signal) {
   if (state.ws && state.ws.readyState === 1) return;
+  if (state.browser || state.ws) closeBrowser();
   const exe = browserAvailable();
   if (!exe) throw Error('BROWSER_UNAVAILABLE');
   const profile = path.join(state.scratch, 'cu-browser-profile');
@@ -476,34 +486,54 @@ async function attachBrowser(signal) {
     '--disable-sync', '--disable-extensions', '--window-size=1280,900', 'about:blank'],
     { shell: false, windowsHide: false, stdio: 'ignore', detached: false });
   state.browser = child;
-  child.on('exit', () => { state.browser = null; try { state.ws?.close(); } catch {} state.ws = null; });
+  child.on('error', () => { if (state.browser === child) state.browser = null; });
+  child.on('exit', () => { if (state.browser !== child) return; state.browser = null; closeBrowser(); });
   const deadline = Date.now() + BROWSER_WAIT_MS;
-  while (Date.now() < deadline && (!fs.existsSync(portFile) || child.pid === undefined)) await new Promise(r => setTimeout(r, 200));
+  while (Date.now() < deadline && (!fs.existsSync(portFile) || child.pid === undefined)) {
+    if (state.browser !== child) throw Error('BROWSER_LAUNCH_FAILED');
+    if (signal?.aborted) { closeBrowser(); throw Error('DESKTOP_CANCELLED'); }
+    await new Promise(r => setTimeout(r, 50));
+  }
   if (!fs.existsSync(portFile)) throw Error('BROWSER_DEVTOOLS_TIMEOUT');
   const port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0].trim());
   if (!port) throw Error('BROWSER_DEVTOOLS_INVALID');
-  const list = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) }).then(r => r.json());
-  const page = list.find(t => t.type === 'page');
+  let page;
+  while (!page && Date.now() < deadline && state.browser === child) {
+    try {
+      const list = await fetch(`http://127.0.0.1:${port}/json/list`, {
+        signal:AbortSignal.any([signal, AbortSignal.timeout(1500)]), redirect:'error'
+      }).then(r => r.json());
+      page = list.find(t => t.type === 'page' && t.webSocketDebuggerUrl);
+    } catch {}
+    if (!page) await waitBrowser(75, signal);
+  }
   if (!page?.webSocketDebuggerUrl) throw Error('BROWSER_NO_PAGE_TARGET');
   await new Promise((resolve, reject) => {
     const ws = new WebSocket(page.webSocketDebuggerUrl);
     state.ws = ws; state.wsId = 0; state.wsPending.clear();
-    ws.onopen = resolve;
-    ws.onerror = () => reject(Error('BROWSER_WS_FAILED'));
+    const timeout = setTimeout(() => { ws.close(); reject(Error('BROWSER_WS_TIMEOUT')); }, 5000);
+    ws.onopen = () => { clearTimeout(timeout); resolve(); };
+    ws.onerror = () => { clearTimeout(timeout); reject(Error('BROWSER_WS_FAILED')); };
     ws.onmessage = event => {
+      if (state.ws !== ws) return;
       const data = JSON.parse(typeof event.data === 'string' ? event.data : '');
+      if (data.method === 'Page.lifecycleEvent' && data.params?.name === 'DOMContentLoaded') {
+        loaded.add(data.params.loaderId);
+        if (loaded.size > 32) loaded.delete(loaded.values().next().value);
+      }
       if (data.id && state.wsPending.has(data.id)) {
         const { resolve: res, reject: rej, timer } = state.wsPending.get(data.id);
         state.wsPending.delete(data.id); clearTimeout(timer);
         data.error ? rej(Error('CDP_ERROR_' + (data.error.message || 'UNKNOWN').slice(0, 80))) : res(data.result);
       }
     };
-    ws.onclose = () => { for (const [id, p] of state.wsPending) { clearTimeout(p.timer); p.reject(Error('BROWSER_WS_CLOSED')); } state.wsPending.clear(); state.ws = null; };
+    ws.onclose = () => { clearTimeout(timeout); reject(Error('BROWSER_WS_CLOSED')); if (state.ws !== ws) return; for (const [id, p] of state.wsPending) { clearTimeout(p.timer); p.reject(Error('BROWSER_WS_CLOSED')); } state.wsPending.clear(); state.ws = null; };
   });
   await wsSend('Page.enable');
-  signal?.addEventListener?.('abort', () => { try { state.ws?.close(); } catch {} try { state.browser?.kill(); } catch {} }, { once: true });
+  await wsSend('Page.setLifecycleEventsEnabled', {enabled:true});
 }
 
+const loaded = new Set();
 function evaluate(expression) {
   return wsSend('Runtime.evaluate', { expression, returnByValue: true, timeout: 15000 }).then(r => r?.result?.value);
 }
@@ -519,60 +549,82 @@ function originOf(url) {
   return u.origin;
 }
 
+async function waitBrowser(ms, signal) {
+  if (signal?.aborted) throw Error('DESKTOP_CANCELLED');
+  await new Promise(r => setTimeout(r, ms));
+  if (signal?.aborted) throw Error('DESKTOP_CANCELLED');
+}
+
 async function browserNavigate(url, signal) {
   await attachBrowser(signal);
-  await wsSend('Page.navigate', { url });
+  const nav = await wsSend('Page.navigate', {url});
+  if (nav.errorText || nav.isDownload) throw Error('BROWSER_NAVIGATION_FAILED');
   const deadline = Date.now() + ACTION_MS;
-  while (Date.now() < deadline) {
-    await new Promise(r => setTimeout(r, 250));
-    if (signal?.aborted) throw Error('DESKTOP_CANCELLED');
-    const ready = await evaluate('document.readyState').catch(() => null);
-    if (ready === 'complete') break;
+  while (nav.loaderId && !loaded.has(nav.loaderId)) {
+    if (Date.now() >= deadline) throw Error('BROWSER_NAVIGATION_TIMEOUT');
+    await waitBrowser(35, signal);
   }
-  const page = await pageState();
+}
+
+async function browserInput(args, origin, signal) {
+  const selector = JSON.stringify(String(args.selector || '').slice(0, 2000));
+  const deadline = Date.now() + 2500;
+  let point;
+  do {
+    if (signal.aborted) throw Error('DESKTOP_CANCELLED');
+    point = await evaluate(`(() => {
+      if (location.origin !== ${JSON.stringify(origin)}) return 'ORIGIN';
+      let el;
+      try { el = document.querySelector(${selector}); } catch { return 'INVALID'; }
+      if (!el) return null;
+      if (el.matches(':disabled,[aria-disabled=true]')) return 'DISABLED';
+      el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      const r = el.getBoundingClientRect();
+      const x = (Math.max(0,r.left) + Math.min(innerWidth,r.right))/2;
+      const y = (Math.max(0,r.top) + Math.min(innerHeight,r.bottom))/2;
+      return r.width && r.height && el.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+    })()`);
+    if (typeof point === 'string') throw Error('BROWSER_TARGET_' + point);
+    if (point) break;
+    await waitBrowser(60, signal);
+  } while (Date.now() < deadline);
+  if (!point) throw Error('BROWSER_SELECTOR_NOT_FOUND');
+  for (const type of ['mouseMoved','mousePressed','mouseReleased']) {
+    if (signal.aborted && type !== 'mouseReleased') throw Error('DESKTOP_CANCELLED');
+    await wsSend('Input.dispatchMouseEvent', {type,...point,...(type === 'mouseMoved' ? {} : {clickCount:1,button:'left'})});
+  }
+  if (args.op === 'type') {
+    const focused = await evaluate(`location.origin === ${JSON.stringify(origin)} && document.activeElement === document.querySelector(${selector})`);
+    if (!focused || signal.aborted) throw Error('BROWSER_FOCUS_LOST');
+    await wsSend('Input.insertText', { text:String(args.text || '').slice(0,2000) });
+  }
+}
+
+// Verify the current document, including delayed UI updates, without re-dispatching input.
+async function verifyBrowserExpect(expect, origin, signal) {
+  const deadline = Date.now() + 2500;
+  let page, verified = null;
+  do {
+    if (signal.aborted) throw Error('DESKTOP_CANCELLED');
+    page = await pageState();
+    if (page && new URL(page.url).origin !== origin) throw Error('BROWSER_REDIRECT_REFUSED');
+    if (page) {
+      if (!expect) break;
+      if (expect.kind === 'text') verified = page.text.includes(String(expect.value).slice(0,200));
+      else if (expect.kind === 'selector') verified = await evaluate(`!!document.querySelector(${JSON.stringify(String(expect.value).slice(0,200))})`);
+      else if (expect.kind === 'url') verified = page.url.startsWith(String(expect.value).slice(0,300));
+      if (verified) break;
+    }
+    await waitBrowser(60, signal);
+  } while (Date.now() < deadline);
   if (!page) throw Error('BROWSER_PAGE_STATE_FAILED');
-  return page;
-}
-
-async function browserClick(selector, expect, signal) {
-  await attachBrowser(signal);
-  const box = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(String(selector))}); if (!el) return null;
-    const r = el.getBoundingClientRect(); return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2}); })()`);
-  if (!box) throw Error('BROWSER_SELECTOR_NOT_FOUND');
-  const { x, y } = JSON.parse(box);
-  for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { clickCount: 1, button: 'left' }], ['mouseReleased', { clickCount: 1, button: 'left' }]]) {
-    await wsSend('Input.dispatchMouseEvent', { type, x, y, ...extra });
-  }
-  await new Promise(r => setTimeout(r, 400));
-  return verifyBrowserExpect(expect);
-}
-
-async function browserType(selector, text, expect, signal) {
-  await attachBrowser(signal);
-  const box = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(String(selector))}); if (!el) return null;
-    const r = el.getBoundingClientRect(); return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2}); })()`);
-  if (!box) throw Error('BROWSER_SELECTOR_NOT_FOUND');
-  const { x, y } = JSON.parse(box);
-  for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { clickCount: 1, button: 'left' }], ['mouseReleased', { clickCount: 1, button: 'left' }]]) {
-    await wsSend('Input.dispatchMouseEvent', { type, x, y, ...extra });
-  }
-  await wsSend('Input.insertText', { text: String(text || '').slice(0, 2000) });
-  await new Promise(r => setTimeout(r, 250));
-  return verifyBrowserExpect(expect);
-}
-
-// Observed-result verification for the browser: allowlisted predicates evaluated in the page.
-async function verifyBrowserExpect(expect) {
-  const page = await pageState();
-  if (!page) throw Error('BROWSER_PAGE_STATE_FAILED');
-  let verified = null;
-  if (expect?.kind === 'text') verified = page.text.includes(String(expect.value).slice(0, 200));
-  else if (expect?.kind === 'selector') verified = await evaluate(`!!document.querySelector(${JSON.stringify(String(expect.value).slice(0, 200))})`);
-  else if (expect?.kind === 'url') verified = page.url.startsWith(String(expect.value).slice(0, 300));
-  return { ...page, verified, expect: expect ? { kind: expect.kind, value: String(expect.value).slice(0, 200) } : null };
+  return {...page,verified,expect:expect ? {kind:expect.kind,value:String(expect.value).slice(0,200)} : null};
 }
 
 function closeBrowser() {
+  loaded.clear();
+  for (const p of state.wsPending.values()) { clearTimeout(p.timer); p.reject(Error('BROWSER_WS_CLOSED')); }
+  state.wsPending.clear();
   try { state.ws?.close(); } catch {}
   try { state.browser?.kill(); } catch {}
   state.ws = null; state.browser = null;
@@ -1076,17 +1128,15 @@ function createComputerUseTools({ AITool, authority, broker, settings = null, vi
             risk: 'A visible browser window is controlled; a fresh profile is used and other origins are refused' },
           parameters: { op, origin, selector: args?.selector ? String(args.selector).slice(0, 200) : null },
           driver: async () => {
-            page = await enqueue(ctx.signal, 'browser', async () => {
-              if (op === 'navigate' || op === 'open') {
-                const result = await browserNavigate(String(args.url), ctx.signal);
-                if (new URL(result.url).origin !== origin) throw Error('BROWSER_REDIRECT_REFUSED');
-                return result;
-              }
-              if (op === 'click') return browserClick(args.selector, args.expect, ctx.signal);
-              if (op === 'type') return browserType(args.selector, args.text, args.expect, ctx.signal);
-              if (op === 'read') { await attachBrowser(ctx.signal); return pageState(); }
-              throw Error('BROWSER_OP_UNKNOWN');
-            });
+            page = await enqueue(ctx.signal, 'browser', async signal => {
+              const abort = () => closeBrowser();
+              signal.addEventListener('abort', abort, {once:true});
+              try {
+                if (op === 'navigate' || op === 'open') await browserNavigate(String(args.url), signal);
+                else if (op === 'click' || op === 'type') await browserInput(args, origin, signal);
+                return await verifyBrowserExpect(args.expect, origin, signal);
+              } finally { signal.removeEventListener('abort', abort); }
+            }, ctx.sessionKey);
             return { page: true };
           },
           verify: async () => ({ checks: [
@@ -1101,7 +1151,7 @@ function createComputerUseTools({ AITool, authority, broker, settings = null, vi
         const message = String(e?.message || e);
         if (message.startsWith('BROWSER_REDIRECT_REFUSED'))
           return out({ ok: false, error: message, note: 'the page left the authorized origin; the move is reported, never followed silently' });
-        if (message.startsWith('BROWSER_')) return out({ ok: false, error: message, note: 'refused before anything was dispatched' });
+        if (message.startsWith('BROWSER_')) return out({ ok: false, error: message, note: 'Browser action did not complete verification. Check page state before retrying.' });
         return fail(e);
       } } },
       { canonicalAuthority: true, sideEffects: true, readOnly: false }),

@@ -61,7 +61,7 @@
   }
 
   // =========================================================================
-  // WAVE A — MODULE 1: MEMORY (Zep/Graphiti bi-temporal + Park reflection tree + CLS replay queue)
+  // WAVE A - MODULE 1: MEMORY (Zep/Graphiti bi-temporal + Park reflection tree + CLS replay queue)
   // =========================================================================
   function mapMemory(truth, now = Date.now()) {
     const connected = truth?.status === 'CONNECTED';
@@ -180,6 +180,15 @@
     const totalDocuments = stats?.documents != null ? Number(stats.documents) : 0;
     const embeddingsAvailable = Boolean(stats?.embeddings);
 
+    // Store availability: honour explicit `available` flag, otherwise infer from a real
+    // memory.db source or real rows already loaded (never report "DB belum tersedia" while data exists).
+    const dbSource = String(graph?.source || stats?.source || '');
+    const dbSourceIsMemoryDb = dbSource.toLowerCase().startsWith('memory.db');
+    const hasMemoryRows = totalMemories > 0 || totalEntities > 0 || memories.length > 0 || entities.length > 0;
+    const dbAvailable = graph?.available === true
+      || (graph?.available == null && (dbSourceIsMemoryDb || hasMemoryRows));
+    const dbReason = graph?.reason || (dbAvailable ? null : 'DB_NOT_FOUND');
+
     const memoryEntities = rawLinks.map(l => ({ memoryId: Number(l.memory_id), entityId: Number(l.entity_id), role: String(l.role || 'mentions') }));
 
     // Real Core activity pulse for Memory graph (never fabricated):
@@ -231,8 +240,9 @@
       connected,
       fetchedAt,
       ageMs: ageMs(fetchedAt, now),
-      dbAvailable: graph?.available === true,
-      dbReason: graph?.reason || null,
+      dbAvailable,
+      dbReason,
+      dbSource: dbSource || null,
       stats: { memories: totalMemories, entities: totalEntities, documents: totalDocuments, embeddings: embeddingsAvailable },
       added24h,
       timeRange: { minTs, maxTs },
@@ -280,7 +290,7 @@
 
   function cardSummaryMemory(truth, now = Date.now()) {
     const m = mapMemory(truth, now);
-    if (!m.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!m.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (m.empty) return { primary: '0 memori', trend: '0 baru / 24j', status: m.dbAvailable ? 'Kosong' : 'Store belum siap', tone: 'muted' };
     const trend = m.added24h > 0 ? `+${m.added24h} / 24j` : `${m.stats.entities} entitas`;
     const status = m.stats.embeddings ? 'Store + Embed' : 'Store Aktif';
@@ -288,7 +298,7 @@
   }
 
   // =========================================================================
-  // WAVE A — MODULE 2: AUTHORITY (Bainbridge anti-rubber-stamp + Lee & See triad)
+  // WAVE A - MODULE 2: AUTHORITY (Bainbridge anti-rubber-stamp + Lee & See triad)
   // =========================================================================
   const RUBBER_STAMP_THRESHOLD_MS = 1500;
   const GATE_PURPOSE = {
@@ -305,7 +315,7 @@
     nonaktif: {
       label: 'Gate Nonaktif',
       process: 'Kartu izin dilewati (otomatis "once"), tetap dicatat di riwayat; sandbox dan protected-path tetap berlaku.',
-      purpose: 'Mode tanpa jeda prompt — risiko pengawasan pasif (Bainbridge) lebih tinggi.',
+      purpose: 'Mode tanpa jeda prompt - risiko pengawasan pasif (Bainbridge) lebih tinggi.',
     },
     'read-only': {
       label: 'Read-Only',
@@ -314,7 +324,11 @@
     },
   };
 
-  function mapAuthority(truth, now = Date.now()) {
+  function mapAuthority(truth, now = Date.now(), calibration = null) {
+    const calFast = Number(calibration && calibration.fastApprovalMs);
+    const thresholdMs = Number.isFinite(calFast) && calFast >= 200 && calFast <= 10000 ? calFast : RUBBER_STAMP_THRESHOLD_MS;
+    const calStreak = Math.round(Number(calibration && calibration.rubberStampStreak));
+    const streakLimit = Number.isFinite(calStreak) && calStreak >= 2 && calStreak <= 10 ? calStreak : 2;
     const connected = truth?.status === 'CONNECTED';
     const asOf = parseTs(truth?.presence?.asOf);
     const rawAutonomy = String(truth?.extras?.settings?.autonomy || 'mandat').toLowerCase();
@@ -331,7 +345,7 @@
       const answeredAt = parseTs(h.answeredAt);
       const decisionMs = (at != null && answeredAt != null && answeredAt >= at) ? (answeredAt - at) : null;
       const isManualApproval = (h.decision === 'once' || h.decision === 'session') && h.mode !== 'nonaktif';
-      const fastApproval = isManualApproval && decisionMs != null && decisionMs < RUBBER_STAMP_THRESHOLD_MS;
+      const fastApproval = isManualApproval && decisionMs != null && decisionMs < thresholdMs;
       return {
         permissionId: h.permissionId || null,
         turnId: h.turnId || null,
@@ -354,7 +368,7 @@
       if (row.fastApproval) {
         streak += 1;
         if (streak > maxStreak) maxStreak = streak;
-        if (streak >= 2) row.rubberStampFlag = true;
+        if (streak >= streakLimit) row.rubberStampFlag = true;
       } else if (row.decision != null) {
         streak = 0;
       }
@@ -403,16 +417,17 @@
         fastApprovalCount,
         currentRubberStampStreak: currentStreak,
         maxRubberStampStreak: maxStreak,
-        rubberStampAlert: currentStreak >= 2 || maxStreak >= 2,
+        rubberStampAlert: currentStreak >= streakLimit || maxStreak >= streakLimit,
         medianDecisionMs,
-        thresholdMs: RUBBER_STAMP_THRESHOLD_MS,
+        thresholdMs,
+        streakLimit,
       },
     };
   }
 
   function cardSummaryAuthority(truth, now = Date.now()) {
     const a = mapAuthority(truth, now);
-    if (!a.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!a.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (a.pendingCount > 0) {
       return { primary: `${a.pendingCount} menunggu`, trend: a.gateInfo.label, status: 'Perlu keputusan', tone: 'alert' };
     }
@@ -423,7 +438,7 @@
   }
 
   // =========================================================================
-  // WAVE A — MODULE 3: MODELS (Provider Constellation + ModelSync Freshness + Parasuraman 4-Stage Vector)
+  // WAVE A - MODULE 3: MODELS (Provider Constellation + ModelSync Freshness + Parasuraman 4-Stage Vector)
   // =========================================================================
   const MODEL_SYNC_STALE_MS = 30 * 60 * 1000; // 2x 15m sync interval
   const PARASURAMAN_BY_AUTONOMY = {
@@ -490,7 +505,7 @@
         id: p.id,
         label: p.label || p.id,
         kind: p.kind || 'live',
-        isActive: p.id === activeId,
+        isActive: p.id === activeId || p.label === activeId || String(activeId || '').replace(/-local$/, '') === p.id,
         model: p.model || null,
         executable: p.executable === true,
         grantStatus: p.grantStatus || 'none',
@@ -596,16 +611,16 @@
 
   function cardSummaryModels(truth, now = Date.now()) {
     const m = mapModels(truth, now);
-    if (!m.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!m.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (m.empty) return { primary: '0 provider', trend: 'Belum terhubung', status: 'Kosong', tone: 'muted' };
     const modelShort = m.activeModel ? m.activeModel.split('/').pop().slice(0, 18) : 'Belum dipilih';
-    const trend = m.staleCount > 0 ? `${m.staleCount} sync stale` : `${m.providers.length} prov · ${m.totalCatalogModels} mdl`;
+    const trend = m.staleCount > 0 ? `${m.staleCount} sinkronisasi terlambat` : `${m.providers.length} prov · ${m.totalCatalogModels} mdl`;
     const tone = !m.executable ? 'warn' : (m.staleCount > 0 ? 'warn' : 'ok');
     return { primary: modelShort, trend, status: m.executable ? 'Siap' : 'Perlu grant', tone };
   }
 
   // =========================================================================
-  // SHARED REACT STREAM MAPPER (Yao et al. 2023 — Capabilities, Missions, Diagnostics)
+  // SHARED REACT STREAM MAPPER (Yao et al. 2023 - Capabilities, Missions, Diagnostics)
   // =========================================================================
   function mapReActStream(activityEvents) {
     const events = Array.isArray(activityEvents) ? activityEvents : [];
@@ -613,7 +628,17 @@
       const kind = String(ev?.kind || '');
       let phase = 'Observation';
       let summary = '';
-      if (kind === 'turn_start') {
+      if (ev?.capability && ev?.capabilityId) {
+        const cap = String(ev.capability);
+        const capName = ev.name ? String(ev.name) : String(ev.capabilityId);
+        if (ev.phase === 'done') {
+          phase = 'Observation';
+          summary = `Transfer ${cap} selesai: ${capName}`;
+        } else {
+          phase = 'Action';
+          summary = `Transfer ${cap}: ${capName}`;
+        }
+      } else if (kind === 'turn_start') {
         phase = 'Thought';
         summary = 'Giliran agen dimulai (perencanaan di Core)';
       } else if (kind === 'read' || kind === 'edit' || kind === 'run' || kind === 'shell') {
@@ -654,6 +679,10 @@
         tool: ev?.tool || null,
         file: ev?.file || null,
         status: ev?.status || null,
+        capability: ev?.capability || null,
+        capabilityId: ev?.capabilityId || null,
+        capabilityName: ev?.name || null,
+        capabilityPhase: ev?.phase || null,
         at: parseTs(ev?.at),
         summary,
       };
@@ -661,7 +690,7 @@
   }
 
   // =========================================================================
-  // WAVE A — MODULE 4: CAPABILITIES (MCP Control Graph + Live ReAct Stream)
+  // WAVE A - MODULE 4: CAPABILITIES (MCP Control Graph + Live ReAct Stream)
   // =========================================================================
   function mapCapabilities(truth, now = Date.now()) {
     const connected = truth?.status === 'CONNECTED';
@@ -677,8 +706,21 @@
     const lastCalledAt = new Map();
     const activeToolNames = new Set();
     const activeToolReason = new Map();
+    const capabilityPulse = new Map();
+    let capabilityCalls = 0;
     const fileMap = new Map();
     for (const ev of events) {
+      if (ev && ev.capability && ev.capabilityId) {
+        const key = String(ev.capability).toLowerCase() + ':' + String(ev.capabilityId).toLowerCase();
+        const at = parseTs(ev.at);
+        if (ev.phase === 'start') {
+          capabilityCalls += 1;
+          capabilityPulse.set(key, { active: true, at, endedAt: null });
+        } else if (ev.phase === 'done') {
+          capabilityPulse.set(key, { active: false, at, endedAt: at });
+        }
+        continue;
+      }
       if (!ev || !['read', 'edit', 'run', 'shell', 'permission'].includes(ev.kind)) continue;
       const toolName = String(ev.tool || ev.kind || '').toLowerCase();
       if (!toolName) continue;
@@ -728,7 +770,34 @@
       return { count, lastAt, pulsing, pulseReason };
     };
 
+    const matchCapability = (kind, ...ids) => {
+      let count = 0, lastAt = null, pulsing = false, pulseReason = null;
+      for (const raw of ids) {
+        if (!raw) continue;
+        const state = capabilityPulse.get(String(kind).toLowerCase() + ':' + String(raw).toLowerCase());
+        if (!state) continue;
+        count += 1;
+        if (state.at && (!lastAt || state.at > lastAt)) lastAt = state.at;
+        const settling = state.endedAt != null && now - state.endedAt >= 0 && now - state.endedAt <= 1800;
+        if (state.active || settling) {
+          pulsing = true;
+          pulseReason = state.active ? 'capability_active' : 'capability_recent';
+        }
+      }
+      return { count, lastAt, pulsing, pulseReason };
+    };
+
     const nodes = [];
+    for (const t of (kap?.tools || [])) {
+      const m = matchCalls(t.id, [t.name]);
+      nodes.push({
+        id: 'tool:' + (t.id || t.name), name: t.name || t.id, group: 'tool', control: 'Model may call',
+        transport: 'core', running: t.enabled !== false, toolCount: 1,
+        invokedCount: m.count, invoked: m.count > 0, lastCalledAt: m.lastAt,
+        pulsing: m.pulsing, pulseReason: m.pulseReason,
+        lastError: null, description: t.description || '', source: t.source || 'core',
+      });
+    }
     for (const s of (kap?.mcpServers || [])) {
       const m = matchCalls(s.id, s.tools);
       nodes.push({
@@ -751,23 +820,31 @@
       });
     }
     for (const p of (kap?.plugins || [])) {
-      const m = matchCalls(p.id || p.name, []);
+      const m = matchCalls(p.id || p.name, [p.name || p.id]);
+      const c = matchCapability('plugin', p.id, p.name);
+      const invokedCount = m.count + c.count;
       nodes.push({
         id: 'plugin:' + (p.id || p.name), name: p.name || p.id, group: 'plugin', control: 'App supplies',
         transport: p.source || 'builtin', running: p.loaded === true,
-        toolCount: p.toolCount || 0, invokedCount: m.count, invoked: m.count > 0, lastCalledAt: m.lastAt,
-        pulsing: m.pulsing, pulseReason: m.pulseReason,
-        lastError: null,
+        toolCount: p.toolCount || 0, invokedCount, invoked: invokedCount > 0,
+        lastCalledAt: m.lastAt || c.lastAt,
+        pulsing: m.pulsing || c.pulsing, pulseReason: c.pulseReason || m.pulseReason,
+        lastError: null, enabled: p.enabled !== false, description: p.description || '',
+        path: p.path || '', version: p.version || '',
       });
     }
     for (const sk of (kap?.skills || [])) {
-      const m = matchCalls(sk.name, []);
+      const m = matchCalls(sk.id || sk.name, [sk.name]);
+      const c = matchCapability('skill', sk.id, sk.name);
+      const invokedCount = m.count + c.count;
       nodes.push({
-        id: 'skill:' + sk.name, name: sk.name, group: 'skill', control: 'User invokes',
+        id: 'skill:' + (sk.id || sk.name), name: sk.name || sk.id, group: 'skill', control: 'User invokes',
         transport: 'local', running: sk.enabled !== false,
-        toolCount: 0, invokedCount: m.count, invoked: m.count > 0, lastCalledAt: m.lastAt,
-        pulsing: m.pulsing, pulseReason: m.pulseReason,
-        lastError: null,
+        toolCount: 0, invokedCount, invoked: invokedCount > 0,
+        lastCalledAt: m.lastAt || c.lastAt,
+        pulsing: m.pulsing || c.pulsing, pulseReason: c.pulseReason || m.pulseReason,
+        lastError: null, enabled: sk.enabled !== false, description: sk.description || '',
+        path: sk.path || '', source: sk.source || 'disk',
       });
     }
 
@@ -782,7 +859,13 @@
 
     const activeInvokedNodes = nodes.filter(n => n.invoked).length;
     const pulsingNodesCount = nodes.filter(n => n.pulsing).length + activeFiles.filter(f => f.pulsing).length;
-    const totalCalls = [...callCounts.values()].reduce((a, b) => a + b, 0);
+    const totalCalls = [...callCounts.values()].reduce((a, b) => a + b, 0) + capabilityCalls;
+
+    const pluginList = Array.isArray(kap?.plugins) ? kap.plugins : [];
+    const pluginBuiltin = pluginList.filter(p => String(p?.source || 'builtin').toLowerCase() === 'builtin').length;
+    const pluginUser = pluginList.filter(p => String(p?.source || '').toLowerCase() === 'user').length;
+    const mcpList = Array.isArray(kap?.mcpServers) ? kap.mcpServers : [];
+    const mcpRunning = mcpList.filter(s => s && s.running === true).length;
 
     return {
       connected,
@@ -792,7 +875,11 @@
         toolsExposed: summary?.toolsExposed ?? null,
         toolsTotal: summary?.toolsTotal ?? null,
         plugins: summary?.plugins ?? (kap?.plugins?.length || 0),
+        pluginBuiltin,
+        pluginUser,
+        skillsTotal: summary?.skillsTotal ?? kap?.skillsTotal ?? (kap?.skills?.length || 0),
         mcpServers: summary?.mcpServers ?? (kap?.mcpServers?.length || 0),
+        mcpRunning,
         mcpConnected: summary?.mcpConnected ?? nodes.filter(n => n.group === 'mcp' && n.running).length,
         clientsRunning: summary?.clientsRunning ?? null,
       },
@@ -809,16 +896,17 @@
 
   function cardSummaryCapabilities(truth, now = Date.now()) {
     const c = mapCapabilities(truth, now);
-    if (!c.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!c.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (c.empty) return { primary: '0 kapabilitas', trend: 'Belum terbaca', status: 'Kosong', tone: 'muted' };
     const primary = c.summary.toolsExposed != null ? `${c.summary.toolsExposed} tool` : `${c.nodes.length} simpul`;
-    const trend = c.totalCalls > 0 ? `${c.totalCalls} panggil sesi ini` : `${c.summary.mcpConnected} MCP aktif`;
-    const tone = c.totalCalls > 0 ? 'ok' : (c.summary.mcpConnected > 0 ? 'info' : 'muted');
+    const mcpLive = c.summary.mcpRunning != null ? c.summary.mcpRunning : c.summary.mcpConnected;
+    const trend = c.totalCalls > 0 ? `${c.totalCalls} panggil sesi ini` : `${mcpLive} MCP berjalan`;
+    const tone = c.totalCalls > 0 ? 'ok' : (mcpLive > 0 ? 'info' : 'muted');
     return { primary, trend, status: c.totalCalls > 0 ? 'Menyala' : 'Siaga', tone };
   }
 
   // =========================================================================
-  // WAVE A — MODULE 5: DEVICES (NIST Digital Twin Model/Shadow/Twin + Visual Sync Aging)
+  // WAVE A - MODULE 5: DEVICES (NIST Digital Twin Model/Shadow/Twin + Visual Sync Aging)
   // =========================================================================
   const DEVICE_FRESH_MS = 30 * 1000;
   const DEVICE_STALE_MS = 5 * 60 * 1000;
@@ -843,7 +931,7 @@
 
     const devices = [];
 
-    // 1. Local Host PC — honest Digital Shadow (one-way OS telemetry)
+    // 1. Local Host PC - honest Digital Shadow (one-way OS telemetry)
     if (host) {
       const sync = computeSyncState(hostSampledAt, now);
       devices.push({
@@ -933,7 +1021,7 @@
 
   function cardSummaryDevices(truth, now = Date.now()) {
     const d = mapDevices(truth, now);
-    if (!d.connected && d.counts.total === 0) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!d.connected && d.counts.total === 0) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     const primary = `${d.counts.total} perangkat`;
     const trend = `${d.counts.live} segar · ${d.counts.shadows} Shadow`;
     const tone = d.counts.live > 0 ? 'ok' : (d.counts.total > 0 ? 'warn' : 'muted');
@@ -941,7 +1029,7 @@
   }
 
   // =========================================================================
-  // WAVE A — MODULE 6: DIAGNOSTICS (SRE Golden Signals + Data-Driven Core ECG)
+  // WAVE A - MODULE 6: DIAGNOSTICS (SRE Golden Signals + Data-Driven Core ECG)
   // =========================================================================
   const ECG_FLATLINE_MS = 12000;
 
@@ -980,7 +1068,7 @@
       component: 'Core & Host',
       status: !connected ? 'crit' : (coreErrors > 0 ? 'warn' : 'ok'),
       statusLabel: !connected ? 'Terputus' : (pr?.lifecycle || 'READY'),
-      latency: lastRtt != null ? `${lastRtt} ms (poll)` : '—',
+      latency: lastRtt != null ? `${lastRtt} ms (poll)` : '-',
       traffic: `${act.sessions ?? 0} sesi · ${act.activeTurns ?? 0} giliran`,
       errors: !connected ? 'Core tidak terjangkau' : (damar?.daemon3000 === false ? 'Daemon :3000 luring' : '0 galat'),
       saturation: host ? `CPU ${host.cpuLoadPct ?? '-'}% · RAM ${host.ramUsedPct ?? '-'}% · Disk ${host.disk?.usedPct ?? '-'}%` : 'Metrik host belum terbaca',
@@ -1056,14 +1144,14 @@
   function cardSummaryDiagnostics(truth, now = Date.now()) {
     const d = mapDiagnostics(truth, now);
     if (!d.connected) return { primary: 'FLATLINE', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
-    const cpu = d.host?.cpuLoadPct != null ? `CPU ${d.host.cpuLoadPct}%` : (d.ecg.lastRttMs != null ? `${d.ecg.lastRttMs} ms` : 'READY');
+    const cpu = d.host?.cpuLoadPct != null ? `CPU ${Number(d.host.cpuLoadPct).toFixed(1)}%` : (d.ecg.lastRttMs != null ? `${d.ecg.lastRttMs} ms` : 'READY');
     const warnCnt = d.goldenSignals.filter(g => g.status === 'warn' || g.status === 'crit').length;
     const trend = warnCnt > 0 ? `${warnCnt} gejala` : (d.host?.ramUsedPct != null ? `RAM ${d.host.ramUsedPct}%` : '4 sinyal sehat');
     return { primary: cpu, trend, status: warnCnt > 0 ? 'Perlu cek' : 'Sehat', tone: warnCnt > 0 ? 'warn' : 'ok' };
   }
 
   // =========================================================================
-  // WAVE B — MODULE 7: VOICE (Real TTS/STT Waveform + CASA Voice Identity + Mode)
+  // WAVE B - MODULE 7: VOICE (Real TTS/STT Waveform + CASA Voice Identity + Mode)
   // =========================================================================
   function mapVoice(truth, now = Date.now()) {
     const connected = truth?.status === 'CONNECTED';
@@ -1075,7 +1163,7 @@
     const pitch = typeof cfg?.pitchSemitones === 'number' ? cfg.pitchSemitones : 0;
     const providerId = cfg?.providerId || '';
     const providerVoice = cfg?.providerTtsVoice || '';
-    const micOptIn = truth?.voiceEnabled === true;
+    const micOptIn = truth?.voiceEnabled === true || cfg?.enabled === true;
 
     const rawEvents = Array.isArray(truth?.voiceEvents) ? truth.voiceEvents : [];
     const events = rawEvents.slice(-30).map(e => ({
@@ -1129,7 +1217,7 @@
 
   function cardSummaryVoice(truth, now = Date.now()) {
     const v = mapVoice(truth, now);
-    if (!v.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!v.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     const primary = v.config.mode === 'provider' ? (v.config.providerVoice || 'provider') : v.config.preset.replace('supertonic-', '');
     if (v.activeSpeechHeld) return { primary, trend: v.latestEvent?.errorReason || 'Supertonic gagal', status: 'Ucapan ditahan', tone: 'alert' };
     if (v.activeFallback) return { primary, trend: 'Fallback aktif (CASA)', status: 'Suara berubah', tone: 'alert' };
@@ -1139,7 +1227,7 @@
   }
 
   // =========================================================================
-  // WAVE B — MODULE 8: PANDAWA COUNCIL / MISSIONS
+  // WAVE B - MODULE 8: PANDAWA COUNCIL / MISSIONS
   // (Autonomous Discussion Stream + Real Cases + Dossier + Brief/Project + Horvitz Ledger)
   // =========================================================================
   const COUNCIL_AGENT_META = Object.freeze({
@@ -1183,7 +1271,7 @@
         kind: clean ? 'non-action' : 'autonomous',
         label: clean ? 'Non-tindakan (Patroli Bersih)' : 'Tindakan Otonom (Patroli)',
         actor: 'Werkudara (' + (p.kind || 'patroli') + ')',
-        reason: clean ? 'Patroli selesai tanpa insiden kritis — sengaja tidak melakukan intervensi.' : (p.error || p.outputPreview || p.task || 'Patroli dijalankan'),
+        reason: clean ? 'Patroli selesai tanpa insiden kritis - sengaja tidak melakukan intervensi.' : (p.error || p.outputPreview || p.task || 'Patroli dijalankan'),
         source: 'Patroli Core',
         at: parseTs(p.updatedAt || p.createdAt),
       });
@@ -1448,7 +1536,7 @@
         id: `appr-case-${h.permissionId || cases.length}`,
         title: `Keputusan Otoritas · ${h.tool || 'Tindakan Agen'}`,
         domain: 'Authority Gate',
-        trigger: `Keputusan: ${h.decision || 'terjawab'} — ${h.file || h.detail || 'tanpa detail tambahan'}.`,
+        trigger: `Keputusan: ${h.decision || 'terjawab'} - ${h.file || h.detail || 'tanpa detail tambahan'}.`,
         status: String(h.decision || 'TERJAWAB').toUpperCase(),
         source: 'Authority Gate',
         speaker: 'user',
@@ -1571,7 +1659,7 @@
 
   function cardSummaryMissions(truth, now = Date.now()) {
     const m = mapMissions(truth, now);
-    if (!m.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!m.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (m.active.length > 0) {
       return { primary: `${m.active.length} berjalan`, trend: `${m.counts.activeTurns} giliran · ${m.pendingApprovals} izin`, status: 'Aktif', tone: 'ok' };
     }
@@ -1579,7 +1667,7 @@
   }
 
   // =========================================================================
-  // WAVE B — MODULE 9: AUTOMATION (Real Schedules/Watches + Next Run + Non-Actions)
+  // WAVE B - MODULE 9: AUTOMATION (Real Schedules/Watches + Next Run + Non-Actions)
   // =========================================================================
   function computeNextDailyRun(hhmm, now) {
     if (typeof hhmm !== 'string' || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
@@ -1650,6 +1738,27 @@
       });
     }
 
+    for (const it of (Array.isArray(ot?.items) ? ot.items : [])) {
+      if (!it || typeof it !== 'object') continue;
+      const id = String(it.id || it.name || it.title || '').trim();
+      if (!id) continue;
+      const active = it.enabled !== false;
+      const nextTs = parseTs(it.nextRunAt || it.nextRun || it.next);
+      schedules.push({
+        id: 'custom:' + id,
+        name: it.name || it.title || id,
+        kind: it.kind || it.type || 'schedule',
+        active,
+        enabled: active,
+        schedulerRunning: active && it.running !== false,
+        cadence: it.cadence || it.schedule || it.cron || it.when || it.every || 'Belum diatur',
+        lastRunText: it.lastRunAt ? new Date(Number(it.lastRunAt)).toLocaleString('id-ID') : (it.lastRunText || 'Belum pernah'),
+        nextRunAt: nextTs,
+        nonActionReason: active ? null : (it.reason || it.nonActionReason || 'Dinonaktifkan oleh pemilik'),
+        raw: it,
+      });
+    }
+
     const ledger = [];
     for (const b of briefs) {
       const ok = b.outcome === 'COMPLETED';
@@ -1691,7 +1800,7 @@
 
   function cardSummaryAutomation(truth, now = Date.now()) {
     const a = mapAutomation(truth, now);
-    if (!a.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!a.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (!a.available && a.schedules.length === 0) return { primary: 'Belum aktif', trend: 'Daemon belum terbaca', status: 'Luring', tone: 'muted' };
     const primary = `${a.activeSchedules} aktif`;
     const trend = `${a.schedules.length} jadwal · ${a.briefs.length} brief`;
@@ -1699,7 +1808,7 @@
   }
 
   // =========================================================================
-  // WAVE B — MODULE 10: FINANCE (Personal Informatics 5-Stage Honest State)
+  // WAVE B - MODULE 10: FINANCE (Personal Informatics 5-Stage Honest State)
   // =========================================================================
   function mapFinance(truth, now = Date.now()) {
     const connected = truth?.status === 'CONNECTED';
@@ -1707,14 +1816,16 @@
     // Finance source is the Core-local ledger served by GET /api/r9/finance
     // (connected/terhubung true even when the ledger is still empty).
     const rawFin = truth?.extras?.finance || null;
-    const hasSource = Boolean(rawFin && (rawFin.available === true || rawFin.connected === true || rawFin.terhubung === true));
+    const pending = rawFin == null;
+    const hasSource = (rawFin?.connected ?? rawFin?.terhubung ?? rawFin?.available) === true;
+    const unavailable = pending ? 'Menunggu ledger' : 'Belum terhubung';
     const entryCount = hasSource
       ? (Number.isSafeInteger(rawFin.entryCount) ? rawFin.entryCount : (Array.isArray(rawFin.entries) ? rawFin.entries.length : 0))
       : 0;
 
     const stages = [
-      { step: 1, key: 'preparation', title: 'Preparation (Persiapan)', available: hasSource, status: hasSource ? 'Tersambung' : 'Belum terhubung', detail: hasSource ? 'Ledger lokal Core terhubung sebagai sumber keuangan owner.' : 'Menentukan akun keuangan, mata uang, dan persetujuan akses baca-saja di Core.' },
-      { step: 2, key: 'collection', title: 'Collection (Pengumpulan)', available: hasSource, status: hasSource ? 'Tersinkron' : 'Belum terhubung', detail: hasSource ? `${entryCount} entri tercatat di ledger lokal Core. Rekening eksternal belum terhubung.` : 'Belum ada feed transaksi, rekening, atau portofolio yang tersambung ke DAMAR Core.' },
+      { step: 1, key: 'preparation', title: 'Preparation (Persiapan)', available: hasSource, status: hasSource ? 'Tersambung' : unavailable, detail: hasSource ? 'Ledger lokal Core terhubung sebagai sumber keuangan owner.' : 'Menentukan akun keuangan, mata uang, dan persetujuan akses baca-saja di Core.' },
+      { step: 2, key: 'collection', title: 'Collection (Pengumpulan)', available: hasSource, status: hasSource ? 'Tersinkron' : unavailable, detail: hasSource ? `${entryCount} entri tercatat di ledger lokal Core. Rekening eksternal belum terhubung.` : 'Belum ada feed transaksi, rekening, atau portofolio yang tersambung ke DAMAR Core.' },
       { step: 3, key: 'integration', title: 'Integration (Integrasi)', available: false, status: 'Menunggu Collection', detail: 'Deduplikasi lintas sumber dan pengelompokan kategori otomatis memerlukan data Collection asli.' },
       { step: 4, key: 'reflection', title: 'Reflection (Refleksi)', available: false, status: 'Menunggu Integrasi', detail: 'Aliran kas & pergeseran kategori hanya digambar dari transaksi nyata, tanpa simulasi.' },
       { step: 5, key: 'action', title: 'Action (Tindakan)', available: false, status: 'Menunggu Refleksi', detail: 'Target anggaran dan misi keuangan aktif setelah sumber data asli terhubung.' },
@@ -1724,6 +1835,7 @@
       connected,
       asOf,
       ageMs: ageMs(asOf, now),
+      pending,
       hasSource,
       entryCount,
       totals: hasSource && rawFin.totals && typeof rawFin.totals === 'object' ? rawFin.totals : {},
@@ -1736,13 +1848,18 @@
 
   function cardSummaryFinance(truth, now = Date.now()) {
     const f = mapFinance(truth, now);
-    if (!f.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!f.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (f.pending) return { primary: 'Menunggu ledger', trend: 'Status sumber belum diketahui', status: 'Menunggu', tone: 'warn' };
     if (!f.hasSource) return { primary: 'Belum terhubung', trend: '0/5 tahap aktif', status: 'Tanpa sumber', tone: 'muted' };
-    return { primary: 'Terhubung', trend: `${f.entryCount} entri ledger lokal`, status: 'Segar', tone: 'ok' };
+    const raw = truth?.extras?.finance || {};
+    const n = raw.counts;
+    if (!n || !Number.isInteger(n.transactions)) return { primary: 'Belum diketahui', trend: 'Ringkasan belum tersedia', tone: 'muted' };
+    const filled = Object.values(n).filter(x => x > 0).length;
+    return { primary: n.transactions + ' transaksi', trend: filled ? filled + ' tabel berisi' : 'Belum ada data', status: 'FinancialFlow', tone: filled ? 'ok' : 'muted' };
   }
 
   // =========================================================================
-  // WAVE B — MODULE 11: CODE (Real Workspace & Git Activity)
+  // WAVE B - MODULE 11: CODE (Real Workspace & Git Activity)
   // =========================================================================
   function mapCode(truth, now = Date.now()) {
     const connected = truth?.status === 'CONNECTED';
@@ -1790,7 +1907,7 @@
 
   function cardSummaryCode(truth, now = Date.now()) {
     const c = mapCode(truth, now);
-    if (!c.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!c.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (c.empty) return { primary: '0 workspace', trend: 'Belum terhubung', status: 'Kosong', tone: 'muted' };
     const primary = c.workspaces[0]?.branch ? `${c.workspaces[0].branch.slice(0, 14)}` : `${c.workspaces.length} ruang`;
     const trend = c.totalChanged > 0 ? `${c.totalChanged} berkas berubah` : 'Pohon bersih';
@@ -1798,12 +1915,12 @@
   }
 
   // =========================================================================
-  // WAVE B — MODULE 12: MATA DEWA (Card Face ONLY — Stage Untouched)
+  // WAVE B - MODULE 12: MATA DEWA (Card Face ONLY - Stage Untouched)
   // =========================================================================
   const MATADEWA_LAYERS = ['earthquakes', 'disasters', 'weather', 'cyclones', 'airQuality', 'launches', 'satellites', 'flights', 'imagery', 'alerts'];
 
   function cardSummaryMataDewa(truth, now = Date.now()) {
-    if (truth?.status !== 'CONNECTED') return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (truth?.status !== 'CONNECTED') return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     const mdw = truth?.matadewa || null;
     if (!mdw) return { primary: '0 lapisan', trend: 'Belum terbaca', status: 'Kosong', tone: 'muted' };
     if (mdw.consent !== true) return { primary: 'Izin nonaktif', trend: 'Aktifkan di Control', status: 'Terkunci', tone: 'muted' };
@@ -1821,7 +1938,7 @@
   }
 
   // =========================================================================
-  // PROJECTS & 3D FOUNDRY (Owner Spatial Command + Kraton Kosmik Foundry — 100% Real Core Data)
+  // PROJECTS & 3D FOUNDRY (Owner Spatial Command + Kraton Kosmik Foundry - 100% Real Core Data)
   // =========================================================================
   const FOUNDRY_WORKER_DEFS = [
     { id: 'claudecode', name: 'Claude Code', icon: 'sparkles', role: 'Core Patch & Refactor', endpoint: 'http://127.0.0.1:29623/mcp', tool: 'mcp_worker', matchRe: /claude[-_ ]?code|claudecode|^claude$/i },
@@ -2372,7 +2489,7 @@
 
   function cardSummaryProjects(truth, now = Date.now()) {
     const m = mapProjects(truth, now);
-    if (!m.connected) return { primary: '—', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
+    if (!m.connected) return { primary: '-', trend: truth?.status === 'NOT_CONNECTED' ? 'Core offline' : 'Data telat, cek terakhir belum membuktikan Core mati', status: truth?.status === 'NOT_CONNECTED' ? 'Terputus' : 'Belum diketahui', tone: truth?.status === 'NOT_CONNECTED' ? 'crit' : 'warn' };
     if (m.kpis.pendingProposals > 0) {
       return {
         primary: `${m.kpis.active} project`,
@@ -2431,7 +2548,7 @@
   }
 
   // =========================================================================
-  // PROJECTS3 — PURE CORE-DRIVEN 3D CHARACTER & WORKER MOTION DERIVATION
+  // PROJECTS3 - PURE CORE-DRIVEN 3D CHARACTER & WORKER MOTION DERIVATION
   // =========================================================================
   const PANDAWA_RING_IDS = ['puntadewa', 'werkudara', 'janaka', 'nakula', 'sadewa'];
   const WERKUDARA_ALERT_KINDS = new Set(['teguran', 'review', 'verdict', 'telaah', 'catatan']);
@@ -2979,7 +3096,7 @@
       };
     }
 
-    // Disconnected (OFF): completely still and dimmed — honest powered-off dock
+    // Disconnected (OFF): completely still and dimmed - honest powered-off dock
     return {
       droidY: 0.96,
       droidZ: 0.42,

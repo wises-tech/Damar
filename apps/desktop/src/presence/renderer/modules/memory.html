@@ -27,7 +27,7 @@
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
-    .mode-pill.live { background: rgba(32, 229, 160, 0.16); color: #9cf5d5; border: 1px solid rgba(32, 229, 160, 0.45); }
+    .mode-pill.live { background: rgba(212, 175, 55, 0.16); color: #f3e4b0; border: 1px solid rgba(212, 175, 55, 0.45); }
     .mode-pill.replay { background: rgba(229, 193, 88, 0.18); color: var(--gold-pale); border: 1px solid rgba(249, 228, 152, 0.55); }
     .inspector {
       padding: 9px 11px;
@@ -38,6 +38,8 @@
       display: none;
       flex-direction: column;
       gap: 4px;
+      max-height: 150px;
+      overflow-y: auto;
     }
     .inspector.open { display: flex; }
     .tree-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -65,12 +67,106 @@
       background: rgba(212, 175, 55, 0.08);
     }
     .tag.invalid { border-color: rgba(110, 102, 89, 0.5); color: var(--text-muted); background: rgba(110, 102, 89, 0.12); }
-    .tag.fast { border-color: rgba(57, 198, 237, 0.4); color: #9ce6fa; background: rgba(57, 198, 237, 0.10); }
+    .tag.fast { border-color: rgba(184, 164, 114, 0.55); color: #e6d5a3; background: rgba(184, 164, 114, 0.12); }
     .tag.slow { border-color: rgba(249, 228, 152, 0.45); color: var(--gold-pale); background: rgba(212, 175, 55, 0.14); }
-    .side-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-    .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-secondary); }
-    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-secondary); align-items: center; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
     .swatch { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .swatch.line { width: 14px; height: 2px; border-radius: 2px; }
+
+    /* Layout: wide graph + readable side panels, memory list spans full width.
+       Works both in the expanded module stage and in a narrow card. */
+    .mem-grid {
+      grid-template-columns: minmax(0, 1.75fr) minmax(275px, 0.95fr);
+      align-content: start;
+    }
+    .graph-panel { min-height: 400px; }
+    .graph-panel .canvas-box { min-height: clamp(290px, 42vh, 540px); }
+    .graph-tools {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      gap: 4px;
+      z-index: 2;
+    }
+    .graph-tool {
+      padding: 2px 8px;
+      font-size: 12px;
+      line-height: 1.3;
+      min-width: 26px;
+      background: rgba(13, 13, 17, 0.82);
+    }
+    .graph-hint {
+      position: absolute;
+      left: 10px;
+      bottom: 7px;
+      font-size: 10px;
+      color: rgba(166, 157, 142, 0.82);
+      pointer-events: none;
+      background: rgba(7, 7, 9, 0.55);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .side-col { display: flex; flex-direction: column; gap: clamp(8px, 1vw, 12px); min-height: 0; }
+    .side-col .panel { min-height: 186px; }
+    .side-col .panel .list { min-height: 74px; max-height: clamp(130px, 22vh, 230px); }
+    .mem-panel { grid-column: 1 / -1; min-height: 330px; max-height: 58vh; }
+    .mem-panel .list { max-height: none; }
+    .mem-tools, .mem-new { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+    .mem-input, .mem-new textarea, .mem-new select, .mem-item textarea, .mem-item select {
+      background: rgba(13, 13, 17, 0.82); color: var(--text-primary);
+      border: 1px solid rgba(212, 175, 55, 0.28); border-radius: 8px;
+      padding: 6px 9px; font: inherit; outline: none;
+    }
+    .mem-input { flex: 1; min-width: 170px; }
+    .mem-new textarea { flex: 1; min-width: 220px; min-height: 40px; resize: vertical; }
+    .mem-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 10px;
+      border: 1px solid rgba(212, 175, 55, 0.16);
+      border-radius: 8px;
+      background: rgba(13, 13, 17, 0.55);
+      margin-bottom: 6px;
+      min-width: 0;
+    }
+    .mem-item:hover { border-color: rgba(249, 228, 152, 0.32); }
+    .mem-item .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .mem-item-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .mem-meta { font-size: 10px; color: var(--text-muted); overflow-wrap: anywhere; }
+    .mem-text {
+      font-size: 11.5px;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.42;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .mem-text.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+    .mem-item textarea { width: 100%; min-height: 62px; font-size: 11.5px; }
+    .mem-item .btn { padding: 3px 8px; font-size: 10.5px; }
+    .mem-item .btn.danger { border-color: rgba(255, 135, 56, 0.45); color: #ffc69e; }
+    .list-row {
+      cursor: pointer;
+      padding: 7px 9px;
+      gap: 2px;
+    }
+    .list-row .row-main { font-size: 11.5px; line-height: 1.35; }
+    .list-row .row-sub { font-size: 10px; }
+    .empty .btn { align-self: flex-start; margin-top: 2px; }
+    @media (max-width: 980px) {
+      .mem-grid { grid-template-columns: minmax(0, 1fr); }
+      .graph-panel { min-height: 340px; }
+      .graph-panel .canvas-box { min-height: 280px; }
+      .side-col .panel { min-height: 160px; }
+      .mem-panel { max-height: none; }
+    }
   </style>
 </head>
 <body>
@@ -82,40 +178,46 @@
         <span class="topbar-title">Memory</span>
       </div>
       <div class="topbar-right">
-        <span class="badge muted" id="embedBadge"><span class="dot"></span>Embedding: —</span>
+        <span class="badge muted" id="embedBadge"><span class="dot"></span>Embedding: -</span>
         <span class="badge muted" id="freshBadge"><span class="dot"></span>Menunggu Core…</span>
       </div>
     </header>
 
     <section class="kpi-row">
-      <div class="kpi"><div class="kpi-val" id="kMem">—</div><div class="kpi-lbl">Memori</div></div>
-      <div class="kpi"><div class="kpi-val" id="kEnt">—</div><div class="kpi-lbl">Entitas</div></div>
-      <div class="kpi"><div class="kpi-val" id="kEdge">—</div><div class="kpi-lbl">Relasi</div></div>
-      <div class="kpi"><div class="kpi-val" id="kInv">—</div><div class="kpi-lbl">Arsip</div></div>
+      <div class="kpi"><div class="kpi-val" id="kMem">-</div><div class="kpi-lbl">Memori</div></div>
+      <div class="kpi"><div class="kpi-val" id="kEnt">-</div><div class="kpi-lbl">Entitas</div></div>
+      <div class="kpi"><div class="kpi-val" id="kEdge">-</div><div class="kpi-lbl">Relasi</div></div>
+      <div class="kpi"><div class="kpi-val" id="kInv">-</div><div class="kpi-lbl">Arsip</div></div>
     </section>
 
-    <main class="grid grid-2">
+    <main class="grid mem-grid">
       <!-- Left: Obsidian Force-Directed Memory Graph + Time Slider -->
-      <section class="panel">
+      <section class="panel graph-panel">
         <div class="panel-head">
           <span class="panel-title">Graf Memori</span>
           <div class="legend">
             <span><i class="swatch" style="background:#f9e498"></i>Entitas</span>
             <span><i class="swatch" style="background:#e5a83b"></i>Konsolidasi</span>
-            <span><i class="swatch" style="background:#39C6ED"></i>Episodik</span>
-            <span><i class="swatch" style="background:#6e6659;border:1px dashed #a69d8e"></i>Invalid</span>
+            <span><i class="swatch" style="background:#b8a472"></i>Episodik</span>
+            <span><i class="swatch" style="background:#6e6659;border:1px dashed #a69d8e"></i>Arsip</span>
           </div>
         </div>
 
         <div class="slider-bar">
           <span class="mode-pill live" id="replayPill">LIVE</span>
           <input type="range" id="timeSlider" min="0" max="1000" value="1000" disabled />
-          <span class="mono" id="sliderTime" style="font-size:11px;color:var(--gold-pale);">—</span>
+          <span class="mono" id="sliderTime" style="font-size:11px;color:var(--gold-pale);">-</span>
           <button class="btn" id="btnLive" disabled>Ke LIVE</button>
         </div>
 
         <div class="canvas-box" id="graphBox">
-          <canvas id="memGraphCanvas"></canvas>
+          <canvas id="memGraphCanvas" aria-label="Graf memori Damar"></canvas>
+          <div class="graph-tools">
+            <button class="btn graph-tool" type="button" data-zoom="in" title="Perbesar graf" aria-label="Perbesar graf">+</button>
+            <button class="btn graph-tool" type="button" data-zoom="out" title="Perkecil graf" aria-label="Perkecil graf">−</button>
+            <button class="btn graph-tool" type="button" data-zoom="reset" title="Reset tampilan graf" aria-label="Reset tampilan graf">⟲</button>
+          </div>
+          <div class="graph-hint">Klik simpul untuk detail · seret untuk geser · gulir untuk zoom</div>
         </div>
 
         <div class="inspector" id="nodeInspector"></div>
@@ -123,18 +225,18 @@
 
       <!-- Right: Reflection Tree + Replay Queue -->
       <div class="side-col">
-        <section class="panel" style="flex:1.15;">
+        <section class="panel">
           <div class="panel-head">
             <span class="panel-title">Pohon Refleksi</span>
             <div class="tree-tabs">
-              <button class="tab-btn active" data-tab="consolidated">Terkonsolidasi (<span id="cntSlow">0</span>)</button>
-              <button class="tab-btn" data-tab="episodic">Episodik (<span id="cntFast">0</span>)</button>
+              <button class="tab-btn" id="tabSlow" data-tab="consolidated">Terkonsolidasi (<span id="cntSlow">0</span>)</button>
+              <button class="tab-btn" id="tabFast" data-tab="episodic">Episodik (<span id="cntFast">0</span>)</button>
             </div>
           </div>
           <div class="list" id="reflectionList"></div>
         </section>
 
-        <section class="panel" style="flex:0.85;">
+        <section class="panel">
           <div class="panel-head">
             <span class="panel-title">Antrean Replay</span>
             <span class="badge info" id="replayCountBadge"><span class="dot"></span>0 item</span>
@@ -142,6 +244,28 @@
           <div class="list" id="replayList"></div>
         </section>
       </div>
+      <section class="panel mem-panel">
+        <div class="panel-head">
+          <span class="panel-title">Memori Tersimpan</span>
+          <span class="badge muted" id="memEntriesBadge"><span class="dot"></span>-</span>
+        </div>
+        <div class="mem-tools">
+          <input class="mem-input" id="memSearch" type="search" placeholder="Cari isi memori asli..." aria-label="Cari memori" />
+          <button class="btn" id="memRefresh" type="button">Cari</button>
+          <span class="mono" id="memMsg" style="font-size:10.5px;color:var(--text-muted);"></span>
+        </div>
+        <div class="mem-new">
+          <select id="memNewType" aria-label="Jenis memori baru">
+            <option value="semantic">Semantic</option>
+            <option value="episodic">Episodic</option>
+            <option value="procedural">Procedural</option>
+            <option value="preference">Preference</option>
+          </select>
+          <textarea id="memNewContent" placeholder="Tambah memori baru..." aria-label="Isi memori baru"></textarea>
+          <button class="btn" id="memAdd" type="button">Tambah</button>
+        </div>
+        <div class="list" id="memEntriesList"></div>
+      </section>
     </main>
 
     <footer class="prov-bar">
@@ -162,10 +286,20 @@
     let lastTruth = null;
     let model = null;
     let activeTab = 'consolidated';
+    let tabInitialized = false;
     let isReplay = false;
     let selectedRatio = 1;
     let selectedNode = null;
+    let inspectedMemory = null;
     let settleTimer = null;
+    let memEntries = [];
+    let memTotal = null;
+    let memEditId = null;
+    let memDeleteArmed = null;
+    let memExpanded = new Set();
+    let memQuery = '';
+    let memTimer = null;
+    let ownerCred = '';
 
     const slider = document.getElementById('timeSlider');
     const btnLive = document.getElementById('btnLive');
@@ -174,12 +308,23 @@
     const inspector = document.getElementById('nodeInspector');
 
     const graphCtrl = mountObsidianGraph(document.getElementById('memGraphCanvas'), {
-      physics: { repulsion: 2800, defaultRestLength: 86, centerPull: 0.0085, driftAmp: 0.05 },
+      physics: { repulsion: 2100, defaultRestLength: 72, centerPull: 0.0075, anchorPull: 0.075, springK: 0.022, driftAmp: 0.045 },
       emptyText: () => (model?.connected ? 'Belum ada simpul memori' : 'Menunggu Core…'),
       onSelect: (node) => {
+        inspectedMemory = null;
         selectedNode = node ? node.data : null;
         renderInspector();
       },
+    });
+
+    document.querySelectorAll('[data-zoom]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!graphCtrl) return;
+        const act = btn.dataset.zoom;
+        if (act === 'in') graphCtrl.zoomBy(1.2);
+        else if (act === 'out') graphCtrl.zoomBy(0.83);
+        else graphCtrl.resetView();
+      });
     });
 
     function currentSliceTs() {
@@ -194,7 +339,7 @@
         btnLive.disabled = true;
         replayPill.className = 'mode-pill live';
         replayPill.textContent = 'LIVE';
-        sliderTime.textContent = '—';
+        sliderTime.textContent = '-';
         return;
       }
       slider.disabled = false;
@@ -211,6 +356,12 @@
       }
     }
 
+    function syncTabButtons() {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+    }
+
+    // Cluster graph: core Damar -> episodic / consolidated / entity hubs -> real items.
+    // Labels stay on hubs only and appear on items on hover / selection / zoom.
     function buildGraphData() {
       if (!model || model.empty) return { nodes: [], edges: [] };
       const slice = sliceMemoryAt(model, currentSliceTs());
@@ -224,79 +375,201 @@
       const edges = [];
       const entById = new Map();
       const entByName = new Map();
+      const memById = new Map();
 
-      const ents = slice.entities.slice(0, 28);
-      for (const e of ents) {
-        const id = 'ent:' + e.id;
-        const isAct = activeEntSet.has(e.id);
-        nodes.push({
-          id,
-          label: String(e.name || '').slice(0, 20),
-          group: 'entity',
-          radius: 6 + Math.min(7, e.importance * 6),
-          color: '#f9e498',
-          pulseColor: '#20E5A0',
-          active: isAct,
-          faded: Boolean(e.merged),
-          labelAlways: true,
-          ringBias: 0.24,
-          data: { kind: 'entity', data: e },
+      nodes.push({
+        id: 'core:damar',
+        label: 'Damar',
+        group: 'core',
+        isCore: true,
+        radius: 17,
+        color: '#e5c158',
+        pulseColor: '#e5c158',
+        active: false,
+        faded: false,
+        labelAlways: true,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        data: { kind: 'core' },
+      });
+
+      const episodic = slice.memories.filter(m => m.type === 'episodic');
+      const consolidated = slice.memories.filter(m => m.type !== 'episodic');
+
+      // Rank memories: active first, then invalidated (archive), then newest
+      const rankMem = (m) => (activeMemSet.has(m.id) ? 1e15 : 0) + (m.invalidatedAtSlice ? 1e13 : 0) + (m.createdAt || m.occurredAt || 0);
+      const shownEpisodic = episodic.slice().sort((a, b) => rankMem(b) - rankMem(a)).slice(0, 22);
+      const shownConsolidated = consolidated.slice().sort((a, b) => rankMem(b) - rankMem(a)).slice(0, 12);
+      const shownMemories = shownConsolidated.concat(shownEpisodic);
+
+      // Entities: active first, then importance, then linked to shown memories, then id
+      const linkCounts = new Map();
+      for (const l of (model.memoryEntities || [])) {
+        linkCounts.set(l.entityId, (linkCounts.get(l.entityId) || 0) + 1);
+      }
+      const rankEnt = (e) => (activeEntSet.has(e.id) ? 1e15 : 0) + (e.importance || 0) * 1e6 + Math.min(9999, linkCounts.get(e.id) || 0);
+      const shownEntities = slice.entities.slice().sort((a, b) => rankEnt(b) - rankEnt(a)).slice(0, 16);
+
+      const hubs = [];
+      if (shownEpisodic.length) {
+        hubs.push({
+          id: 'hub:episodic', label: `Episodik ${episodic.length}`, hub: 'episodic', count: episodic.length,
+          color: '#b8a472', detail: `${episodic.length} memori episodik (cepat, dari percakapan).`,
         });
-        entById.set(e.id, id);
-        entByName.set(e.name.toLowerCase(), id);
       }
+      if (shownConsolidated.length) {
+        hubs.push({
+          id: 'hub:consolidated', label: `Konsolidasi ${consolidated.length}`, hub: 'consolidated', count: consolidated.length,
+          color: '#e5a83b', detail: `${consolidated.length} memori terkonsolidasi (lambat, hasil refleksi).`,
+        });
+      }
+      if (shownEntities.length) {
+        hubs.push({
+          id: 'hub:entities', label: `Entitas ${slice.entities.length}`, hub: 'entities', count: slice.entities.length,
+          color: '#f9e498', detail: `${slice.entities.length} entitas dari memory.db; ${shownEntities.length} terpenting ditampilkan.`,
+        });
+      }
+      const anchorSlots = hubs.length >= 3
+        ? [{ x: 0.24, y: 0.33 }, { x: 0.76, y: 0.33 }, { x: 0.5, y: 0.76 }]
+        : (hubs.length === 2
+          ? [{ x: 0.27, y: 0.52 }, { x: 0.73, y: 0.52 }]
+          : [{ x: 0.5, y: 0.74 }]);
 
-      // Anchors ONLY for real memory_edges subjects/objects not yet in entities table
-      const extraLabels = [];
-      for (const ed of slice.edges.slice(0, 32)) {
-        for (const label of [ed.subject, ed.object]) {
-          const k = label.toLowerCase();
-          if (label && !entByName.has(k) && !extraLabels.includes(label)) extraLabels.push(label);
-        }
-      }
-      for (const label of extraLabels.slice(0, 16)) {
-        const key = label.toLowerCase();
-        const id = 'triple:' + key;
+      hubs.forEach((h, i) => {
+        const pos = anchorSlots[i] || { x: 0.5, y: 0.75 };
         nodes.push({
-          id,
-          label: String(label).slice(0, 20),
-          group: 'triple-node',
-          radius: 5.5,
-          color: '#f9e498',
-          pulseColor: '#20E5A0',
-          active: activeTripleSet.has(key),
+          id: h.id,
+          label: h.label,
+          group: 'hub',
+          radius: 11,
+          color: h.color,
+          pulseColor: '#e5c158',
+          active: false,
           faded: false,
           labelAlways: true,
-          ringBias: 0.18,
-          data: { kind: 'triple-node', data: { name: label, kind: 'graph-node' } },
+          anchorX: pos.x,
+          anchorY: pos.y,
+          data: { kind: 'hub', hub: h.hub, count: h.count, detail: h.detail },
         });
-        entByName.set(key, id);
-      }
+        edges.push({
+          id: 'core->' + h.id,
+          source: 'core:damar',
+          target: h.id,
+          active: false,
+          faded: false,
+          dashed: false,
+          color: '#d4af37',
+          pulseColor: '#e5c158',
+          restLength: 118,
+          width: 1.1,
+          strength: 1.25,
+        });
+      });
 
-      const memById = new Map();
-      const mems = slice.memories.slice(0, 36);
-      for (const m of mems) {
+      for (const m of shownMemories) {
         const id = 'mem:' + m.id;
         const isAct = activeMemSet.has(m.id);
-        const label = String(m.summary || m.content || '').replace(/\s+/g, ' ').trim().slice(0, 18);
+        const label = String(m.summary || m.content || '').replace(/\s+/g, ' ').trim().slice(0, 26);
+        const hubId = m.type === 'episodic' ? 'hub:episodic' : 'hub:consolidated';
         nodes.push({
           id,
           label,
           group: m.type === 'episodic' ? 'episodic' : 'consolidated',
-          radius: 4.5 + Math.min(5.5, m.importance * 4.5 + Math.min(2.5, m.recallCount * 0.7)),
-          color: m.type === 'episodic' ? '#39C6ED' : '#e5a83b',
-          pulseColor: m.type === 'episodic' ? '#39C6ED' : '#20E5A0',
+          radius: 4.6 + Math.min(4.4, m.importance * 4 + Math.min(2.4, m.recallCount * 0.6)),
+          color: m.type === 'episodic' ? '#b8a472' : '#e5a83b',
+          pulseColor: '#e5c158',
           active: isAct,
           faded: Boolean(m.invalidatedAtSlice),
           labelAlways: isAct,
-          ringBias: 0.38,
           data: { kind: 'memory', data: m },
         });
-        memById.set(m.id, { id, faded: Boolean(m.invalidatedAtSlice), active: isAct });
+        memById.set(m.id, { id, faded: Boolean(m.invalidatedAtSlice), active: isAct, hubId });
+        if (hubs.some(h => h.id === hubId)) {
+          edges.push({
+            id: hubId + '->' + id,
+            source: hubId,
+            target: id,
+            active: isAct,
+            faded: Boolean(m.invalidatedAtSlice),
+            dashed: Boolean(m.invalidatedAtSlice),
+            color: m.type === 'episodic' ? '#b8a472' : '#e5a83b',
+            pulseColor: '#e5c158',
+            restLength: 58,
+            width: isAct ? 1.5 : 0.85,
+            strength: 1.45,
+          });
+        }
       }
 
-      // Memory <-> Entity edges
-      for (const l of model.memoryEntities || []) {
+      for (const e of shownEntities) {
+        const id = 'ent:' + e.id;
+        const isAct = activeEntSet.has(e.id);
+        nodes.push({
+          id,
+          label: String(e.name || '').slice(0, 22),
+          group: 'entity',
+          radius: 5 + Math.min(4, e.importance * 5),
+          color: '#f9e498',
+          pulseColor: '#e5c158',
+          active: isAct,
+          faded: Boolean(e.merged),
+          labelAlways: isAct,
+          data: { kind: 'entity', data: e },
+        });
+        entById.set(e.id, id);
+        entByName.set(String(e.name || '').toLowerCase(), id);
+        if (hubs.some(h => h.id === 'hub:entities')) {
+          edges.push({
+            id: 'hub:entities->' + id,
+            source: 'hub:entities',
+            target: id,
+            active: isAct,
+            faded: Boolean(e.merged),
+            dashed: Boolean(e.merged),
+            color: '#d4af37',
+            pulseColor: '#e5c158',
+            restLength: 56,
+            width: isAct ? 1.5 : 0.85,
+            strength: 1.45,
+          });
+        }
+      }
+
+      // Extra triple anchors only when real memory_edges exist and are not in entities
+      const extraLabels = [];
+      for (const ed of slice.edges.slice(0, 16)) {
+        for (const label of [ed.subject, ed.object]) {
+          const k = String(label || '').toLowerCase();
+          if (label && !entByName.has(k) && !extraLabels.includes(label)) extraLabels.push(label);
+        }
+      }
+      for (const label of extraLabels.slice(0, 8)) {
+        const key = label.toLowerCase();
+        const id = 'triple:' + key;
+        nodes.push({
+          id,
+          label: String(label).slice(0, 22),
+          group: 'triple-node',
+          radius: 5,
+          color: '#f9e498',
+          pulseColor: '#e5c158',
+          active: activeTripleSet.has(key),
+          faded: false,
+          labelAlways: false,
+          data: { kind: 'triple-node', data: { name: label, kind: 'graph-node' } },
+        });
+        entByName.set(key, id);
+        if (hubs.some(h => h.id === 'hub:entities')) {
+          edges.push({
+            id: 'hub:entities->' + id, source: 'hub:entities', target: id,
+            active: activeTripleSet.has(key), faded: false, dashed: false,
+            color: '#d4af37', pulseColor: '#e5c158', restLength: 62, width: 0.8, strength: 1.2,
+          });
+        }
+      }
+
+      // Memory <-> Entity links between displayed nodes (thin champagne threads)
+      for (const l of (model.memoryEntities || [])) {
         const mn = memById.get(l.memoryId);
         const en = entById.get(l.entityId);
         if (!mn || !en) continue;
@@ -308,9 +581,10 @@
           faded: mn.faded,
           dashed: mn.faded,
           color: '#d4af37',
-          pulseColor: '#20E5A0',
-          restLength: 74,
-          width: 1,
+          pulseColor: '#e5c158',
+          restLength: 84,
+          width: mn.active ? 1.2 : 0.65,
+          strength: 0.45,
         });
       }
 
@@ -325,16 +599,17 @@
           target: b,
           active: activeEntSet.has(r.fromId) && activeEntSet.has(r.toId),
           color: '#f9e498',
-          pulseColor: '#20E5A0',
+          pulseColor: '#e5c158',
           restLength: 88,
-          width: 1.2,
+          width: 1.1,
+          strength: 0.8,
         });
       }
 
       // Bi-temporal memory_edges (invalidated stay visible, faded + dashed)
       for (const ed of slice.edges) {
-        const a = entByName.get(ed.subject.toLowerCase());
-        const b = entByName.get(ed.object.toLowerCase());
+        const a = entByName.get(String(ed.subject || '').toLowerCase());
+        const b = entByName.get(String(ed.object || '').toLowerCase());
         if (!a || !b) continue;
         edges.push({
           id: `edge:${ed.id}`,
@@ -346,7 +621,8 @@
           color: ed.invalidatedAtSlice ? '#6e6659' : '#e5c158',
           pulseColor: '#f9e498',
           restLength: 92,
-          width: ed.invalidatedAtSlice ? 1 : 1.4,
+          width: ed.invalidatedAtSlice ? 0.8 : 1.2,
+          strength: 0.8,
         });
       }
 
@@ -377,27 +653,58 @@
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         activeTab = btn.dataset.tab;
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        syncTabButtons();
         renderReflectionList();
       });
     });
 
+    document.getElementById('reflectionList').addEventListener('click', ev => {
+      const jump = ev.target.closest('[data-tab-jump]');
+      if (jump) {
+        activeTab = jump.dataset.tabJump;
+        syncTabButtons();
+        renderReflectionList();
+        return;
+      }
+      const row = ev.target.closest('[data-mem-id]');
+      if (!row) return;
+      const mem = findMemoryById(row.dataset.memId);
+      showMemoryDetail(mem);
+      if (graphCtrl) graphCtrl.setSelectedId('mem:' + row.dataset.memId);
+    });
+
     function renderInspector() {
-      if (!selectedNode) { inspector.classList.remove('open'); return; }
+      if (inspectedMemory) {
+        const m = inspectedMemory;
+        inspector.classList.add('open');
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">Memori #${esc(m.id)} <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type)}</span></span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">imp ${Number(m.importance || 0).toFixed(2)} / recall ${Number(m.recallCount || 0)}x</span></div><div class="row-sub" style="color:var(--text-primary);white-space:pre-wrap;">${esc(m.content || m.summary || '')}</div><div class="row-sub">${esc(m.source || '')} - ${esc(formatTime(m.occurredAt))}</div>`;
+        return;
+      }
+      if (!selectedNode) { inspector.classList.remove('open'); inspector.innerHTML = ''; return; }
       inspector.classList.add('open');
       if (selectedNode.kind === 'memory') {
         const m = selectedNode.data;
-        inspector.innerHTML = `<div class="row-top"><span class="row-main">Memori #${m.id} · <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type)}</span>${m.invalidatedAtSlice ? ' <span class="tag invalid">invalid_at ' + esc(formatTime(m.invalidAt)) + '</span>' : ''}</span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">imp ${m.importance.toFixed(2)} · recall ${m.recallCount}x</span></div><div class="row-sub" style="color:var(--text-primary)">${esc(m.summary || m.content)}</div><div class="row-sub">${esc(m.source)} · ${esc(formatTime(m.occurredAt))}</div>`;
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">Memori #${esc(m.id)} · <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type)}</span>${m.invalidatedAtSlice ? ' <span class="tag invalid">invalid_at ' + esc(formatTime(m.invalidAt)) + '</span>' : ''}</span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">imp ${Number(m.importance || 0).toFixed(2)} · recall ${Number(m.recallCount || 0)}x</span></div><div class="row-sub" style="color:var(--text-primary);white-space:pre-wrap;">${esc(m.summary || m.content)}</div><div class="row-sub">${esc(m.source || '')} · ${esc(formatTime(m.occurredAt))}</div>`;
+      } else if (selectedNode.kind === 'entity') {
+        const e = selectedNode.data;
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">${esc(e.name)} <span class="tag">${esc(e.kind || 'entitas')}</span></span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">${e.lastSeenAt ? esc(formatAge(e.lastSeenAt)) : ''}</span></div><div class="row-sub">ID #${esc(e.id)} · imp ${Number(e.importance || 0).toFixed(2)} · conf ${Number(e.confidence || 0).toFixed(2)}</div>`;
+      } else if (selectedNode.kind === 'hub') {
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">${esc(selectedNode.hub === 'episodic' ? 'Klaster Episodik' : selectedNode.hub === 'consolidated' ? 'Klaster Konsolidasi' : 'Klaster Entitas')}</span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">${esc(selectedNode.count)} item</span></div><div class="row-sub">${esc(selectedNode.detail || '')}</div>`;
+      } else if (selectedNode.kind === 'core') {
+        const relCount = model ? (model.edges.length + model.relations.length) : 0;
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">Graf Memori Damar</span></div><div class="row-sub">${model ? esc(model.stats.memories) : 0} memori · ${model ? esc(model.stats.entities) : 0} entitas · ${esc(relCount)} relasi/tepi · sumber ${esc(model?.dbSource || 'memory.db')}</div>`;
       } else {
         const e = selectedNode.data;
-        inspector.innerHTML = `<div class="row-top"><span class="row-main">${esc(e.name)} <span class="tag">${esc(e.kind || 'entitas')}</span></span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">${e.lastSeenAt ? esc(formatAge(e.lastSeenAt)) : ''}</span></div>`;
+        inspector.innerHTML = `<div class="row-top"><span class="row-main">${esc(e.name)} <span class="tag">${esc(e.kind || 'entitas')}</span></span></div>`;
       }
     }
 
     function renderReflectionList() {
       const list = document.getElementById('reflectionList');
       if (!model || model.empty) {
-        list.innerHTML = '<div class="empty"><strong>Belum ada memori</strong></div>';
+        document.getElementById('cntSlow').textContent = '0';
+        document.getElementById('cntFast').textContent = '0';
+        list.innerHTML = '<div class="empty"><strong>Belum ada memori</strong><span>Memori dari memory.db akan tampil setelah Core mengirim data.</span></div>';
         return;
       }
       const slice = sliceMemoryAt(model, currentSliceTs());
@@ -407,17 +714,21 @@
       document.getElementById('cntFast').textContent = String(fast.length);
       const items = activeTab === 'consolidated' ? slow : fast;
       if (!items.length) {
-        list.innerHTML = `<div class="empty"><strong>Kosong</strong></div>`;
+        if (activeTab === 'consolidated' && fast.length > 0) {
+          list.innerHTML = `<div class="empty"><strong>Belum ada memori terkonsolidasi</strong><span>${fast.length} memori episodik tersedia di tab Episodik.</span><button type="button" class="btn" data-tab-jump="episodic">Lihat Episodik</button></div>`;
+        } else {
+          list.innerHTML = '<div class="empty"><strong>Kosong</strong><span>Belum ada memori pada jenis ini.</span></div>';
+        }
         return;
       }
-      list.innerHTML = items.slice(0, 24).map(m => `
-        <div class="row ${m.invalidatedAtSlice ? 'faded' : ''}">
+      list.innerHTML = items.map(m => `
+        <div class="row list-row ${m.invalidatedAtSlice ? 'faded' : ''}" data-mem-id="${esc(m.id)}" title="Buka isi lengkap">
           <div class="row-top">
             <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type)}</span>
-            ${m.invalidatedAtSlice ? `<span class="tag invalid">invalid_at ${esc(formatTime(m.invalidAt))}</span>` : `<span class="mono" style="font-size:10px;color:var(--text-muted)">imp ${m.importance.toFixed(2)} · ${m.recallCount}x</span>`}
+            ${m.invalidatedAtSlice ? `<span class="tag invalid">invalid_at ${esc(formatTime(m.invalidAt))}</span>` : `<span class="mono" style="font-size:10px;color:var(--text-muted)">imp ${Number(m.importance || 0).toFixed(2)} · ${m.recallCount || 0}x</span>`}
           </div>
-          <div class="row-main">${esc(m.summary || m.content)}</div>
-          <div class="row-sub">${esc(m.source)} · ${esc(formatTime(m.occurredAt))}</div>
+          <div class="row-main">${esc(String(m.summary || m.content || '').slice(0, 180))}</div>
+          <div class="row-sub">${esc(m.source || '')} · ${esc(formatTime(m.occurredAt))}</div>
         </div>
       `).join('');
     }
@@ -428,24 +739,182 @@
       const q = model?.replayQueue || [];
       badge.innerHTML = `<span class="dot"></span>${q.length} item`;
       if (!q.length) {
-        list.innerHTML = '<div class="empty"><strong>Antrean kosong</strong></div>';
+        list.innerHTML = '<div class="empty"><strong>Antrean kosong</strong><span>Belum ada memori episodik aktif yang perlu diulang.</span></div>';
         return;
       }
       list.innerHTML = q.map(m => `
-        <div class="row">
+        <div class="row list-row" data-mem-id="${esc(m.id)}" title="Buka isi lengkap">
           <div class="row-top">
-            <span class="row-main">${esc((m.summary || m.content).slice(0, 96))}</span>
+            <span class="row-main">${esc(String(m.summary || m.content || '').slice(0, 96))}</span>
             <span class="mono" style="font-size:10.5px;color:var(--gold-pale)">${m.replayPriority.toFixed(2)}</span>
           </div>
-          <div class="row-sub">imp ${m.importance.toFixed(2)} · recall ${m.recallCount}x · ${esc(formatAge(m.occurredAt))}</div>
+          <div class="row-sub">imp ${Number(m.importance || 0).toFixed(2)} · recall ${m.recallCount || 0}x · ${esc(formatAge(m.occurredAt))}</div>
         </div>
       `).join('');
     }
 
+    function showMemoryDetail(m) {
+      if (!m) return;
+      inspectedMemory = m;
+      selectedNode = null;
+      renderInspector();
+    }
+    function findMemoryById(id) {
+      if (!model || !Array.isArray(model.memories)) return null;
+      return model.memories.find(m => String(m.id) === String(id)) || null;
+    }
+    async function recoverCred() {
+      try {
+        const r = await fetch('/api/r9/control/session-recover', {
+          method: 'POST', headers: { accept: 'application/json', 'x-damar-control-recover': '1' },
+          cache: 'no-store', credentials: 'omit', redirect: 'error',
+        });
+        const j = r.ok ? await r.json().catch(() => null) : null;
+        const d = j && j.data;
+        if (d && typeof d.owner === 'string') { ownerCred = d.owner; return true; }
+      } catch {}
+      return false;
+    }
+    async function memFetch(path, opts, retried) {
+      const headers = Object.assign({ accept: 'application/json' }, (opts && opts.headers) || {});
+      if (ownerCred) headers.Authorization = 'Bearer ' + ownerCred;
+      const r = await fetch(path, Object.assign({ cache: 'no-store' }, opts || {}, { headers }));
+      if (r.status === 401 && !retried) {
+        if (await recoverCred()) return memFetch(path, opts, true);
+      }
+      return r;
+    }
+    function setMemMsg(text, tone) {
+      const el = document.getElementById('memMsg');
+      if (!el) return;
+      el.textContent = text || '';
+      el.style.color = tone === 'alert' ? '#ffc69e' : (tone === 'ok' ? 'var(--gold-pale)' : 'var(--text-muted)');
+    }
+    function renderMemEntries() {
+      const list = document.getElementById('memEntriesList');
+      const badge = document.getElementById('memEntriesBadge');
+      if (badge) badge.innerHTML = `<span class="dot"></span>${memEntries.length} tampil${memTotal != null ? ' / ' + memTotal : ''}`;
+      if (!list) return;
+      if (!memEntries.length) {
+        list.innerHTML = '<div class="empty"><strong>Belum ada entri memori yang cocok</strong><span>Isi memori asli dari Core akan tampil di sini dan bisa dicari, ditambah, diubah, atau dihapus.</span></div>';
+        return;
+      }
+      list.innerHTML = memEntries.map(m => {
+        const idStr = String(m.id);
+        const editing = String(memEditId) === idStr;
+        if (editing) {
+          return `<div class="mem-item">
+            <div class="mem-item-top">
+              <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type || 'semantic')}</span>
+              <span class="mono mem-meta">Ubah #${esc(idStr)}</span>
+            </div>
+            <textarea id="memEditText-${esc(idStr)}">${esc(m.content || '')}</textarea>
+            <div class="row-actions">
+              <select id="memEditType-${esc(idStr)}" aria-label="Jenis memori">${['semantic','episodic','procedural','preference'].map(t => `<option value="${t}"${m.type === t ? ' selected' : ''}>${t}</option>`).join('')}</select>
+              <button class="btn" type="button" data-mem-save="${esc(idStr)}">Simpan</button>
+              <button class="btn" type="button" data-mem-cancel="1">Batal</button>
+            </div>
+          </div>`;
+        }
+        const content = String(m.content || '');
+        const expanded = memExpanded.has(idStr);
+        const longText = content.length > 240;
+        const armed = String(memDeleteArmed) === idStr;
+        return `<div class="mem-item">
+          <div class="mem-item-top">
+            <span class="tag ${m.type === 'episodic' ? 'fast' : 'slow'}">${esc(m.type || 'semantic')}</span>
+            <span class="mono mem-meta">#${esc(idStr)} · ${esc(m.source || '')}${m.occurredAt ? ' · ' + esc(formatTime(m.occurredAt)) : ''}</span>
+          </div>
+          <div class="mem-text${expanded ? ' open' : ''}">${esc(content)}</div>
+          <div class="row-actions">
+            ${longText ? `<button class="btn" type="button" data-mem-expand="${esc(idStr)}">${expanded ? 'Ringkas' : 'Baca lengkap'}</button>` : ''}
+            <button class="btn" type="button" data-mem-edit="${esc(idStr)}">Ubah</button>
+            <button class="btn danger" type="button" data-mem-delete="${esc(idStr)}">${armed ? 'Yakin hapus?' : 'Hapus'}</button>
+            ${armed ? `<button class="btn" type="button" data-mem-delete-cancel="1">Batal</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+    }
+    async function loadMemEntries() {
+      try {
+        const r = await memFetch('/api/v1/console/memory/entries?limit=500&q=' + encodeURIComponent(memQuery));
+        const j = await r.json().catch(() => ({}));
+        const d = j.data || j;
+        if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+        memEntries = Array.isArray(d.items) ? d.items : (Array.isArray(d.entries) ? d.entries : []);
+        memTotal = d.total != null ? Number(d.total) : null;
+        setMemMsg('Sumber: ' + (d.source || 'Core') + ' - total ' + (memTotal != null ? memTotal : memEntries.length), 'ok');
+        renderMemEntries();
+      } catch (e) {
+        setMemMsg('Gagal memuat memori: ' + String(e.message || e), 'alert');
+      }
+    }
+    async function addMemEntry() {
+      const ta = document.getElementById('memNewContent');
+      const text = String(ta && ta.value || '').trim();
+      const kind = document.getElementById('memNewType').value || 'semantic';
+      if (!text) { setMemMsg('Isi memori wajib diisi', 'alert'); return; }
+      setMemMsg('Menyimpan...', '');
+      try {
+        if (!ownerCred) await recoverCred();
+        const r = await memFetch('/api/v1/console/memory/entries', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ content: text, type: kind }),
+        });
+        const j = await r.json().catch(() => ({}));
+        const d = j.data || j;
+        if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+        ta.value = '';
+        setMemMsg('Memori ditambahkan', 'ok');
+        await loadMemEntries();
+      } catch (e) { setMemMsg('Gagal menambah: ' + String(e.message || e), 'alert'); }
+    }
+    async function saveMemEntry(id) {
+      const ta = document.getElementById('memEditText-' + id);
+      const sel = document.getElementById('memEditType-' + id);
+      const text = String(ta && ta.value || '').trim();
+      if (!text) { setMemMsg('Isi memori wajib diisi', 'alert'); return; }
+      try {
+        if (!ownerCred) await recoverCred();
+        const r = await memFetch('/api/v1/console/memory/entries/' + encodeURIComponent(id), {
+          method: 'PATCH', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ content: text, type: sel ? sel.value : undefined }),
+        });
+        const j = await r.json().catch(() => ({}));
+        const d = j.data || j;
+        if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+        memEditId = null;
+        setMemMsg('Memori diubah', 'ok');
+        await loadMemEntries();
+      } catch (e) { setMemMsg('Gagal mengubah: ' + String(e.message || e), 'alert'); }
+    }
+    async function deleteMemEntry(id) {
+      try {
+        if (!ownerCred) await recoverCred();
+        const r = await memFetch('/api/v1/console/memory/entries/' + encodeURIComponent(id), { method: 'DELETE' });
+        const j = await r.json().catch(() => ({}));
+        const d = j.data || j;
+        if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+        if (String(memEditId) === String(id)) memEditId = null;
+        if (String(memDeleteArmed) === String(id)) memDeleteArmed = null;
+        memExpanded.delete(String(id));
+        setMemMsg('Memori dihapus', 'ok');
+        await loadMemEntries();
+      } catch (e) { setMemMsg('Gagal menghapus: ' + String(e.message || e), 'alert'); }
+    }
     function renderAll(truth) {
       lastTruth = truth;
       const now = Date.now();
       model = mapMemory(truth, now);
+      if (!tabInitialized && model && !model.empty) {
+        tabInitialized = true;
+        activeTab = model.consolidated.length ? 'consolidated' : 'episodic';
+      }
+      syncTabButtons();
+      if (inspectedMemory) {
+        const refreshed = findMemoryById(inspectedMemory.id);
+        if (refreshed) inspectedMemory = refreshed;
+      }
       const fb = freshnessBadge(model.connected, model.fetchedAt, 60000, now);
       const freshBadge = document.getElementById('freshBadge');
       freshBadge.className = 'badge ' + fb.cls;
@@ -455,18 +924,28 @@
       embedBadge.className = 'badge ' + (model.stats.embeddings ? 'ok' : 'muted');
       embedBadge.innerHTML = `<span class="dot"></span>Embedding: ${model.stats.embeddings ? 'Aktif' : 'Nonaktif'}`;
 
-      document.getElementById('kMem').textContent = model.connected ? String(model.stats.memories) : '—';
-      document.getElementById('kEnt').textContent = model.connected ? String(model.stats.entities) : '—';
-      document.getElementById('kEdge').textContent = model.connected ? String(model.edges.length + model.relations.length) : '—';
-      document.getElementById('kInv').textContent = model.connected ? String(model.invalidatedCount) : '—';
+      const kMem = document.getElementById('kMem');
+      const kEnt = document.getElementById('kEnt');
+      const kEdge = document.getElementById('kEdge');
+      const kInv = document.getElementById('kInv');
+      kMem.textContent = model.connected ? String(model.stats.memories) : '-';
+      kEnt.textContent = model.connected ? String(model.stats.entities) : '-';
+      kEdge.textContent = model.connected ? String(model.edges.length + model.relations.length) : '-';
+      kInv.textContent = model.connected ? String(model.invalidatedCount) : '-';
+      kMem.title = `memory.db: ${model.stats.memories} memori`;
+      kEnt.title = `memory.db: ${model.stats.entities} entitas`;
+      kEdge.title = `memory.db: ${model.relations.length} relasi entitas + ${model.edges.length} tepi memori`;
+      kInv.title = `memory.db: ${model.invalidatedCount} arsip (memori/tepi tidak berlaku lagi)`;
 
+      document.getElementById('provSource').textContent = model.dbSource || 'memory.db';
       document.getElementById('provMeta').textContent = model.dbAvailable
-        ? `Sinkron ${formatAge(model.fetchedAt, now)}`
+        ? `DB aktif · Sinkron ${formatAge(model.fetchedAt, now)}`
         : (model.dbReason || 'DB belum tersedia');
 
       updateSliderUi();
       renderReflectionList();
       renderReplayQueue();
+      renderInspector();
       syncGraph();
 
       if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
@@ -475,6 +954,42 @@
       }
     }
 
+    document.getElementById('replayList').addEventListener('click', ev => {
+      const row = ev.target.closest('[data-mem-id]');
+      if (!row) return;
+      showMemoryDetail(findMemoryById(row.dataset.memId));
+    });
+    document.getElementById('memRefresh').addEventListener('click', () => { memQuery = document.getElementById('memSearch').value.trim(); loadMemEntries(); });
+    document.getElementById('memSearch').addEventListener('input', ev => {
+      memQuery = ev.target.value.trim();
+      clearTimeout(memTimer);
+      memTimer = setTimeout(loadMemEntries, 280);
+    });
+    document.getElementById('memAdd').addEventListener('click', addMemEntry);
+    document.getElementById('memEntriesList').addEventListener('click', ev => {
+      const expand = ev.target.closest('[data-mem-expand]');
+      if (expand) {
+        const id = String(expand.dataset.memExpand);
+        if (memExpanded.has(id)) memExpanded.delete(id); else memExpanded.add(id);
+        renderMemEntries();
+        return;
+      }
+      const edit = ev.target.closest('[data-mem-edit]');
+      if (edit) { memEditId = edit.dataset.memEdit; memDeleteArmed = null; renderMemEntries(); return; }
+      const cancel = ev.target.closest('[data-mem-cancel]');
+      if (cancel) { memEditId = null; renderMemEntries(); return; }
+      const save = ev.target.closest('[data-mem-save]');
+      if (save) { saveMemEntry(save.dataset.memSave); return; }
+      const delCancel = ev.target.closest('[data-mem-delete-cancel]');
+      if (delCancel) { memDeleteArmed = null; renderMemEntries(); return; }
+      const del = ev.target.closest('[data-mem-delete]');
+      if (del) {
+        const id = String(del.dataset.memDelete);
+        if (String(memDeleteArmed) === id) deleteMemEntry(id);
+        else { memDeleteArmed = id; renderMemEntries(); }
+      }
+    });
+    loadMemEntries();
     connect('memory', renderAll);
   </script>
 </body>

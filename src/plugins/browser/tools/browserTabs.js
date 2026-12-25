@@ -69,6 +69,7 @@ class BrowserTabsTool {
                 if (args.url) {
 
                     await page.goto(await assertUrlAllowed(args.url), {
+                        waitUntil: "domcontentloaded",
                         timeout: DEFAULT_NAV_TIMEOUT_MS
                     });
 

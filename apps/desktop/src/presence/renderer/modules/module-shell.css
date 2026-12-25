@@ -18,8 +18,8 @@
   --text-secondary: #a69d8e;
   --text-muted: #6e6659;
 
-  --sec-secure: #20E5A0;
-  --sec-monitoring: #39C6ED;
+  --sec-secure: #d4af37;
+  --sec-monitoring: #b8a472;
   --sec-warning: #e5c158;
   --sec-suspicious: #FF8738;
   --sec-critical: #FF454F;
@@ -144,8 +144,8 @@ html, body {
   white-space: nowrap;
 }
 .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--gold-imperial); flex-shrink: 0; }
-.badge.ok { border-color: rgba(32, 229, 160, 0.45); color: #9cf5d5; }
-.badge.ok .dot { background: var(--sec-secure); box-shadow: 0 0 8px rgba(32, 229, 160, 0.6); }
+.badge.ok { border-color: rgba(212, 175, 55, 0.45); color: #f3e4b0; }
+.badge.ok .dot { background: var(--sec-secure); box-shadow: 0 0 8px rgba(212, 175, 55, 0.6); }
 .badge.warn { border-color: rgba(229, 193, 88, 0.55); color: var(--gold-pale); }
 .badge.warn .dot { background: var(--sec-warning); }
 .badge.alert { border-color: rgba(255, 135, 56, 0.55); color: #ffc69e; }
@@ -154,7 +154,7 @@ html, body {
 .badge.crit .dot { background: var(--sec-critical); box-shadow: 0 0 8px rgba(255, 69, 79, 0.6); }
 .badge.muted { border-color: rgba(110, 102, 89, 0.4); color: var(--text-secondary); }
 .badge.muted .dot { background: var(--sec-offline); }
-.badge.info { border-color: rgba(57, 198, 237, 0.45); color: #a7e8fa; }
+.badge.info { border-color: rgba(184, 164, 114, 0.5); color: #e6d5a3; }
 .badge.info .dot { background: var(--sec-monitoring); }
 
 /* Fluid Workspace Grid */
@@ -223,9 +223,7 @@ html, body {
   font-weight: 700;
   color: var(--gold-pale);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .kpi-lbl { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
 .kpi-sub { font-size: 10.5px; color: var(--text-muted); }
@@ -287,7 +285,7 @@ html, body {
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.danger { border-color: rgba(255, 69, 79, 0.45); background: rgba(255, 69, 79, 0.12); color: #ffb3b7; }
 .btn.danger:hover:not(:disabled) { border-color: var(--sec-critical); background: rgba(255, 69, 79, 0.24); }
-.btn.ok { border-color: rgba(32, 229, 160, 0.45); background: rgba(32, 229, 160, 0.12); color: #a8f7dc; }
+.btn.ok { border-color: rgba(212, 175, 55, 0.45); background: rgba(212, 175, 55, 0.12); color: #f3e4b0; }
 
 input[type="range"] {
   accent-color: var(--gold-imperial);
@@ -321,11 +319,13 @@ input[type="range"] {
   flex-shrink: 0;
 }
 
-/* Scrollbar styling */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: rgba(7, 7, 9, 0.4); }
-::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.26); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(249, 228, 152, 0.45); }
+/* Scrollbar: hidden at rest, thin indicator only while hover or scrolling */
+* { scrollbar-width: auto; -ms-overflow-style: none; }
+*::-webkit-scrollbar { width: 4px; height: 4px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+*.is-hovering::-webkit-scrollbar-thumb,
+*.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
 
 /* Responsive collapse (very narrow stage / resized Presence window) */
 @media (max-width: 640px) {
