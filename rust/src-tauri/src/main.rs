@@ -590,7 +590,7 @@ fn win_is_minimized(win: &tauri::WebviewWindow) -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        win_is_minimized(&win)
+        win.is_minimized().unwrap_or(false)
     }
 }
 
@@ -602,7 +602,7 @@ fn win_is_visible(win: &tauri::WebviewWindow) -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        win_is_visible(&win)
+        win.is_visible().unwrap_or(false)
     }
 }
 
@@ -654,16 +654,7 @@ fn cursor_physical() -> (i32, i32) {
 // ------------------------------------------------------------ data dirs
 
 fn data_dir() -> PathBuf {
-    if let Ok(v) = std::env::var("DAMAR_RUST_DATA_DIR") {
-        let p = PathBuf::from(&v);
-        if p.is_absolute() {
-            return p;
-        }
-    }
-    if let Ok(v) = std::env::var("APPDATA") {
-        return PathBuf::from(v).join("Damar");
-    }
-    std::env::temp_dir().join("Damar")
+    damar_core::data_dir()
 }
 
 /// Same repo-root resolution as Core (lib.rs repo_root): env override,
@@ -1105,16 +1096,20 @@ fn drop_refusal(path: &Path, data_root: &Path) -> Option<&'static str> {
         Ok(p) => p,
         Err(_) => return Some("BERKAS_TIDAK_ADA"),
     };
-    let real_cmp = strip_verbatim(&real).to_lowercase();
     if let Ok(root) = std::fs::canonicalize(data_root) {
-        let root_cmp = strip_verbatim(&root).to_lowercase();
-        if real_cmp == root_cmp || real_cmp.starts_with(&format!("{root_cmp}\\")) {
+        #[cfg(windows)]
+        let inside = Path::new(&strip_verbatim(&real).to_lowercase())
+            .starts_with(strip_verbatim(&root).to_lowercase());
+        #[cfg(not(windows))]
+        let inside = real.starts_with(&root);
+        if inside {
             return Some("LOKASI_DATA_DAMAR");
         }
     }
     None
 }
 
+#[cfg(windows)]
 fn strip_verbatim(p: &Path) -> String {
     let s = p.to_string_lossy().to_string();
     s.strip_prefix(r"\\?\").map(|v| v.to_string()).unwrap_or(s)
@@ -3127,8 +3122,10 @@ fn main() {
                 .maximizable(true)
                 .always_on_top(false)
                 .skip_taskbar(true)
-                .focusable(true)
-                .drag_and_drop(true)
+                .focusable(true);
+                #[cfg(windows)]
+                let presence = presence.drag_and_drop(true);
+                let presence = presence
                 .initialization_script(bridge_js.clone())
                 .on_navigation(move |target| {
                     // Electron will-navigate: the surface never
@@ -3167,7 +3164,7 @@ fn main() {
                 // Dedicated drop target, hidden until an external drag
                 // needs it (Electron ensureDropWin geometry).
                 let wa = work_area_logical(&presence);
-                tauri::WebviewWindowBuilder::new(
+                let drop_window = tauri::WebviewWindowBuilder::new(
                     app,
                     "drop",
                     tauri::WebviewUrl::External(drop_url.parse().expect("drop url")),
@@ -3181,8 +3178,10 @@ fn main() {
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .focusable(false)
-                .resizable(false)
-                .drag_and_drop(true)
+                .resizable(false);
+                #[cfg(windows)]
+                let drop_window = drop_window.drag_and_drop(true);
+                drop_window
                 .on_navigation(|target| {
                     let text = target.as_str();
                     text.starts_with("http://127.0.0.1:") || text == "about:blank"
@@ -3394,6 +3393,11 @@ mod tests {
         let inside = data.join("secret.txt");
         std::fs::write(&inside, b"x").unwrap();
         assert_eq!(drop_refusal(&inside, &data), Some("LOKASI_DATA_DAMAR"));
+        let sibling = dir.join("data-copy");
+        std::fs::create_dir_all(&sibling).unwrap();
+        let outside = sibling.join("ok.txt");
+        std::fs::write(&outside, b"x").unwrap();
+        assert_eq!(drop_refusal(&outside, &data), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

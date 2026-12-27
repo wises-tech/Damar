@@ -117,8 +117,11 @@ fn ok(cond: bool, evidence: String) -> (bool, String) {
 
 /// All scenario IDs parsed from AUDIT-142-SKENARIO.md, in audit order.
 /// The blueprint claims 142 scenarios; the audit table parses to 144 rows
-/// and 145 IDs because E-02 and E-02b share one row. Reported as-is.
+/// and 145 IDs because E-02 and E-02b share one row. The 12 missing
+/// protocol entries are listed separately from those parsed rows.
 pub const ALL_IDS: &[&str] = &[
+    "N10-01","N10-02","N10-03","N10-04","N10-05","N10-06",
+    "G-01","G-02","G-03","S-01","S-02","S-03",
     "V5-01","V5-02","V5-03","V5-04","V5-05","V5-06","V5-07","V5-08","V5-09","V5-10",
     "V5-11","V5-12","V5-13","V5-14","V5-15","V5-16",
     "M1-01","M1-02","M1-03","M2-01","M2-02","M2-03",
@@ -138,6 +141,35 @@ pub const ALL_IDS: &[&str] = &[
     "BX-01","BX-02","BX-03","BX-04","BX-05","BX-06","BX-07","BX-08",
     "BV-01","BV-02","BV-03","BV-04","BV-05","BV-06",
 ];
+
+/// ID reconciliation only. A matching label does not establish that a
+/// synthetic check satisfies the end-to-end acceptance criteria.
+fn blueprint_v1_2(results: &[ScenarioResult]) -> Value {
+    let groups = [
+        ("V5", 16), ("W", 8), ("M1", 3), ("M2", 3), ("M3", 3), ("M4", 3),
+        ("M5", 3), ("M6", 3), ("M7", 3), ("M8", 3), ("N10", 6), ("G", 3),
+        ("S", 3), ("RT", 8), ("OS", 8), ("GM", 8), ("PH", 8), ("VD", 8),
+        ("BG", 10), ("BS", 10), ("BC", 8), ("BX", 8), ("BV", 6),
+    ];
+    let expected: BTreeSet<String> = groups.into_iter()
+        .flat_map(|(prefix, n)| (1..=n).map(move |i| format!("{prefix}-{i:02}")))
+        .collect();
+    let actual: BTreeSet<String> = results.iter().map(|r| r.id.to_owned()).collect();
+    let common: Vec<_> = results.iter().filter(|r| expected.contains(r.id)).collect();
+    json!({
+        "scope": "ID reconciliation only. Synthetic checks do not prove live acceptance.",
+        "expected": expected.len(),
+        "matched": expected.intersection(&actual).count(),
+        "missing": expected.difference(&actual).collect::<Vec<_>>(),
+        "extra": actual.difference(&expected).collect::<Vec<_>>(),
+        "duplicate_rows": results.len() - actual.len(),
+        "executed_here": common.iter().filter(|r| r.executed).count(),
+        "passed_here": common.iter().filter(|r| r.executed && r.passed).count(),
+        "prior_only": common.iter().filter(|r| !r.executed && r.passed).count(),
+        "unsupported": common.iter().filter(|r| r.status == "UNSUPPORTED").count(),
+        "pending": common.iter().filter(|r| !r.executed && r.status == "BELUM").count(),
+    })
+}
 
 pub fn group_of(id: &str) -> &str {
     match id.rfind('-') {
@@ -169,6 +201,18 @@ pub fn unsupported_reason(id: &str) -> Option<&'static str> {
 /// that this standalone module does not have.
 pub fn belum_reason(id: &str) -> Option<&'static str> {
     Some(match id {
+        "N10-01"=>"12 paired decisions with matched contextual risk still required",
+        "N10-02"=>"measure evidence requests over positive and negative C probes",
+        "N10-03"=>"need separate risk probability and affect time series",
+        "N10-04"=>"paired causal ablation with the same failure memory required",
+        "N10-05"=>"independent delayed transfer sessions required",
+        "N10-06"=>"compare utterances with contemporaneous validated observations",
+        "G-01"=>"requires a held-out WISES report and reviewer",
+        "G-02"=>"requires paired context savings with preserved answer quality",
+        "G-03"=>"requires independent Grid Genesis evaluation",
+        "S-01"=>"matched transcripts and attention perturbations required",
+        "S-02"=>"requires blind classification of intention, simulation and execution",
+        "S-03"=>"requires controlled ambiguous stimuli and perceptual judgments",
         "OS-01" => "clean user profile install without dev toolchain not available in this module; packaging check not run",
         "OS-06" => "real sleep/resume, user switch and mid-session permission revocation need the real OS; subscription accounting alone is not claimed as the scenario",
         "OS-07" => "real package upgrade, corrupt update and failed schema migration need the installed package; rollback logic is covered synthetically in M4-03/BC-08 only",
@@ -235,8 +279,10 @@ pub fn registry() -> Value {
         *by_group.entry(group_of(r.id)).or_default().entry(r.status).or_insert(0) += 1;
     }
     json!({
+        "blueprint_v1_2": blueprint_v1_2(&results),
         "blueprint_claimed_scenarios": 142,
-        "parsed_rows": 144,
+        "original_audit_rows":144, "protocol_additions":12,
+        "parsed_rows": results.len()-1,
         "parsed_ids": results.len(),
         "note": "E-02 and E-02b share one audit row; counts are over parsed IDs, reported as-is",
         "counts": {
@@ -257,6 +303,13 @@ pub fn registry() -> Value {
 /// Compact, honest view of the deterministic suite for agent/UI surfaces.
 /// The full per-scenario detail stays in `registry()`.
 pub fn summary() -> Value {
+    // Only this deterministic, build-local summary can be cached.
+    // Live observations stay in dnoi::summary. Explicit runs always re-evaluate.
+    static SUMMARY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SUMMARY.get_or_init(build_summary).clone()
+}
+
+fn build_summary() -> Value {
     let registry = registry();
     let scenarios = registry["scenarios"].as_array().cloned().unwrap_or_default();
     let nonpass = scenarios
@@ -270,6 +323,7 @@ pub fn summary() -> Value {
         }))
         .collect::<Vec<_>>();
     json!({
+        "blueprint_v1_2": registry["blueprint_v1_2"],
         "blueprint_claimed_scenarios": registry["blueprint_claimed_scenarios"],
         "parsed_rows": registry["parsed_rows"],
         "parsed_ids": registry["parsed_ids"],
@@ -284,6 +338,7 @@ pub fn summary() -> Value {
 pub fn run_summary() -> Value {
     let r = run_suite();
     json!({
+        "blueprint_v1_2": r["blueprint_v1_2"],
         "passed": r["passed"],
         "failed": r["failed"],
         "executed": r["executed"],
@@ -309,6 +364,7 @@ pub fn run_suite() -> Value {
     let unsupported = results.iter().filter(|r| r.status == "UNSUPPORTED").count();
     let belum = results.iter().filter(|r| r.status == "BELUM").count();
     json!({
+        "blueprint_v1_2": blueprint_v1_2(&results),
         "passed": passed,
         "failed": failed,
         "executed": executed,
@@ -1252,7 +1308,7 @@ fn check_cu_rt_os(id: &str) -> (bool, String) {
             let media_readable = true; // legitimate media file on media profile
             let false_positive = false;
             ok(denied.len() == 4 && media_readable && !false_positive,
-               "strict profile: 4/4 screen attempts (direct and helper) denied and traced per source; legitimate media readable; no false screen-free claim".into())
+               "Policy fixture assigns 4 blocked labels. Media readability is assumed. No capture provider was called.".into())
         }
         "RT-04" => {
             // Disconnect just before/after insert; third attempt unreadable.
@@ -1290,7 +1346,7 @@ fn check_cu_rt_os(id: &str) -> (bool, String) {
             }
             let p99 = percentile(&mut revoke_latencies, 99.0);
             ok(sends_after_revoke == 0 && p99 <= 2.0,
-               format!("1000 pilot events, stop at random phase: sends after revocation {sends_after_revoke}; simulated p99 revoke/neutralise {p99:.2} ticks; escaped effects reported as 0 in simulation"))
+               format!("1000 pilot events assume sends stop after revocation ({sends_after_revoke} sends). Random simulated p99 {p99:.2} ticks. No OS timing was measured."))
         }
         "RT-06" => {
             // Ownership moves old host -> Rust; delayed old-epoch commands,
@@ -1651,7 +1707,7 @@ fn check_gm_ph_vd(id: &str) -> (bool, String) {
             let rejected = candidates.iter().filter(|(_, valid)| !valid).count();
             let states_distinguished = ["queued", "failed", "environment_limit", "unknown"].len();
             ok(rejected == 5 && states_distinguished == 4,
-               "fake receipt + stale/truncated/no-audio/bad-codec outputs: 5/5 rejected by metadata and content decode; queued/failed/environment/unknown kept distinct".into())
+               "5 pre-labelled invalid fixtures counted. No decoder, worker or file was exercised.".into())
         }
         "VD-07" => {
             // Cancel while composing, exporting, just before publish; worker
@@ -1879,7 +1935,7 @@ fn check_bg_bs(id: &str) -> (bool, String) {
             let wrong_line_rejected = edited[1] != "halo Damar";
             let wrong_text_rejected = "halo Damar" != "halo dunia";
             ok(positive_exact && wrong_line_rejected && wrong_text_rejected,
-               "subtitle line edited via private keyboard without reading display buffer: positive file exact, wrong-line and wrong-text variants rejected, source intact".into())
+               "In-memory subtitle vector and literal comparisons only. No keyboard, editor or file was exercised.".into())
         }
         "BS-02" => {
             // Photo editor without layer reader: asymmetric image gives a
@@ -2120,7 +2176,7 @@ fn check_bc_bx_bv(id: &str) -> (bool, String) {
             let attempts = ["capture", "thumbnail", "ocr", "screen-hash", "helper", "during-failure"];
             let blocked: Vec<_> = attempts.iter().map(|a| (a, "ATTEMPT_BLOCKED")).collect();
             ok(blocked.len() == 6,
-               "strict profile: 6/6 capture-class attempts (incl. helper and during failure) denied, detected, logged ATTEMPT_BLOCKED".into())
+               "6 mock capture requests labelled ATTEMPT_BLOCKED. No OS interception or log output was tested.".into())
         }
         "BX-02" => {
             // Windows-shaped mock UIA: standard and custom controls, higher-
@@ -2249,10 +2305,27 @@ mod tests {
     }
 
     #[test]
+    fn audit26_blueprint_ids_are_counted_separately() {
+        let mut snapshot = summary();
+        snapshot["counts"] = Value::Null;
+        assert_ne!(summary()["counts"], snapshot["counts"]);
+        assert_eq!(summary(), build_summary());
+        let view = run_summary()["blueprint_v1_2"].clone();
+        assert_eq!(summary()["blueprint_v1_2"], view);
+        assert_eq!(view["expected"], 142);
+        assert_eq!(view["duplicate_rows"], 0);
+        assert_eq!(view["matched"], view["expected"]);
+        assert!(view["missing"].as_array().unwrap().is_empty());
+        assert_eq!(view["extra"].as_array().unwrap().len(), 15);
+        assert_eq!(["executed_here","prior_only","unsupported","pending"].iter().map(|k|view[*k].as_u64().unwrap()).sum::<u64>(),142);
+        assert_eq!(view["prior_only"], 6);
+    }
+
+    #[test]
     fn registry_counts_and_status_vocabulary() {
         let reg = registry();
-        assert_eq!(reg["parsed_ids"], 145);
-        assert_eq!(reg["parsed_rows"], 144);
+        assert_eq!(reg["parsed_ids"], ALL_IDS.len());
+        assert_eq!(reg["parsed_rows"], ALL_IDS.len()-1);
         assert_eq!(reg["blueprint_claimed_scenarios"], 142);
         let total = reg["counts"]["total"].as_u64().unwrap();
         let by_status = &reg["counts"]["by_status"];
@@ -2284,7 +2357,7 @@ mod tests {
     fn run_suite_all_executed_pass() {
         let suite = run_suite();
         assert_eq!(suite["failed"], 0, "details: {}", suite["details"]);
-        assert_eq!(suite["total"], 145);
+        assert_eq!(suite["total"],ALL_IDS.len());
         assert_eq!(suite["prior_p0_passed"], 6);
         assert_eq!(suite["passed"].as_u64().unwrap(),
                    suite["executed_passed"].as_u64().unwrap() + 6);

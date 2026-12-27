@@ -463,9 +463,11 @@ dependencies = [
 name = "damar-core"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "native-tls",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "wises-runtime",
 ]

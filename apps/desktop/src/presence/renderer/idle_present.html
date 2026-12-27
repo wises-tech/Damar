@@ -604,6 +604,14 @@
     .dashboard-voice-indicator[data-state="unavailable"] .ivi-dot {
       background: #f87171;
     }
+    .dashboard-voice-indicator[data-state="call-listening"] { color: #fed7aa; }
+    .dashboard-voice-indicator[data-state="call-listening"] .ivi-dot { background: #fb923c; }
+    .dashboard-voice-indicator[data-state="call-thinking"] { color: #fef08a; }
+    .dashboard-voice-indicator[data-state="call-thinking"] .ivi-dot { background: #facc15; }
+    .dashboard-voice-indicator[data-state="call-speaking"] { color: #fde68a; }
+    .dashboard-voice-indicator[data-state="call-speaking"] .ivi-dot { background: #e6c15a; }
+    .dashboard-voice-indicator[data-state="call-confirming"] { color: #fde68a; }
+    .dashboard-voice-indicator[data-state="call-confirming"] .ivi-dot { background: #f59e0b; }
     .idle-voice-indicator .ivi-text,
     .dashboard-voice-indicator .ivi-text {
       overflow: hidden;
@@ -1863,11 +1871,17 @@
           col += cChampagne * specTop * 0.34 + cEmberHot * causticBot * 0.22;
 
           // Keadaan visual jujur pada bola orb sendiri (tanpa teks & tetap 100% di dalam ORB_R):
-          // u_state > 0.5 (recording/processing) menghangatkan inti emas-bara; u_state < -0.5 (unavailable) meredupkan bola.
+          // 0 standby, 1 listening/recording, 2 thinking/processing, 3 speaking, 4 confirming, -1 unavailable.
           if (u_state > 0.5 && u_state < 1.5) {
             col += mix(cAmberGold, cChampagne, 0.55) * exp(-sd * 2.8) * 0.11;
-          } else if (u_state >= 1.5) {
+          } else if (u_state >= 1.5 && u_state < 2.5) {
             col += mix(cEmberHot, cChampagne, 0.65) * coreHelix * 0.32;
+          } else if (u_state >= 2.5 && u_state < 3.5) {
+            float speakPulse = 0.5 + 0.5 * sin(u_t * 4.2);
+            col += mix(cAmberGold, cChampagne, 0.72) * coreHelix * (0.38 + speakPulse * 0.18);
+          } else if (u_state >= 3.5) {
+            float confirmPulse = 0.5 + 0.5 * sin(u_t * 3.0);
+            col += mix(cEmberHot, cAmberGold, 0.62) * exp(-sd * 2.4) * (0.09 + confirmPulse * 0.11);
           } else if (u_state < -0.5) {
             col *= 0.44;
           }
@@ -1959,7 +1973,10 @@
       }
 
       const vState = document.getElementById('siriOrbDock')?.dataset?.voiceState || document.body?.dataset?.wakeVoiceState || 'wake-listening';
-      const stateUniform = vState === 'unavailable' ? -1.0 : (vState === 'recording' ? 1.0 : (vState === 'processing' ? 2.0 : 0.0));
+      const stateUniform = vState === 'unavailable' ? -1.0
+        : (vState === 'recording' || vState === 'call-listening' ? 1.0
+        : (vState === 'processing' || vState === 'call-thinking' ? 2.0
+        : (vState === 'call-speaking' ? 3.0 : (vState === 'call-confirming' ? 4.0 : 0.0))));
       const baseRate = vState === 'unavailable' ? 0.24 : 0.62;
       siriTime += dt * (baseRate + siriSpectrumAmp * 2.05);
       siriSpecPhase += dt * (0.25 + siriSpectrumAmp * 5.2);
@@ -1975,6 +1992,7 @@
       window.__DAMAR_ORB_REACTIVITY__ = {
         source: reactiveSource,
         voiceState: vState,
+        shaderState: stateUniform,
         amp: Math.round(siriSpectrumAmp * 1000) / 1000,
         rawAmp: Math.round(rawAmp * 1000) / 1000,
         scale: Math.round(siriVoiceScale * 10000) / 10000,
@@ -2293,6 +2311,11 @@
       if (orbDock) orbDock.dataset.voiceState = state;
       if (dashEl) dashEl.dataset.state = state;
       if (dashTxt) dashTxt.textContent = fullMsg;
+      try {
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('damar-voice-state', { detail: { state, shortMessage: shortMsg, message: fullMsg, code: code || null } }));
+        }
+      } catch {}
 
       window.__DAMAR_WAKE_STATE__ = {
         state,
@@ -2329,9 +2352,16 @@
       return reason === 'MIC_NOT_IN_SESSION' || reason === 'MIC_NOT_FOUND'
         ? reason : 'VOICE_DISABLED';
     }
+    function isCallModeIndicatorActive() {
+      const mode = document.body && document.body.dataset ? document.body.dataset.callMode : null;
+      return callModeActive || Boolean(mode && mode !== 'idle');
+    }
+
     function reportWakeUnavailable(code, notifyOnce) {
       const msg = mapWakeUnavailableReason(code);
       lastWakeUnavailableCode = code;
+      // Call mode owns the voice indicator; a late wake-word probe must not overwrite it.
+      if (isCallModeIndicatorActive()) return;
       setWakeVoiceIndicator('unavailable', msg.full, code);
     }
 
@@ -2375,7 +2405,7 @@
         try { st.stream.getTracks().forEach(t => { t.onended = null; if (!opts?.transfer) t.stop(); }); } catch {}
         try { st.ctx.close(); } catch {}
       }
-      if (!opts?.pauseForTurn && !liveMicActive && !voiceTranscribing) {
+      if (!opts?.pauseForTurn && !liveMicActive && !voiceTranscribing && !isCallModeIndicatorActive()) {
         setWakeVoiceIndicator('idle', '', null);
       }
     }
@@ -2421,7 +2451,7 @@
       if (wakeInitInFlight) return wakeInitInFlight;
       wakeInitInFlight = (async () => {
         stopWakeWordRecognition({ pauseForTurn: true });
-        if (!isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing) return;
+        if (isCallModeIndicatorActive() || !isIdleOrbWakeEligible() || liveMicActive || voiceTranscribing) return;
         if (!voiceEnabledConfig) {
           reportWakeUnavailable(micUnavailableCode(), true);
           return;
@@ -3977,8 +4007,11 @@
       }
       // While the idle confirmation prompt is waiting for a reply, stay CONFIRMING through STT so
       // handleTranscript can classify "ya lanjutkan" / "tidak" instead of starting a normal turn.
-      if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') callModeController.markTurnStart();
-      setWakeVoiceIndicator('processing', 'Memproses suara...');
+      if (callModeActive && callModeController) {
+        if (callModeController.getState?.() !== 'confirming') callModeController.markTurnStart();
+      } else {
+        setWakeVoiceIndicator('processing', 'Memproses suara...');
+      }
       setDamarState('PROCESSING', 'Memproses suara');
       if (!onStandbyOrb) document.getElementById('presenceTranscript').textContent = 'Memproses suara di Core...';
       try {
@@ -4150,8 +4183,11 @@
       window.__DAMAR_MIC_LAST__ = { ok: true, phase: 'listening', surface, fromWake: Boolean(opts?.fromWake), wakeTrigger: wakeTag, at: Date.now() };
       document.getElementById('micBtn')?.classList.add('live-mic');
       document.getElementById('siriOrbDock')?.classList.add('live-mic');
-      setWakeVoiceIndicator('recording', wakeTag ? `Merekam (${wakeTag})...` : 'Merekam ucapan...');
-      if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') callModeController.markListening('capture-open');
+      if (callModeActive && callModeController) {
+        if (callModeController.getState?.() !== 'confirming') callModeController.markListening('capture-open');
+      } else {
+        setWakeVoiceIndicator('recording', wakeTag ? `Merekam (${wakeTag})...` : 'Merekam ucapan...');
+      }
       if (!onStandbyOrb && !opts?.keepWorkspace) {
         document.getElementById('presenceTranscript').textContent = wakeTag
           ? `Terpicu (${wakeTag}) · bicara sekarang, otomatis terkirim saat jeda.`
@@ -5161,8 +5197,26 @@
       }
       if (key === 'capabilities' && presenceTruth.extras) {
         const cp = presenceTruth.extras.capabilities;
-        const body = cp ? [['Tool terpapar', (cp.toolsExposed ?? '-') + ' / ' + (cp.toolsTotal ?? '-')], ['Plugin terpasang', cp.plugins ?? '-'], ['Server MCP produktivitas', cp.mcpServers ?? '-'], ['MCP terhubung', cp.mcpConnected ?? '-'], ['Klien MCP berjalan', cp.clientsRunning ?? '-']].map(x => `<div class=\"mdw-stat\"><div class=\"mdw-stat-num\">${esc(x[1])}</div><div class=\"mdw-stat-label\">${x[0]}</div></div>`).join('') : `<div class=\"mdw-widget\"><div class=\"mdw-note\">Data kapabilitas belum terbaca dari Core.</div></div>`;
-        stage.innerHTML = `<div class=\"mod-header\"><div class=\"mod-title-group\"><h2>Capabilities</h2></div></div><div class=\"mod-content\"><div class=\"mdw-grid\">${body}</div></div>`;
+        const sim = presenceTruth.extras.kapabilitas?.simbion || {};
+        const simCaps = Array.isArray(sim.capabilities) ? sim.capabilities : [];
+        const simRoots = Array.isArray(sim.roots) ? sim.roots : [];
+        if (!window.__simbionCardBound) {
+          window.__simbionCardBound = true;
+          document.addEventListener('click', (ev) => {
+            const b = ev.target && ev.target.closest ? ev.target.closest('[data-simbion-detail]') : null;
+            if (!b) return;
+            const d = document.getElementById('simbionCardDetail');
+            if (d) d.textContent = b.getAttribute('data-simbion-detail') || '';
+          });
+        }
+        const stats = cp ? [['Tool terpapar', (cp.toolsExposed ?? '-') + ' / ' + (cp.toolsTotal ?? '-')], ['Plugin terpasang', cp.plugins ?? '-'], ['Server MCP produktivitas', cp.mcpServers ?? '-'], ['MCP terhubung', cp.mcpConnected ?? '-'], ['Klien MCP berjalan', cp.clientsRunning ?? '-'], ['Simbion', 'Selalu aktif'], ['Akar Simbion', simRoots.length], ['Aplikasi Simbion', simCaps.length]].map(x => `<div class="mdw-stat"><div class="mdw-stat-num">${esc(x[1])}</div><div class="mdw-stat-label">${x[0]}</div></div>`).join('') : `<div class="mdw-widget"><div class="mdw-note">Data kapabilitas belum terbaca dari Core.</div></div>`;
+        const simRows = simCaps.map(c => {
+          const obs = c.observation && typeof c.observation === 'object' ? (c.observation.backend || '') : String(c.observation || '');
+          const detail = (c.name || c.action) + ' selalu aktif. ' + (c.candidate ? 'Backend siap. ' : 'Backend belum siap di platform ini. ') + obs + ' Akar: ' + ((c.roots || []).join(', ')) + '.';
+          return `<button type="button" class="mdw-row" data-simbion-detail="${esc(detail)}" style="width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.06);color:inherit;cursor:pointer;padding:7px 2px;"><span class="mdw-row-main">${esc(c.name || c.action)}</span><span class="mdw-row-sub"> ${c.candidate ? 'siap' : 'belum siap'} - klik detail</span></button>`;
+        }).join('');
+        const simWidget = `<div class="mdw-widget" style="grid-column:1/-1;"><div class="mdw-wtitle">Peta Kemampuan Simbion - selalu aktif, tanpa on/off</div><div class="mdw-note">Akar: ${esc(simRoots.join(', ') || '-')} - simpul peta ${esc(sim.map?.nodes?.length ?? '-')} - tepi ${esc(sim.map?.edges?.length ?? '-')}</div>${simRows || '<div class="mdw-note">Data Simbion belum terbaca dari Core.</div>'}<div id="simbionCardDetail" class="mdw-note" style="margin-top:8px;">Klik aplikasi Simbion untuk detail asli Core.</div></div>`;
+        stage.innerHTML = `<div class="mod-header"><div class="mod-title-group"><h2>Capabilities</h2></div></div><div class="mod-content"><div class="mdw-grid">${stats}${simWidget}</div></div>`;
         return;
       }
       if (key === 'memory' && presenceTruth.extras) {
@@ -5394,6 +5448,46 @@
       canonicalAdapter.refresh();
       setInterval(() => { if (!document.hidden) canonicalAdapter.refresh(); }, 60000);
     });
+
+    // The authenticated parent transports bounded camera messages; no tokens cross the iframe.
+    function watchSimbionCamera(adapter, frameFor, globeOrigin) {
+      let pending = null, busy = false;
+      const route = '/api/r9/simbion/camera';
+      const stop = () => {
+        if (pending) pending.frame.postMessage({type:'simbion-cancel', id:pending.id}, globeOrigin);
+        pending = null;
+      };
+      window.addEventListener('message', ev => {
+        if (ev.origin !== globeOrigin || !pending || ev.source !== pending.frame ||
+            ev.source !== frameFor() || ev.data?.type !== 'simbion-observed') return;
+        const v = ev.data.proof;
+        if (!v || v.id !== pending.id) return;
+        pending = null;
+        adapter.request(route, 'POST', {op:'ack',id:v.id,status:v.status,viewer:v.viewer,
+          before:v.before,after:v.after}).catch(() => {});
+      });
+      async function poll() {
+        const frame = frameFor();
+        if (!frame || document.hidden) { stop(); return; }
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await adapter.request(route, 'POST', {op:'claim'});
+          const data = res.ok && res.data?.data;
+          if (!data || frame !== frameFor()) { stop(); return; }
+          if (pending && data.active !== pending.id) stop();
+          if (data.command && !pending) {
+            pending = {frame,id:data.command.id};
+            frame.postMessage({type:'simbion-focus',command:data.command}, globeOrigin);
+          }
+        } catch { stop(); }
+        finally { busy = false; }
+      }
+      window.addEventListener('pagehide', stop);
+      setInterval(poll, 180);
+    }
+    watchSimbionCamera(canonicalAdapter, () => document.getElementById('godsEyeFrame')?.contentWindow, 'http://127.0.0.1:5199');
+
 
     // Mata Dewa container dock (iframe 5199): chat and mic inside the globe
     // run as real Damar Core turns; the answer goes back into the container,

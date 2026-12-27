@@ -10,6 +10,8 @@ struct State {
     affect: BTreeMap<String, f64>,
     drives: BTreeMap<String, f64>,
     episodes: Vec<Value>,
+    #[serde(default)]
+    retired: Vec<Value>,
     totals: BTreeMap<String, u64>,
 }
 impl Default for State {
@@ -29,6 +31,7 @@ impl Default for State {
             .map(|(k, v)| (k.into(), v))
             .collect(),
             episodes: vec![],
+            retired:vec![],
             totals: BTreeMap::new(),
         }
     }
@@ -52,7 +55,7 @@ fn load(root: &Path) -> Result<State, String> {
     };
     if s.version != 5
         || s.drives.keys().ne(State::default().drives.keys())
-        || s.episodes.len() > 128
+        || s.episodes.len() > 128 || s.retired.len()>4096
         || s.affect.keys().any(|k| {
             !matches!(
                 k.as_str(),
@@ -73,10 +76,40 @@ fn load(root: &Path) -> Result<State, String> {
     {
         return Err("V5_INVALID".into());
     }
-    if now_ms().saturating_sub(s.last_ms) >= 60_000 {
-        s.affect.clear()
-    }
+    project_affect(&mut s, now_ms());
     Ok(s)
+}
+
+// Reference half-life from Evolution v1.2 §5.3. Project once on load,
+// without writing on a read. Persist that same timestamp on a completed
+// turn so that observer latency is counted exactly once on the next read.
+fn project_affect(s: &mut State, at_ms: u64) {
+    const HALF_LIFE_MS: f64 = 60_000.0;
+    if s.last_ms == 0 || at_ms < s.last_ms {
+        // A missing or reversed time base cannot support an affect claim.
+        s.affect.clear();
+    } else {
+        let factor = (-((at_ms - s.last_ms) as f64) / HALF_LIFE_MS).exp2();
+        for value in s.affect.values_mut() {
+            *value *= factor;
+        }
+    }
+    s.last_ms = at_ms;
+}
+
+#[test]
+fn audit26_affect_depends_on_elapsed_time_not_message_count() {
+    let mut a = State { last_ms: 1_000, ..State::default() };
+    a.affect.insert("KHAWATIR".into(), 0.4);
+    let mut b = a.clone();
+    project_affect(&mut a, 61_000);
+    for i in 1..=10 {
+        project_affect(&mut b, 1_000 + i * 6_000);
+    }
+    assert!((a.affect["KHAWATIR"] - 0.2).abs() < 1e-12);
+    assert!((b.affect["KHAWATIR"] - a.affect["KHAWATIR"]).abs() < 1e-12);
+    project_affect(&mut b, 500);
+    assert!(b.affect.is_empty());
 }
 fn snapshot(s: &State) -> Value {
     json!({"policy":policy(s),"turns":s.turns,"affect":s.affect,"drives":s.drives,"last":s.episodes.last().map(|r|json!({"outcome":r["outcome"],"flags":r["guard"]["flagged"]}))})
@@ -105,6 +138,9 @@ pub(super) fn context(v: &Value) -> String {
 fn observation(call: &Value) -> Value {
     let r = &call["result"]["result"];
     let verified = if call["result"]["witness"]["matched"] == false {
+        Some(false)
+    } else if r["task_verified"]==false {None
+    } else if call["result"]["procedure"]["matched"]==false {
         Some(false)
     } else {
         r["receipt"]["verified"]
@@ -166,8 +202,32 @@ pub(super) fn finish(
         .map_err(|_| "V5_LOCK")?;
     lock.try_lock().map_err(|_| "V5_BUSY")?;
     let mut s = load(root)?;
-    if let Some(old) = s.episodes.iter().find(|e| e["id"] == id) {
-        return Ok(old.clone());
+    // A retry is idempotent only for the same input. Keep raw tool arguments
+    // and answer text out of both the event and the conflict log.
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(&(calls, answer)).map_err(|_| "V5_ENCODE")?;
+    let input_hash = hex_bytes(&Sha256::digest(bytes));
+    let key=hex_bytes(&sha256(id.as_bytes()));
+    if let Some(old) = s.episodes.iter().find(|e| e["id"] == id)
+        .or_else(|| s.retired.iter().find(|e|e["id_hash"]==key)) {
+        if old["input_hash"] == input_hash {
+            return Ok(old.clone());
+        }
+        // Legacy events have no full input digest. Keep them intact and
+        // require review instead of accepting an unverifiable replay.
+        let path = dir.join("conflicts.json");
+        let mut rows: Vec<Value> = match fs::read(&path) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|_| "V5_CONFLICT_LOG_INVALID")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+            Err(_) => return Err("V5_CONFLICT_LOG_UNAVAILABLE".into()),
+        };
+        rows.push(json!({"at_ms":now_ms(),"id_hash":hex_bytes(&sha256(id.as_bytes())),
+            "prior":old["input_hash"],"incoming":input_hash,"sequence":old["sequence"]}));
+        if rows.len() > 128 {
+            rows.drain(..rows.len() - 128);
+        }
+        atomic_write(&path, &serde_json::to_vec(&rows).map_err(|_| "V5_ENCODE")?)?;
+        return Err("V5_EPISODE_CONFLICT".into());
     }
     let actions = calls.iter().map(observation).collect::<Vec<_>>();
     let outcome = classify(&actions);
@@ -179,16 +239,20 @@ pub(super) fn finish(
     s.affect = serde_json::from_value(result["affect"].clone()).map_err(|_| "V5_INVALID_AFFECT")?;
     s.drives = serde_json::from_value(result["drives"].clone()).map_err(|_| "V5_INVALID_DRIVES")?;
     s.turns = s.turns.checked_add(1).ok_or("V5_COUNTER")?;
-    s.last_ms = now_ms();
     let n = s.totals.entry(outcome.into()).or_default();
     *n = n.checked_add(1).ok_or("V5_COUNTER")?;
     let event = json!({"active":true,"id":id,"sequence":s.turns,"before":before["turns"],"outcome":outcome,
  "actions":actions.iter().take(32).collect::<Vec<_>>(),"action_count":actions.len(),"guard":result["guard"],
- "answer_hash":hex_bytes(&sha256(answer.as_bytes())),"reviewed_ms":s.last_ms,
+ "input_hash":input_hash,"answer_hash":hex_bytes(&sha256(answer.as_bytes())),"reviewed_ms":now_ms(),
  "gaps":{"unverified":actions.iter().filter(|a|!a["verified"].is_boolean()).count(),"truncated":actions.len()>32||answer.chars().count()>24000,"intent":"not_assessed","task_success":"not_inferred"}});
     s.episodes.push(event.clone());
     if s.episodes.len() > 128 {
-        s.episodes.remove(0);
+        let old=s.episodes.remove(0);
+        if let Some(id)=old["id"].as_str(){
+            s.retired.push(json!({"id_hash":hex_bytes(&sha256(id.as_bytes())),"input_hash":old["input_hash"],
+                "sequence":old["sequence"],"outcome":old["outcome"],"archived":true}));
+            if s.retired.len()>4096{s.retired.remove(0);}
+        }
     }
     if !enabled(root) {
         return Ok(json!({"active":false}));
@@ -226,7 +290,7 @@ fn timestamp(s: &str) -> Option<u64> {
     }
     Some((v / 10000000) * 3600000 + (v / 100000 % 100) * 60000 + (v / 1000 % 100) * 1000 + v % 1000)
 }
-fn timings(bytes: &[u8]) -> Option<Vec<(u64, u64, u64)>> {
+pub(super) fn timings(bytes: &[u8]) -> Option<Vec<(u64, u64, u64)>> {
     let text = std::str::from_utf8(bytes)
         .ok()?
         .trim_start_matches('\u{feff}')
@@ -356,6 +420,25 @@ mod tests {
         assert_eq!(timestamp("01:02:03,456"), Some(3723456));
     }
     #[test]
+    fn audit26_conflicting_episode_is_quarantined() {
+        let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        let initial = begin(&dir);
+        let first = finish(&dir, &initial, "same", &[], "Jawaban pertama").unwrap();
+        assert_eq!(finish(&dir, &initial, "same", &[], "Jawaban pertama").unwrap(), first);
+        let next = finish(&dir, &initial, "same", &[], "Jawaban berbeda");
+        let turns = load(&dir).unwrap().turns;
+        let quarantine = fs::read_to_string(dir.join("cognition-v5/conflicts.json"));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(next.unwrap_err(), "V5_EPISODE_CONFLICT");
+        assert_eq!(turns, 1);
+        let log = quarantine.unwrap();
+        assert!(!log.contains("Jawaban"));
+        let rows: Vec<Value> = serde_json::from_str(&log).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_ne!(rows[0]["prior"], rows[0]["incoming"]);
+    }
+
+    #[test]
     fn observed_state_does_not_learn_from_claims() {
         let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
         let initial = begin(&dir);
@@ -366,10 +449,10 @@ mod tests {
         }
         assert_eq!(load(&dir).unwrap().turns, 2);
         let failure = json!({"name":"workspace_edit","args":{"path":"private.txt"},"result":{"ok":false,"result":{"dnoi":{"verified":false}}}});
-        let event = finish(&dir, &initial, "c", &[failure], "Gagal.").unwrap();
+        let event = finish(&dir, &initial, "c", std::slice::from_ref(&failure), "Gagal.").unwrap();
         assert_eq!(event["outcome"], "check_failed");
         assert!(!event.to_string().contains("private.txt"));
-        assert_eq!(finish(&dir, &initial, "c", &[], "ulang").unwrap(), event);
+        assert_eq!(finish(&dir, &initial, "c", &[failure], "Gagal.").unwrap(), event);
         assert_eq!(load(&dir).unwrap().turns, 3);
         let mut tools = agent_tools();
         prioritize(&mut tools, &begin(&dir));

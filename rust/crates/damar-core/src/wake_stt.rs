@@ -356,9 +356,43 @@ fn transcribe_warm(
     decode_verbose(&report)
 }
 
+// An exactly silent PCM16 recording cannot contain a command. Skip ASR
+// before applying vocabulary bias, including on the warm-server path.
+fn silent_pcm16(wav:&[u8])->bool {
+    if !wav.starts_with(b"RIFF")||wav.get(8..12)!=Some(b"WAVE"){return false}
+    let mut i=12;
+    let mut pcm=false;
+    while i+8<=wav.len(){
+        let len=u32::from_le_bytes(wav[i+4..i+8].try_into().unwrap()) as usize;
+        let Some(end)=(i+8).checked_add(len).filter(|n|*n<=wav.len()) else{return false};
+        let chunk=&wav[i+8..end];
+        match &wav[i..i+4]{
+            b"fmt " if len>=16=>pcm=chunk[..2]==[1,0] && chunk[14..16]==[16,0],
+            b"data" if pcm=>return len>0&&len%2==0&&chunk.iter().all(|v|*v==0),
+            _=>()
+        }
+        i=end+len%2;
+    }
+    false
+}
+#[test]
+fn silent_audio_does_not_become_an_intent(){
+    let mut wav=pcm16_wav(16000,16000);
+    assert!(silent_pcm16(&wav));
+    assert_eq!(transcribe(&wav,"id","Damar").unwrap()["text"],"");
+    wav[44]=1;
+    assert!(!silent_pcm16(&wav));
+}
+
 pub(super) fn transcribe(wav: &[u8], language: &str, prompt: &str) -> Result<Value, String> {
     if wav.len() < 44 || &wav[..4] != b"RIFF" {
         return Err("BAD_WAV".into());
+    }
+    if silent_pcm16(wav){
+        let duration=wav_duration_ms(wav);
+        return Ok(json!({"text":"","noSpeechProb":1.0,"audioMs":duration,"sttMs":0,
+            "requestedLanguage":language,"audioCtx":whisper_audio_ctx(duration),
+            "promptUsed":false,"sttPath":"silent-pcm16"}))
     }
     let bin = whisper_bin().ok_or("WHISPER_NOT_INSTALLED")?;
     let model = whisper_model().ok_or("WHISPER_MODEL_MISSING")?;
@@ -560,8 +594,9 @@ fn warm_server_args_and_multipart_body_are_stable() {
 #[test]
 #[ignore = "requires installed whisper-cli and multilingual model"]
 fn local_cli_accepts_wake_prompt_and_returns_metadata() {
-    // One second of silence, no microphone or running desktop required.
-    let wav = pcm16_wav(16000, 16000);
+    // One nonzero sample exercises actual inference past the silence guard.
+    let mut wav = pcm16_wav(16000, 16000);
+    wav[44]=1;
     for language in ["id", "en"] {
         let result = transcribe(&wav, language, "Damar, Mar.").unwrap();
         assert!(result["sttMs"].is_number());

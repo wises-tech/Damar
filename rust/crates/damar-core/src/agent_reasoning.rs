@@ -183,6 +183,13 @@ fn result_failure(name: &str, outcome: &Value) -> String {
 pub(super) fn verify_tool_result(name: &str, args: &Value, outcome: &Value) -> Verification {
     let dispatch_ok = outcome["ok"].as_bool().unwrap_or(false);
     let r = &outcome["result"];
+    if dispatch_ok && matches!(name, "damar_control" | "damar_receipt") {
+        let proof = if name=="damar_control" { &r["receipt"] } else { r };
+        if proof["verified"] != true || r["task_verified"]==false {
+            return Verification { verified:false,status:"unverified_receipt",
+                hint:"Periksa bukti dengan damar_receipt. Jangan ulangi efek.".into() };
+        }
+    }
     if name == "pandawa_delegate" {
         let ok = dispatch_ok && r["answer"].is_string() && r["answer"].as_str().is_some_and(|a| !a.trim().is_empty());
         return if ok {
@@ -200,6 +207,30 @@ pub(super) fn verify_tool_result(name: &str, args: &Value, outcome: &Value) -> V
             verified: false,
             status: "dispatch_failed",
             hint: format!("{} gagal: {}. Jangan klaim selesai. Diagnosis error, cek state/sumber terkini, lalu coba jalur alternatif yang berbeda atau laporkan penghalang secara jujur.", name, result_failure(name, outcome)),
+        };
+    }
+    if name == "computer_use_act" {
+        let simulated = r["dry_run"] == true;
+        let matched = r["dry_run"] == false && r["executed"] == true
+            && r["verification"]["final_match"] == true && r["dnoi"]["verified"] == true;
+        let (status, hint) = if simulated {
+            ("simulated_only", "Hanya simulasi. Tidak ada input yang dikirim.")
+        } else if matched {
+            ("foreground_match_only", "Hanya kondisi jendela yang cocok. Periksa hasil tugas secara terpisah.")
+        } else {
+            ("effect_unverified", "Efek input belum terbukti. Amati target tanpa mengulang tindakan.")
+        };
+        return Verification { verified: matched, status, hint: hint.into() };
+    }
+    // Keep this layer conservative even when a caller bypasses execute_body.
+    if matches!(name, "workspace_write" | "workspace_edit" | "workspace_read" | "media_verify" | "subtitle_verify") {
+        let verified = r["dnoi"]["verified"] == true && outcome["witness"]["matched"] != false
+            && outcome["procedure"]["matched"] != false;
+        return if verified {
+            Verification { verified: true, status: "scoped_check_passed", hint: String::new() }
+        } else {
+            Verification { verified: false, status: "postcondition_unverified",
+                hint: "Periksa ulang hasil dan versinya tanpa mengulang efek samping.".into() }
         };
     }
     if name == "browser_open" {

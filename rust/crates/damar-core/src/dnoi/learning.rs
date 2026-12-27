@@ -76,6 +76,9 @@ fn transaction(dir: &Path, change: impl FnOnce(&mut State) -> Value) -> Result<V
         .open(dir.join("evolution-live.lock"))
         .map_err(|_| "EVOLUTION_LOCK")?;
     lock.try_lock().map_err(|_| "EVOLUTION_BUSY")?;
+    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
+        return Ok(json!({"disabled":true}));
+    }
     let mut state = load(dir)?;
     state.seq = state.seq.checked_add(1).ok_or("EVOLUTION_FULL")?;
     let mut event = change(&mut state);
@@ -208,7 +211,7 @@ pub(crate) fn learn(dir: &Path, path: &Path, bytes: &[u8], verified: Option<bool
     transaction(dir, change).unwrap_or_else(|e| json!({"error":e}))
 }
 pub(crate) fn catalog(dir: &Path) -> Vec<Value> {
-    if dir.join("dnoi-disabled").exists() {
+    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
         return vec![];
     }
     let mut catalog = desktop_lab::catalog(dir);
@@ -241,8 +244,14 @@ pub(crate) fn observe(dir: &Path, model: &str, tool: &str, out: &Value) -> Value
         return Value::Null;
     }
     let proof = &out["result"]["dnoi"];
-    let verified = proof["verified"].as_bool();
     let ok = out["ok"].as_bool() == Some(true);
+    // Preserve the tool's own proof in the raw outcome, but never train the
+    // channel on a positive sample contradicted by the independent readback.
+    let verified = if out["witness"]["matched"] == false || out["procedure"]["matched"] == false {
+        Some(false)
+    } else {
+        proof["verified"].as_bool().filter(|v| ok || !*v)
+    };
     let reason = match out["error"]
         .as_str()
         .and_then(|e| e.split_whitespace().next())
@@ -333,7 +342,9 @@ mod tests {
                 b.as_bytes(),
             )
             .unwrap();
-            assert_eq!(v["evolution"]["active"], i == 3);
+            let mut result=json!({"ok":true,"result":v,"witness":{"matched":true}});
+            super::super::runtime::settle(&dir,"workspace_write",&p,&mut result);
+            assert_eq!(result["result"]["evolution"]["active"], i == 3);
         }
         assert_eq!(catalog(&dir).len(), 1);
         let old = snapshot(&dir, 4).unwrap();

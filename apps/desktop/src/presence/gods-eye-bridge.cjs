@@ -562,6 +562,91 @@ setInterval(align,2000);
 // Mata Dewa (#data-toggles), persistensi status (localStorage damar:layers:v1),
 // handler klik kiri Cesium (screenSpaceEventHandler) untuk semua entity Damar,
 // dan kartu rincian metadata bersama (#damar-detail-card).
+// The function is serialized into DAMAR_UNIFY_SCRIPT, on the existing viewer.
+// No owner credentials or browser storage are exposed to the embedded page.
+function installCamera(getViewer, toCartesian, reqRender, parentOrigin) {
+  const sessions = new WeakMap();
+  const used = new Set();
+  let active = null;
+  function identity(view) {
+    if (!sessions.has(view)) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      sessions.set(view, Array.from(bytes, x => x.toString(16).padStart(2, '0')).join(''));
+    }
+    return sessions.get(view);
+  }
+  function observe(view) {
+    const canvas = view.scene.canvas;
+    const ellipsoid = view.scene.globe.ellipsoid;
+    const center = {x: canvas.clientWidth / 2, y: canvas.clientHeight / 2};
+    const hit = view.camera.pickEllipsoid(center, ellipsoid);
+    if (!hit) return null;
+    const surface = ellipsoid.cartesianToCartographic(hit);
+    return {lng: surface.longitude * 180 / Math.PI, lat: surface.latitude * 180 / Math.PI,
+      height: view.camera.positionCartographic.height};
+  }
+  function cancel() {
+    if (!active) return;
+    const {view, finish} = active;
+    finish('CANCELLED');
+    try { view.camera.cancelFlight(); } catch {}
+  }
+  function move(command, reply) {
+    const {id, lng, lat, height, viewer, city} = command;
+    if (!/^cam-[0-9a-f]{64}$/.test(id) || used.has(id) || active || used.size >= 128) return;
+    if (![lng, lat, height].every(Number.isFinite) || Math.abs(lng) > 180 ||
+        Math.abs(lat) > 89 || height < 100 || height > 1000000) return;
+    used.add(id);
+    const view = getViewer();
+    if (!view || !view.scene || !view.camera) return reply({id, status:'DISCONNECTED'});
+    const current = identity(view);
+    let before;
+    try { before = observe(view); } catch {}
+    if (!before || (viewer && current !== viewer) || (city === 'jakarta' &&
+        (!viewer || Math.abs(before.lng - 110.4203) >= .02 || Math.abs(before.lat + 6.9667) >= .02 ||
+        Math.abs(before.height - 120000) >= 2400))) return reply({id, status:'STALE'});
+    let timer, detach;
+    function finish(status) {
+      if (!active || active.id !== id) return;
+      clearTimeout(timer);
+      if (detach) detach();
+      active = null;
+      let after = null;
+      if (getViewer() !== view) status = 'STALE';
+      else { try { after = observe(view); } catch { status = 'DISCONNECTED'; } }
+      reply({id, viewer:current, before, after, status});
+    }
+    active = {id, view, finish};
+    timer = setTimeout(cancel, 5000);
+    try {
+      const destination = toCartesian(view, lng, lat, height);
+      if (!destination) return finish('DISCONNECTED');
+      view.camera.flyTo({destination, duration: 1.15,
+        orientation:{heading:0, pitch:-Math.PI / 2, roll:0},
+        complete() {
+          if (!active || active.id !== id) return;
+          detach = view.scene.postRender.addEventListener(() => finish('OBSERVED'));
+          reqRender(view);
+        },
+        cancel() { finish('CANCELLED'); }
+      });
+      reqRender(view);
+    } catch { finish('DISCONNECTED'); }
+  }
+  addEventListener('pointerdown', cancel, true);
+  addEventListener('wheel', cancel, true);
+  addEventListener('pagehide', cancel);
+  addEventListener('message', ev => {
+    if (ev.source !== parent || ev.origin !== parentOrigin || parent === window) return;
+    const d = ev.data;
+    if (d?.type === 'simbion-cancel' && d.id === active?.id) cancel();
+    if (d?.type === 'simbion-focus' && d.command) {
+      move(d.command, proof => parent.postMessage({type:'simbion-observed', proof}, parentOrigin));
+    }
+  });
+}
+
+
 const DAMAR_UNIFY_SCRIPT = `<script id="damar-unify">(function(){
 var STORE_KEY='damar:layers:v1';
 var LAYER_ORDER=['damar-feed-status','damar-flood','damar-rail','damar-bus','damar-lightning','damar-watch','gev-airports','gev-power','gev-ports','gev-energy','gev-resources','gev-nuclear','gev-darkvessels','gev-sanctions','gev-straits','gev-navarea','gev-conflict','gev-markets','gev-cyber','gev-hazard'];
@@ -848,6 +933,7 @@ function hookViewerClick(){
     else hideCard();
   },LEFT_CLICK);
 }
+(${installCamera.toString()})(getViewer,toCartesian,reqRender,"http://127.0.0.1:${Number(process.env.DAMAR_CORE_PORT) || 29624}");
 window.__damarUnify={
   getStored:getStored,
   setStored:setStored,

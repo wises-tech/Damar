@@ -9,7 +9,7 @@ pub(crate) fn record(
     verified: Option<bool>,
 ) -> Value {
     let mut report = json!({"verified":verified,"persisted":false,"scope":capability});
-    if dir.join("dnoi-disabled").exists() {
+    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
         report["disabled"] = json!(true);
         return report;
     }
@@ -43,7 +43,7 @@ pub(crate) fn record(
     report
 }
 
-pub(crate) fn verify(dir: &Path, tool: &str, file: &Path, expected: &[u8]) -> Value {
+pub(crate) fn probe(file: &Path, expected: &[u8]) -> Value {
     let observed = (|| -> std::io::Result<bool> {
         let mut f = File::open(file)?;
         if !f.metadata()?.is_file() {
@@ -63,12 +63,48 @@ pub(crate) fn verify(dir: &Path, tool: &str, file: &Path, expected: &[u8]) -> Va
         Err(e) if e.kind() == ErrorKind::UnexpectedEof => Some(false),
         Err(_) => None,
     };
-    record(dir, tool, "bytes_match_at_readback", "workspace", result)
+    json!({"scope":"bytes_match_at_readback","verified":result,"persisted":false,"pending":true})
+}
+
+// Settle exactly once after the independent witness and optional procedure.
+// Preserve the original probe separately for diagnosis.
+pub(crate) fn settle(dir:&Path,tool:&str,path:&Path,out:&mut Value) {
+    if out["result"]["dnoi"]["pending"]!=true { return; }
+    let probe=out["result"]["dnoi"]["verified"].as_bool();
+    let conflict = out["witness"]["matched"]==false || out["procedure"]["matched"]==false;
+    let mut verdict = if conflict { Some(false) }
+        else if out["witness"].is_object() && out["witness"]["matched"]!=true { None }
+        else { probe.filter(|v| !*v || out["ok"]==true) };
+    let mut bytes=None;
+    if verdict==Some(true) {
+        match fs::read(path) {
+            Ok(b) if out["result"]["sha256"]==hex_bytes(&sha256(&b))=>bytes=Some(b),
+            Ok(_)=>verdict=Some(false),
+            Err(_)=>verdict=None,
+        }
+    }
+    let mut proof=record(dir,tool,"bytes_match_at_readback","workspace",verdict);
+    proof["probe_verified"]=json!(probe);
+    out["result"]["dnoi"]=proof;
+    if verdict!=Some(true) {
+        out["ok"]=json!(false);
+        if out["error"].is_null(){out["error"]=json!("WORKSPACE_UNCONFIRMED_DO_NOT_REPEAT");}
+    } else if tool!="workspace_read" && out["result"]["dnoi"]["persisted"]==true {
+        if let Some(b)=bytes{
+            let learned=super::learning::learn(dir,path,&b,verdict);
+            if !learned.is_null(){out["result"]["evolution"]=learned;}
+        }
+    }
+}
+
+#[cfg(test)]
+fn verify(dir:&Path,tool:&str,file:&Path,expected:&[u8])->Value{
+    record(dir,tool,"bytes_match_at_readback","workspace",probe(file,expected)["verified"].as_bool())
 }
 
 pub(crate) fn commit(
-    dir: &Path,
-    tool: &str,
+    _dir: &Path,
+    _tool: &str,
     file: &Path,
     rel: &str,
     content: &[u8],
@@ -82,10 +118,8 @@ pub(crate) fn commit(
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
-    let evidence = verify(dir, tool, file, content);
+    let evidence = probe(file, content);
     let mut result = json!({"path":rel,"bytes":content.len(),"dnoi":evidence});
-    let learned=super::learning::learn(dir,file,content,result["dnoi"]["verified"].as_bool());
-    if !learned.is_null(){result["evolution"]=learned;}
     if result["dnoi"]["verified"] == true {
         result["sha256"] = json!(hex_bytes(&sha256(content)));
     }
@@ -108,7 +142,10 @@ mod tests {
         for _ in 0..4 {
             let r = commit(&dir, tool, &path, "private.txt", bytes).unwrap();
             assert_eq!(r["dnoi"]["verified"], true);
-            assert_eq!(r["dnoi"]["persisted"], true);
+            assert_eq!(r["dnoi"]["persisted"], false);
+            let mut out=json!({"ok":true,"result":r,"witness":{"matched":true}});
+            settle(&dir,tool,&path,&mut out);
+            assert_eq!(out["result"]["dnoi"]["persisted"],true);
         }
         fs::write(&path, b"changed").unwrap();
         for _ in 0..2 {
@@ -197,7 +234,7 @@ fn gate_revocation() {
     fs::remove_file(g.stop).unwrap();
 }
 pub(crate) fn warnings(dir: &Path) -> String {
-    if dir.join("dnoi-disabled").exists() {
+    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
         return "disabled".into();
     }
     let Ok(store) = Store::load(&dir.join("dnoi-beliefs.json")) else {
@@ -254,8 +291,18 @@ pub(crate) fn media(dir: &Path, root: &Path, path: &Path, args: &Value) -> Resul
     {
         return Err("MEDIA_OUTSIDE_WORKSPACE".into());
     }
-    let input = File::open(path).map_err(|_| "MEDIA_UNAVAILABLE")?;
-    // Pass only an already-open handle. Exclude network, playlists and external references.
+    // One immutable input version feeds the probe, decoder and delivery hash.
+    let mut bytes=Vec::new();
+    File::open(path).and_then(|f|f.take(256*1024*1024+1).read_to_end(&mut bytes))
+        .map_err(|_| "MEDIA_UNAVAILABLE")?;
+    if bytes.len()>256*1024*1024 { return Err("MEDIA_SIZE_LIMIT".into()); }
+    let version=crate::media_digest(&bytes);
+    let bytes=std::sync::Arc::new(bytes);
+    let feed=|mut input:std::process::ChildStdin|{
+        let snapshot=bytes.clone();
+        std::thread::spawn(move || input.write_all(&snapshot))
+    };
+    // A private pipe excludes network, playlists and external references.
     let mut child = crate::cmd_new("ffprobe")
         .args([
             "-v",
@@ -272,11 +319,12 @@ pub(crate) fn media(dir: &Path, root: &Path, path: &Path, args: &Value) -> Resul
             "json",
             "pipe:0",
         ])
-        .stdin(Stdio::from(input))
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "FFPROBE_UNAVAILABLE")?;
+    let writer=feed(child.stdin.take().ok_or("FFPROBE_STDIN")?);
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -292,6 +340,7 @@ pub(crate) fn media(dir: &Path, root: &Path, path: &Path, args: &Value) -> Resul
         }
     }
     let out = child.wait_with_output().map_err(|_| "MEDIA_PROBE_FAILED")?;
+    let _=writer.join(); // ffprobe can close the pipe once it knows the headers.
     if !out.status.success() {
         return Err("MEDIA_PROBE_FAILED".into());
     }
@@ -317,13 +366,32 @@ pub(crate) fn media(dir: &Path, root: &Path, path: &Path, args: &Value) -> Resul
     } else {
         Some(true)
     };
+    if verified==Some(true) {
+        let mut decode=crate::cmd_new("ffmpeg").args(["-nostdin","-v","error","-xerror","-threads","2",
+            "-protocol_whitelist","pipe","-format_whitelist","mov,png_pipe,jpeg_pipe",
+            "-i","pipe:0","-map","0:v:0","-map","0:a?","-f","null","-"])
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn().map_err(|_|"FFMPEG_UNAVAILABLE")?;
+        let writer=feed(decode.stdin.take().ok_or("FFMPEG_STDIN")?);
+        let start=Instant::now();
+        loop{
+            match decode.try_wait(){
+                Ok(Some(status))=>{
+                    if !status.success()||!matches!(writer.join(),Ok(Ok(()))){return Err("DECODE_FAILURE".into())}
+                    break
+                }
+                Ok(None) if start.elapsed()<Duration::from_secs(90)=>std::thread::sleep(Duration::from_millis(10)),
+                _=>{let _=decode.kill();let _=decode.wait();return Err("DECODE_TIMEOUT".into())}
+            }
+        }
+    }
     let scope = if target.is_some() {
         "dimensions_duration_50ms"
     } else {
         "dimensions"
     };
     Ok(
-        json!({"width":w,"height":h,"durationMs":ms,"metadata_only":true,
+        json!({"width":w,"height":h,"durationMs":ms,"metadata_only":verified!=Some(true),"sha256":version,
         "dnoi":record(dir,"media_verify",scope,"media",verified)}),
     )
 }
@@ -368,12 +436,18 @@ fn media_roundtrip() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
-pub(crate) fn export(root: &Path, path: &Path, args: Value) -> Value {
-    media(&crate::data_dir(), root, path, &args).unwrap_or_else(|error| {
+pub(crate) fn export(root: &Path, path: &Path, args: Value, digest:&str) -> Value {
+    let mut out=media(&crate::data_dir(), root, path, &args).unwrap_or_else(|error| {
         json!({
             "metadata_only":true,"dnoi":{"verified":null,"error":error}
         })
-    })
+    });
+    if out["dnoi"]["verified"]==true && (out["sha256"]!=digest ||
+        !fs::read(path).is_ok_and(|b|crate::media_digest(&b)==digest)){
+        out["dnoi"]["verified"]=json!(false);
+        out["dnoi"]["error"]=json!("ARTIFACT_CHANGED");
+    }
+    out
 }
 #[cfg(test)]
 #[test]

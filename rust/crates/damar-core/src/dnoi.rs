@@ -127,6 +127,9 @@ impl CapabilityBelief {
                     .ok_or((409, "COUNTER_FULL"))?;
                 &mut self.verified_failure
             }
+            // An unknown result interrupts a tentative streak, but cannot
+            // close a diagnostic that was already due. Require a verified success.
+            Outcome::Unknown if self.due() => &mut self.unknown,
             _ => {
                 self.failure_streak = 0;
                 self.stable_before_streak = false;
@@ -240,7 +243,7 @@ fn beliefs(dir: &Path, input: Option<Observation>) -> ApiResult {
         let store = Store::load(&path)?;
         return Ok(
             json!({"module":"DNOI","modules":["M1","M2"],"schema_version":SCHEMA,
-            "runtime":{"version":1,"learning":!dir.join("dnoi-disabled").exists(),
+            "runtime":{"version":1,"learning":!dir.join("dnoi-disabled").try_exists().unwrap_or(true),
              "workspace":"bytes_match_at_readback","media":"metadata_only",
              "windows_input_guard":cfg!(windows),"evolution_suite":"synthetic"},
             "storage":"data_dir","beliefs":store.beliefs.iter().map(Record::summary).collect::<Vec<_>>(),
@@ -268,6 +271,9 @@ fn beliefs(dir: &Path, input: Option<Observation>) -> ApiResult {
         .open(dir.join("dnoi-beliefs.lock"))
         .map_err(|_| (503, "BELIEF_LOCK_FAILED"))?;
     lock.try_lock().map_err(|_| (503, "BELIEF_STORE_BUSY"))?;
+    if dir.join("dnoi-disabled").try_exists().map_err(|_| (503, "STATE_UNKNOWN"))? {
+        return Err((409, "DNOI_LEARNING_DISABLED"));
+    }
     let mut store = Store::load(&path)?;
     let index = match store.beliefs.iter().position(|r| r.key == key) {
         Some(i) => i,
@@ -612,16 +618,27 @@ fn dispatch(method: &str, route: &str, body: &[u8], dir: &Path) -> ApiResult {
 }
 
 pub(super) fn set_learning(dir: &Path, enabled: bool) -> Result<bool, String> {
+    // Linearization point for every persistent learning writer. Wait for
+    // existing commits and keep both locks until the marker is durable.
+    fs::create_dir_all(dir).map_err(|_|"LEARNING_DIR")?;
+    let acquire = |name: &str| -> Result<File,String> {
+        let f=File::options().create(true).truncate(false).read(true).write(true)
+            .open(dir.join(name)).map_err(|_|"LEARNING_LOCK")?;
+        f.lock().map_err(|_|"LEARNING_LOCK")?;
+        Ok(f)
+    };
+    let _beliefs=acquire("dnoi-beliefs.lock")?;
+    let _procedures=acquire("evolution-live.lock")?;
     let file = dir.join("dnoi-disabled");
     if enabled {
         if file.try_exists().map_err(|_| "STATE_UNKNOWN")? {
             fs::remove_file(&file).map_err(|_| "ENABLE_FAILED")?;
         }
-    } else if !file.exists() {
+    } else if !file.try_exists().map_err(|_| "STATE_UNKNOWN")? {
         fs::create_dir_all(dir).map_err(|_| "DISABLE_FAILED")?;
         fs::File::create_new(&file).map_err(|_| "DISABLE_FAILED")?;
     }
-    Ok(!file.exists())
+    Ok(!file.try_exists().map_err(|_| "STATE_UNKNOWN")?)
 }
 
 pub(super) fn learning_snapshot(dir: &Path, seq: u64) -> Result<Value, String> {
@@ -640,7 +657,7 @@ pub(super) fn summary(dir: &Path) -> Value {
     });
     json!({
         "module": "DNOI",
-        "learning": !dir.join("dnoi-disabled").exists(),
+        "learning": !dir.join("dnoi-disabled").try_exists().unwrap_or(true),
         "beliefs": beliefs_count,
         "beliefs_sample": beliefs_sample,
         "runtime": dnoi_status.as_ref().map(|v| v["runtime"].clone()).unwrap_or(Value::Null),
@@ -967,6 +984,22 @@ mod tests {
     }
 
     #[test]
+    fn audit26_learning_off_freezes_capability_observations() {
+        let dir = fixture("paused");
+        observe(&dir, key(), "verified_success").unwrap();
+        let before = status(&dir)["beliefs"].clone();
+        assert!(!super::set_learning(&dir, false).unwrap());
+        let blocked = observe(&dir, key(), "verified_failure");
+        let during = status(&dir)["beliefs"].clone();
+        assert!(super::set_learning(&dir, true).unwrap());
+        let after = observe(&dir, key(), "verified_failure").unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(blocked, Err((409, "DNOI_LEARNING_DISABLED")));
+        assert_eq!(before, during);
+        assert_eq!(after["verified_failure"], 1);
+    }
+
+    #[test]
     fn prior_unknown_and_six_dimensions_isolate_evidence() {
         let dir = fixture("keys");
         let empty = status(&dir);
@@ -1267,4 +1300,20 @@ mod tests {
         assert!(medians[0] <= 0.8 * medians[1]);
         assert!(totals[0] < totals[1] && totals[0] < totals[2]);
     }
+}
+
+#[test]
+fn audit26_unknown_cannot_clear_an_open_diagnostic() {
+    let mut b = CapabilityBelief::default();
+    for _ in 0..20 {
+        b.update(Outcome::VerifiedSuccess).unwrap();
+    }
+    b.update(Outcome::VerifiedFailure).unwrap();
+    b.update(Outcome::VerifiedFailure).unwrap();
+    assert_eq!(b.status(), "DEGRADED");
+    b.update(Outcome::Unknown).unwrap();
+    assert_eq!(b.status(), "DEGRADED");
+    assert!(b.due());
+    b.update(Outcome::VerifiedSuccess).unwrap();
+    assert!(!b.due());
 }

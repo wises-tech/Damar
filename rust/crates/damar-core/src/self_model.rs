@@ -2,8 +2,8 @@ use super::*;
 use serde_json::{json, Value};
 
 const MAP: &str = include_str!("../../../../apps/desktop/src/core-host/self-model.json");
-const ACTIONS:&str="projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.learning (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
-const MODULES:&str="presence, voice, mata-dewa, council, cybersec, control, authority, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
+const ACTIONS:&str="simbion.mode (value live/shadow, always on, no off or pause), media.recheck (id), media.cancel (id), simbion.arena, simbion.globe (value semarang/jakarta), simbion.video, simbion.photo, simbion.subtitle, simbion.document (fixed workspace recipes, inspect first), projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.learning (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
+const MODULES:&str="simbion, presence, voice, mata-dewa, council, cybersec, control, authority, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
 fn map() -> Value {
     serde_json::from_str::<Value>(MAP).unwrap_or_default()["layer1_map"].clone()
 }
@@ -37,7 +37,7 @@ pub(super) fn schemas() -> Vec<Value> {
         tool_schema(
             "damar_control",
             "Perform a named internal action with owner approval. Do not retry denied actions.",
-            json!({"action":s(ACTIONS),"value":s("mode or stock/crypto"),"enabled":{"type":"boolean"},"text":s("topic or generation prompt"),"id":s("patrol automation ID"),"seq":{"type":"integer","description":"evolution live event sequence to replay"}}),
+            json!({"action":s(ACTIONS),"revision":s("optional expected revision from the shadow intent"),"exclude":{"type":"array","items":{"type":"string"}},"value":s("mode or stock/crypto"),"enabled":{"type":"boolean"},"text":s("topic or generation prompt"),"id":s("patrol automation ID"),"seq":{"type":"integer","description":"evolution live event sequence to replay"}}),
             &["action"],
         ),
     ]
@@ -50,6 +50,8 @@ fn mata_config() -> Value {
 pub(super) fn inspect(module: &str) -> Result<Value, String> {
     let id = module.trim().to_ascii_lowercase().replace('_', "-");
     let result = match id.as_str() {
+        "simbion" => simbion::inspect()?,
+        s if s.starts_with("simbion-") => simbion::find(&s[8..])?,
         "" | "all" | "damar" | "self" => {
             json!({"identity":"Damar / Wises Technology","core":status(),"navigation":map(),"modules":MODULES,"actions":ACTIONS,"tools":agent_tools().iter().map(|x|x["function"]["name"].clone()).collect::<Vec<_>>(),"provider":provider_status_label(),"mata_dewa":mata_config(),"dnoi":{"learning":!data_dir().join("dnoi-disabled").exists(),"mode":"advisory","inspect":"dnoi"},"plugins":plugins_runtime().len(),"skills":skills_runtime(0,0).1,"collections":control_status()["collections"]})
         }
@@ -277,6 +279,13 @@ pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
         "action":action,"workspace":workspace,"id":id}))
 }
 pub(super) fn first(text: &str) -> Option<Value> {
+    // Preserve the spelling, punctuation and case of owner-supplied captions.
+    let input=text.trim();
+    if input.get(..14).is_some_and(|x|x.eq_ignore_ascii_case("ubah subtitle ")){
+        let (cue,line)=input[14..].split_once(" menjadi ")?;
+        let seq=cue.parse::<u64>().ok()?;
+        return Some(json!({"tool":"damar_control","args":{"action":"simbion.subtitle","seq":seq,"text":line}}))
+    }
     let lower = text.trim().trim_end_matches(['?', '!', '.']).to_lowercase();
     let mut t = lower.as_str();
     for lead in [
@@ -291,6 +300,22 @@ pub(super) fn first(text: &str) -> Option<Value> {
     ] {
         t = t.strip_prefix(lead).unwrap_or(t);
     }
+    if matches!(t,"cuaca semarang"|"perbesar globe lalu fokus ke jakarta"|"zoom ke jakarta"|"fokus ke jakarta"|"perbesar peta jakarta"|"perbesar globe, lalu fokus ke jakarta") && simbion::globe_enabled(){
+        let city=if t=="cuaca semarang"{"semarang"}else{"jakarta"};
+        return Some(json!({"tool":"damar_control","args":{"action":"simbion.globe","value":city}}))
+    }
+    let action = match t {
+        "mainkan arena ritme offline"=>Some("simbion.arena"),
+        "status simbion" => return Some(json!({"tool":"damar_inspect","args":{"module":"simbion"}})),
+        "susun tiga klip jadi video 15 detik" | "susun video 15 detik dari tiga klip" => Some("simbion.video"),
+        "ubah baris kedua subtitle ke damar jakarta" => Some("simbion.subtitle"),
+        "buat sampul berlapis dari foto" => Some("simbion.photo"),
+        "ubah take pertama jadi kedua" => Some("simbion.document"),
+        "aktifkan simbion" | "jeda simbion" | "matikan simbion" | "amati simbion" | "simbion selalu aktif" =>
+            return Some(json!({"tool":"damar_inspect","args":{"module":"simbion"}})),
+        _ => None,
+    };
+    if let Some(action)=action { return Some(json!({"tool":"damar_control","args":{"action":action}})); }
     if let Some(target) = t.strip_prefix("buka ") {
         let cleaned = target.strip_prefix("panel ").unwrap_or(target);
         if matches!(cleaned, "browser" | "browser damar") {
@@ -629,6 +654,7 @@ pub(super) fn receipt(id: &str) -> Result<Value, String> {
     if id.is_empty() || id.len() > 80 {
         return Err("JOB_ID_REQUIRED".into());
     }
+    if id.starts_with("sc-") || id.starts_with("cam-") { return simbion::receipt(id); }
     if id.starts_with("council-") {
         let r = council_history()
             .into_iter()
@@ -684,13 +710,16 @@ pub(super) fn receipt(id: &str) -> Result<Value, String> {
             args["durationMs"] = json!(duration.saturating_mul(1000));
         }
         if file.is_file() {
-            let probe = dnoi::runtime::export(&root, &file, args);
+            let Some(digest)=j["output_sha256"].as_str().filter(|_|j["artifact_version"]==1) else {
+                return Ok(json!({"id":id,"verified":null,"scope":"legacy_unbound","state":"RECHECK_REQUIRED"}));
+            };
+            let probe = dnoi::runtime::export(&root, &file, args,digest);
             verified = probe["dnoi"]["verified"].as_bool();
         } else {
             verified = Some(false)
         }
     }
-    Ok(json!({"id":id,"state":j["status"],"verified":verified,"scope":"media_metadata_only"}))
+    Ok(json!({"id":id,"state":j["status"],"verified":verified,"scope":"media_version_and_decode"}))
 }
 
 fn set_automation(key: &str, enabled: bool) -> Result<Value, String> {
@@ -720,6 +749,15 @@ fn set_automation(key: &str, enabled: bool) -> Result<Value, String> {
 }
 
 pub(super) fn control(a: &Value, approved: bool) -> Result<Value, String> {
+    if matches!(a["action"].as_str(),Some("media.recheck"|"media.cancel")){
+        if !approved{return Err("OWNER_APPROVAL_REQUIRED".into())}
+        let id=a["id"].as_str().ok_or("MEDIA_ID")?;
+        return if a["action"]=="media.cancel"{media_receipt::cancel(id)}else{media_receipt::recheck(id)}
+    }
+    if a["action"].as_str().is_some_and(|x|x.starts_with("simbion.")) {
+        if !approved { return Err("OWNER_APPROVAL_REQUIRED".into()) }
+        return simbion::control(a);
+    }
     let mut out = dispatch_control(a, approved)?;
     let action = a["action"].as_str().unwrap_or("");
     let evidence = match action {

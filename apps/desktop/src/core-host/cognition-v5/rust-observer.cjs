@@ -31,7 +31,9 @@ function check(text, before) {
 function evolve(input){
   const {before,answer,outcome}=input;
   const guard=check(answer,before);
-  const affect=Object.fromEntries(AFFECTS.map(k=>[k,(input.current.affect[k]||0)*0.8]));
+  // Rust has already projected affect to this timestamp. A neutral
+  // message must not introduce a second, turn-count dependent decay.
+  const affect=Object.fromEntries(AFFECTS.map(k=>[k,input.current.affect[k]||0]));
   const drives=Object.fromEntries(DRIVES.map(k=>[k,input.current.drives[k]]));
   const bound=x=>Math.round(Math.min(1,Math.max(0,x))*1000)/1000;
   if(outcome==='checks_passed'){

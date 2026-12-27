@@ -26,6 +26,8 @@ pub fn cmd_new<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
 }
 mod dnoi;
 mod self_model;
+mod simbion;
+mod media_receipt;
 mod recall;
 mod cognition_v5;
 mod perception;
@@ -176,7 +178,8 @@ pub struct PresenceMessage {
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all="camelCase", default)]
 pub struct Profile { pub display_name:String, pub salutation:String, pub language:String, pub voice_enabled:bool, pub onboarding_completed:bool, pub memories:Vec<String> }
-fn data_dir()->PathBuf{
+/// Single source of truth for the native shell and the core.
+pub fn data_dir()->PathBuf{
  if let Ok(v)=std::env::var("DAMAR_RUST_DATA_DIR"){let p=PathBuf::from(v); if p.is_absolute(){return p;}}
  #[cfg(target_os="windows")] { if let Ok(v)=std::env::var("APPDATA"){return PathBuf::from(v).join("Damar");} }
  #[cfg(target_os="macos")] { if let Ok(v)=std::env::var("HOME"){return PathBuf::from(v).join("Library/Application Support/Damar");} }
@@ -1330,11 +1333,11 @@ pub fn b64_decode(s:&str)->Option<Vec<u8>>{
  let b:Vec<u8>=s.bytes().filter(|c|!c.is_ascii_whitespace()).collect();
  if b.is_empty()||b.len()%4!=0{return None;}
  let mut out=Vec::with_capacity(b.len()/4*3);
- for ch in b.chunks(4){
-  let pad=ch.iter().filter(|c|**c==b'=').count();
-  if pad>2{return None;}
+ for (index,ch) in b.chunks_exact(4).enumerate(){
+  let pad=ch.iter().rev().take_while(|c|**c==b'=').count();
+  if pad>2 || (pad>0 && index+1!=b.len()/4){return None;}
   let mut n:u32=0;
-  for (i,c) in ch.iter().enumerate(){n|=((*c==b'=') as u32*0+if *c==b'=' {0} else {val(*c)? as u32})<<(18-6*i);}
+  for (i,c) in ch[..4-pad].iter().enumerate(){n|=(val(*c)? as u32)<<(18-6*i);}
   out.push((n>>16) as u8);if pad<2{out.push((n>>8) as u8);}if pad<1{out.push(n as u8);}
  }Some(out)}
 pub fn b64_encode(data:&[u8])->String{
@@ -1472,7 +1475,7 @@ pub fn organ_status()->serde_json::Value{let p=load_profile();serde_json::json!(
  "pandawa":pandawa_status(),
  "notch":notch_status(),
  "voice":voice_status(),
- "mata_dewa":mata_status(),"cybersec":{"migrated":true},"computer_use":{"migrated":true},"control":control_status(),"oauth":oauth_registry(),"norma":{"migrated":true,"count":norma_list().as_array().map(|a|a.len()).unwrap_or(0)},"cognition":cognition_v5::status(),"wises":wises_runtime::registry(),"wises_3d":wises_3d_status(),"media":media_status()})}
+ "mata_dewa":mata_status(),"cybersec":{"migrated":true},"computer_use":{"migrated":cfg!(windows),"platform_supported":cfg!(windows)},"control":control_status(),"oauth":oauth_registry(),"norma":{"migrated":true,"count":norma_list().as_array().map(|a|a.len()).unwrap_or(0)},"cognition":cognition_v5::status(),"wises":wises_runtime::registry(),"wises_3d":wises_3d_status(),"media":media_status()})}
 
 /// Provider configuration: env trio, or stored OpenRouter OAuth key plus
 /// explicit model env. Secrets never leave this
@@ -3465,7 +3468,15 @@ fn capabilities_summary(kap: &serde_json::Value) -> serde_json::Value {
         "skillsTotal": kap["skillsTotal"],
         "mcpServers": kap["mcpServers"].as_array().map(|a| a.len()).unwrap_or(0),
         "mcpConnected": kap["mcpConnected"],
-        "clientsRunning": kap["clientsRunning"]})
+        "clientsRunning": kap["clientsRunning"],
+        "simbion": {"mode": kap["simbion"]["mode"], "alwaysOn": kap["simbion"]["always_on"],
+            "epoch": kap["simbion"]["epoch"],
+            "roots": kap["simbion"]["roots"].as_array().map(|a| a.len()).unwrap_or(0),
+            "apps": kap["simbion"]["capabilities"].as_array().map(|a| a.len()).unwrap_or(0),
+            "candidates": kap["simbion"]["capabilities"].as_array()
+                .map(|a| a.iter().filter(|c| c["candidate"] == true).count()).unwrap_or(0),
+            "mapNodes": kap["simbion"]["map"]["nodes"].as_array().map(|a| a.len()).unwrap_or(0),
+            "mapEdges": kap["simbion"]["map"]["edges"].as_array().map(|a| a.len()).unwrap_or(0)}})
 }
 
 fn extras_value() -> serde_json::Value {
@@ -4447,7 +4458,11 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
         "/api/r9/browser/state" => browser_panel::op("state", &serde_json::json!({}))
             .unwrap_or_else(|e| serde_json::json!({"open": false, "error": e})),
         "/api/r9/finance" => finance::summary_value(),
-        "/api/r9/evolution" | "/api/r9/evolution/status" => dnoi::summary(&data_dir()),
+        "/api/r9/evolution" | "/api/r9/evolution/status" => {
+            let mut summary=dnoi::summary(&data_dir());
+            if let Ok(s)=simbion::inspect(){summary["simbion"]=s;}
+            summary
+        },
         _ => return None,
     };
     // Electron Presence (core-presence.cjs) checks body.success === true before reading body.data.
@@ -5053,6 +5068,14 @@ fn handle(mut stream: TcpStream, port: u16) {
             match norma_upsert(payload){Ok(d)=>{let b=serde_json::to_vec(&serde_json::json!({"data":d})).unwrap_or_default();respond(&mut stream,200,"application/json",&b,false);}
               Err(e)=>{let b=serde_json::to_vec(&serde_json::json!({"error":e})).unwrap_or_default();respond(&mut stream,400,"application/json",&b,false);}}
             return;
+        }
+        if path.starts_with("/api/r9/simbion/") {
+            if bearer_role(&headers)!=Role::Owner {respond(&mut stream,403,"application/json",br#"{"error":"OWNER_REQUIRED"}"#,false);return;}
+            let a:serde_json::Value=serde_json::from_slice(&req_body).unwrap_or_default();
+            let (code,b)=match simbion::owner_request(&path,&a){
+                Ok(v)=>(200,serde_json::json!({"data":v})), Err(e)=>(400,serde_json::json!({"error":e}))
+            };
+            respond(&mut stream,code,"application/json",b.to_string().as_bytes(),false);return;
         }
         if path=="/api/cognition/v5/session" || path=="/api/cognition/v5/review" {
             if bearer_role(&headers)!=Role::Owner {respond(&mut stream,403,"application/json",br#"{"error":"OWNER_REQUIRED"}"#,false);return;}
@@ -5804,6 +5827,69 @@ fn handle(mut stream: TcpStream, port: u16) {
     }
 }
 
+
+/// Core is a long-lived local server behind Presence/Control, not a
+/// background GUI that Windows may demote. On 2026-12-27 the live Core
+/// sat at BelowNormal (EcoQoS-style demotion of the idle Tauri shell)
+/// while ten orphaned Normal-priority sshd processes spun on the same
+/// machine: /health took 2.6s, /api/provider 63s (DPAPI PowerShell
+/// helpers inherited the demotion and hit their 10s kill bound), and
+/// /api/r9/evolution/status timed out. Killing the spinners restored
+/// millisecond responses, but Core must not be starvable that way:
+/// pin Normal priority class and turn EcoQoS execution-speed
+/// throttling off, and re-assert it from the watchdog heartbeat in
+/// case the shell is demoted again while idle. Child helpers inherit
+/// the priority class, so they stay responsive too.
+fn assert_core_priority() {
+    #[cfg(windows)]
+    unsafe {
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn SetPriorityClass(process: *mut std::ffi::c_void, class: u32) -> i32;
+            fn SetProcessInformation(
+                process: *mut std::ffi::c_void,
+                class: u32,
+                info: *const std::ffi::c_void,
+                size: u32,
+            ) -> i32;
+        }
+        #[repr(C)]
+        struct PowerThrottlingState {
+            version: u32,
+            control_mask: u32,
+            state_mask: u32,
+        }
+        let process = GetCurrentProcess();
+        // NORMAL_PRIORITY_CLASS
+        let _ = SetPriorityClass(process, 0x0000_0020);
+        // ProcessPowerThrottling (4): control the execution-speed bit
+        // (0x1) with state 0, which disables EcoQoS throttling.
+        let state = PowerThrottlingState { version: 1, control_mask: 0x1, state_mask: 0 };
+        let _ = SetProcessInformation(
+            process,
+            4,
+            &state as *const PowerThrottlingState as *const std::ffi::c_void,
+            std::mem::size_of::<PowerThrottlingState>() as u32,
+        );
+    }
+}
+
+#[cfg(test)]
+mod core_priority_tests {
+    #[test]
+    fn assert_core_priority_keeps_normal_class() {
+        super::assert_core_priority();
+        #[cfg(windows)]
+        unsafe {
+            extern "system" {
+                fn GetCurrentProcess() -> *mut std::ffi::c_void;
+                fn GetPriorityClass(process: *mut std::ffi::c_void) -> u32;
+            }
+            assert_eq!(GetPriorityClass(GetCurrentProcess()), 0x0000_0020);
+        }
+    }
+}
+
 pub fn spawn_core() -> std::io::Result<u16> {
     // CLI arguments in the same binary: `damar status|chat ...|doctor`.
     // Runs against the already-running Core (or local stores) and exits
@@ -5811,6 +5897,7 @@ pub fn spawn_core() -> std::io::Result<u16> {
     if let Some(code) = cli_maybe_run() {
         std::process::exit(code);
     }
+    assert_core_priority();
     let _ = core_tokens();
     let port = core_port();
     let listener = TcpListener::bind(("127.0.0.1", port))?;
@@ -6721,9 +6808,12 @@ pub fn validate_cu_actions(actions:&serde_json::Value)->Result<Vec<serde_json::V
      if !matches!(button,"left"|"right"|"middle"){return Err("BAD_BUTTON".into());}
      step["button"]=serde_json::json!(button);}
    "scroll"=>{
+     if ["dx","dy"].iter().any(|k|a.get(*k).is_some_and(|v|!v.is_i64())){
+       return Err("BAD_SCROLL".into());
+     }
      let dy=a["dy"].as_i64().unwrap_or(0);let dx=a["dx"].as_i64().unwrap_or(0);
      if dy==0&&dx==0||dy.unsigned_abs()>100||dx.unsigned_abs()>100{return Err("BAD_SCROLL".into());}
-     if a.get("x").is_some(){step["x"]=serde_json::json!(cu_coord(a,"x")?);step["y"]=serde_json::json!(cu_coord(a,"y")?);}
+     if a.get("x").is_some()||a.get("y").is_some(){step["x"]=serde_json::json!(cu_coord(a,"x")?);step["y"]=serde_json::json!(cu_coord(a,"y")?);}
      step["dy"]=serde_json::json!(dy);step["dx"]=serde_json::json!(dx);}
    "type"=>{let t=a["text"].as_str().ok_or("BAD_TEXT")?;
      if t.is_empty()||t.chars().count()>2000{return Err("BAD_TEXT".into());}
@@ -6749,7 +6839,7 @@ pub fn validate_cu_actions(actions:&serde_json::Value)->Result<Vec<serde_json::V
      step["button"]=serde_json::json!(button);}
    "screenshot"=>{
      if let Some(flag)=a.get("ocr"){step["ocr"]=serde_json::json!(flag.as_bool().ok_or("BAD_OCR_FLAG")?);}
-     if a.get("x").is_some(){
+     if ["x","y","x2","y2"].iter().any(|k|a.get(*k).is_some()){
        step["x"]=serde_json::json!(cu_coord(a,"x")?);step["y"]=serde_json::json!(cu_coord(a,"y")?);
        step["x2"]=serde_json::json!(cu_coord(a,"x2")?);step["y2"]=serde_json::json!(cu_coord(a,"y2")?);}}
    _=>{}
@@ -6761,9 +6851,11 @@ pub fn validate_cu_actions(actions:&serde_json::Value)->Result<Vec<serde_json::V
 }
 pub fn computer_use_plan(actions:&serde_json::Value)->Result<serde_json::Value,String>{
  let steps=validate_cu_actions(actions)?;
- Ok(serde_json::json!({"migrated":true,"valid":true,"steps":steps,
-  "executor":"win32-sendinput","core_role":"plan-validate-execute-journal",
-  "executable":steps.iter().all(|s|!matches!(s["kind"].as_str(),Some("open_url"|"open_path"))),"execute_endpoint":"/api/computer-use/execute"}))
+ let supported=cfg!(windows);
+ Ok(serde_json::json!({"migrated":supported,"valid":true,"steps":steps,
+  "platform_supported":supported,"executor":supported.then_some("win32-sendinput"),
+  "core_role":if supported{"plan-validate-execute-journal"}else{"plan-validate"},
+  "executable":supported && steps.iter().all(|s|!matches!(s["kind"].as_str(),Some("open_url"|"open_path"))),"execute_endpoint":"/api/computer-use/execute"}))
 }
 fn cu_journal_path()->PathBuf{data_dir().join("computer-use-journal.jsonl")}
 fn cu_redact(step:&serde_json::Value)->serde_json::Value{
@@ -6892,7 +6984,7 @@ mod win_cu{
   let mut v:Vec<Input>=codes.iter().map(|c|Input::key(*c,0,0)).collect();
   v.extend(codes.iter().rev().map(|c|Input::key(*c,0,0x0002)));
   send(&v)}
- pub fn type_text(text:&str,gate:&super::dnoi::runtime::Gate)->Result<usize,String>{
+ pub fn type_text(text:&str,check:impl Fn()->Result<(),String>)->Result<usize,String>{
   let mut v:Vec<Input>=Vec::new();let mut chars=0usize;
   for ch in text.chars(){
    chars+=1;
@@ -6904,7 +6996,7 @@ mod win_cu{
    for unit in ch.encode_utf16(&mut buf){
      v.push(Input::key(0,*unit,0x0004));v.push(Input::key(0,*unit,0x0004|0x0002));}
   }
-  for chunk in v.chunks(2){gate.check()?;send(chunk)?;}
+  for chunk in v.chunks(2){check()?;send(chunk)?;}
   Ok(chars)}
  fn wide_text(f:unsafe extern "system" fn(Hwnd,*mut u16,i32)->i32,hwnd:Hwnd)->String{
   let mut buf=[0u16;512];
@@ -6976,14 +7068,15 @@ pub fn computer_use_observe()->serde_json::Value{
 }
 pub fn computer_use_status()->serde_json::Value{
  let journal=fs::read_to_string(cu_journal_path()).map(|t|t.lines().count()).unwrap_or(0);
- serde_json::json!({"migrated":true,"executor":"win32-sendinput",
-  "platform":if cfg!(windows){"windows"}else{"other"},
+ let supported=cfg!(windows);
+ serde_json::json!({"migrated":supported,"executor":supported.then_some("win32-sendinput"),
+  "platform_supported":supported,"platform":std::env::consts::OS,
   "session_id":cu_session_id(),
   "interactive":cu_session_id().map(|s|s!=0).unwrap_or(false),
   "disabled":data_dir().join("cu-disabled").is_file(),
   "grounding":if cfg!(windows){"uia"}else{"unsupported"},
   "journal_entries":journal,
-  "actions":CU_KINDS,"plan_only":["open_url","open_path"],"dry_run_default":true,"executable":CU_KINDS.iter().filter(|k|!k.starts_with("open_")).collect::<Vec<_>>(),
+  "actions":CU_KINDS,"plan_only":["open_url","open_path"],"dry_run_default":true,"executable":CU_KINDS.iter().filter(|k|supported && !k.starts_with("open_")).collect::<Vec<_>>(),
   "observation":computer_use_observe()})
 }
 pub fn computer_use_execute(actions:&serde_json::Value,dry_run:bool)->Result<serde_json::Value,String>{
@@ -7016,7 +7109,7 @@ pub fn computer_use_execute(actions:&serde_json::Value,dry_run:bool)->Result<ser
      "wait_for"=>cu_flow::wait_for(step,check)?,
      "move"|"hover"=>{
        let (x,y)=win_cu::move_to(step["x"].as_f64().unwrap(),step["y"].as_f64().unwrap())?;
-       gate.check()?;
+       check()?;
        let expected=win_cu::to_px(step["x"].as_f64().unwrap(),step["y"].as_f64().unwrap());
        let actual=win_cu::checked_cursor();
        let verified=actual.map(|pos|pos==expected);
@@ -7026,6 +7119,7 @@ pub fn computer_use_execute(actions:&serde_json::Value,dry_run:bool)->Result<ser
      "click"|"double_click"=>{
        let (x,y)=win_cu::move_to(step["x"].as_f64().unwrap(),step["y"].as_f64().unwrap())?;
        cu_fast::pointer(&gate,(x,y))?;
+       check()?;
        win_cu::click(step["button"].as_str().unwrap_or("left"),kind=="double_click")?;
        thread::sleep(Duration::from_millis(40));
        serde_json::json!({"cursor":{"x":x,"y":y},"button":step["button"]})}
@@ -7034,12 +7128,12 @@ pub fn computer_use_execute(actions:&serde_json::Value,dry_run:bool)->Result<ser
        let (x,y)=(step["x"].as_f64().unwrap(),step["y"].as_f64().unwrap());
        let (x2,y2)=(step["x2"].as_f64().unwrap(),step["y2"].as_f64().unwrap());
        win_cu::move_to(x,y)?;
-       gate.check()?;
+       check()?;
        if win_cu::checked_cursor()!=Some(win_cu::to_px(x,y)){return Err("CU_POINTER_MOVED".into());}
        win_cu::button(button,true)?;
        let movement=(|| -> Result<(),String>{
        for i in 1..=16{
-         gate.check()?;
+         check()?;
          let t=i as f64/16.0;
          win_cu::move_to(x+(x2-x)*t,y+(y2-y)*t)?;
          thread::sleep(Duration::from_millis(16));}
@@ -7053,19 +7147,19 @@ pub fn computer_use_execute(actions:&serde_json::Value,dry_run:bool)->Result<ser
        if step.get("x").is_some(){
          let point=win_cu::move_to(step["x"].as_f64().unwrap(),step["y"].as_f64().unwrap())?;
          cu_fast::pointer(&gate,point)?;}
-       gate.check()?;win_cu::scroll(step["dx"].as_i64().unwrap_or(0),step["dy"].as_i64().unwrap_or(0))?;
+       check()?;win_cu::scroll(step["dx"].as_i64().unwrap_or(0),step["dy"].as_i64().unwrap_or(0))?;
        serde_json::json!({"dx":step["dx"],"dy":step["dy"]})}
      "type"=>{
-       let n=win_cu::type_text(step["text"].as_str().unwrap_or(""),&gate)?;
+       let n=win_cu::type_text(step["text"].as_str().unwrap_or(""),check)?;
        serde_json::json!({"chars_typed":n})}
      "key"=>{
        let codes=cu_parse_combo(step["key"].as_str().unwrap_or(""))?;
-       gate.check()?;win_cu::key_combo(&codes)?;
+       check()?;win_cu::key_combo(&codes)?;
        serde_json::json!({"key":step["key"]})}
      "wait"=>{let ms=step["ms"].as_u64().unwrap_or(0);
        let mut left=ms;
-       while left>0{gate.check()?;let slice=left.min(25);thread::sleep(Duration::from_millis(slice));left-=slice;}
-       gate.check()?;
+       while left>0{check()?;let slice=left.min(25);thread::sleep(Duration::from_millis(slice));left-=slice;}
+       check()?;
        serde_json::json!({"ms":ms})}
      "observe"=>computer_use_observe(),
      "ground"|"ground_click"=>{
@@ -8077,7 +8171,7 @@ fn wises3d_run_worker(job_id: String, backend_id: String, cmd: PathBuf,
         Err(e) => {
             let _ = fs::remove_file(&out_path);
             wises3d_job_update(&job_id, serde_json::json!({
-                "status": "failed", "executed": true, "finished_ms": now_ms(),
+                "status": if e=="MEDIA_CANCELLED"{"cancelled"}else{"failed"}, "executed": true, "finished_ms": now_ms(),
                 "output": serde_json::Value::Null, "error": e }));
         }
     }
@@ -8218,6 +8312,10 @@ fn media_availability(b: &MediaBackend, vram: Option<u64>, sd_ready: bool)
                 b.min_vram_mb)),
             Some(v) if v < b.min_vram_mb => (false, false, format!(
                 "butuh NVIDIA GPU minimal {} MB VRAM, terdeteksi {} MB", b.min_vram_mb, v)),
+            // media_video_job currently queues only. Never advertise a
+            // worker that this path will not actually dispatch.
+            Some(_) if b.kind == "image-to-video" => (true, false,
+                "Image-to-video hanya masuk antrean. Eksekusi worker belum terhubung.".into()),
             Some(v) => if media_worker_cmd(b.id).is_some() {
                 (true, true, format!(
                     "NVIDIA GPU {} MB VRAM dan worker {} terkonfigurasi, siap jalan", v, b.id))
@@ -8297,7 +8395,7 @@ fn media_job_update(id: &str, patch: serde_json::Value) {
     let _ = atomic_write(&media_jobs_path(), &serde_json::to_vec(&jobs).unwrap_or_default());
 }
 pub fn media_jobs() -> serde_json::Value {
-    serde_json::json!({ "jobs": media_jobs_load() })
+    serde_json::json!({ "jobs": media_jobs_load().into_iter().map(media_receipt::view).collect::<Vec<_>>() })
 }
 fn media_id_valid(id: &str) -> bool {
     !id.is_empty() && id.len() <= 80
@@ -8305,7 +8403,7 @@ fn media_id_valid(id: &str) -> bool {
 }
 pub fn media_job_get(id: &str) -> Result<serde_json::Value, String> {
     if !media_id_valid(id) { return Err("MEDIA_JOB_NOT_FOUND".into()); }
-    media_jobs_load().into_iter().find(|j| j["id"].as_str() == Some(id))
+    media_jobs_load().into_iter().find(|j| j["id"].as_str() == Some(id)).map(media_receipt::view)
         .ok_or_else(|| "MEDIA_JOB_NOT_FOUND".to_string())
 }
 pub fn media_output_bytes(name: &str) -> Result<Vec<u8>, String> {
@@ -8313,16 +8411,39 @@ pub fn media_output_bytes(name: &str) -> Result<Vec<u8>, String> {
         .ok_or("MEDIA_OUTPUT_NOT_FOUND")?;
     if !media_id_valid(id) { return Err("MEDIA_OUTPUT_NOT_FOUND".into()); }
     let job = media_job_get(id)?;
-    if job["status"].as_str() != Some("completed") {
+    if job["status"] != "completed" || job["verification"]["dnoi"]["verified"] != true {
         return Err("MEDIA_OUTPUT_NOT_FOUND".into());
     }
-    let dir = data_dir().join("media");
-    for ext in ["mp4", "jpg"] {
-        if let Ok(bytes) = fs::read(dir.join(format!("{id}.{ext}"))) {
-            return Ok(bytes);
-        }
+    let ext = match job["kind"].as_str() {
+        Some("text-to-image") => "jpg",
+        Some("text-to-video" | "image-to-video") => "mp4",
+        _ => return Err("MEDIA_OUTPUT_NOT_FOUND".into()),
+    };
+    if name != format!("{id}.{ext}") {
+        return Err("MEDIA_OUTPUT_NOT_FOUND".into());
     }
-    Err("MEDIA_OUTPUT_NOT_FOUND".into())
+    let bytes=media_receipt::bytes(&data_dir().join("media").join(name)).map_err(|_|"MEDIA_OUTPUT_NOT_FOUND")?;
+    if job["artifact_version"]!=1 || job["verification"]["sha256"]!=job["output_sha256"]
+        || job["output_sha256"].as_str() != Some(media_digest(&bytes).as_str()) {
+        return Err("MEDIA_OUTPUT_NOT_FOUND".into());
+    }
+    Ok(bytes)
+}
+
+fn media_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex_bytes(&Sha256::digest(bytes))
+}
+
+// Keep the job schema stable. A missing probe or a missing duration is a
+// verification failure distinct from an observed mismatch. Retain the file
+// locally for inspection but do not present it as a completed download.
+fn media_verdict(check: &serde_json::Value) -> (&'static str, Option<&'static str>) {
+    match check["dnoi"]["verified"].as_bool() {
+        Some(true) => ("completed", None),
+        Some(false) => ("failed", Some("MEDIA_TARGET_MISMATCH")),
+        None => ("failed", Some("MEDIA_VERIFICATION_UNAVAILABLE")),
+    }
 }
 fn media_worker_env(backend_id: &str) -> String {
     let key: String = backend_id.chars()
@@ -8348,7 +8469,8 @@ fn media_run_worker(job_id: String, backend_id: String, cmd: PathBuf,
     let _ = fs::create_dir_all(&dir);
     let out_path = dir.join(format!("{job_id}.mp4"));
     let log_path = dir.join(format!("{job_id}.log"));
-    let result: Result<u64, String> = (|| {
+    let cancel = dir.join(format!("{job_id}.cancel"));
+    let result: Result<(u64, String), String> = (|| {
         let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
         let log_err = log.try_clone().map_err(|e| e.to_string())?;
         let is_py = cmd.extension().and_then(|e| e.to_str())
@@ -8371,12 +8493,17 @@ fn media_run_worker(job_id: String, backend_id: String, cmd: PathBuf,
             .arg("--height").arg(height.to_string())
             .arg("--seed").arg(seed.to_string());
         if let Some(img) = &image { command.arg("--image").arg(img); }
+        if cancel.try_exists().unwrap_or(true) {return Err("MEDIA_CANCELLED".into())}
         let mut child = command.stdout(log).stderr(log_err)
             .spawn().map_err(|e| format!("MEDIA_WORKER_SPAWN_FAILED: {e}"))?;
         let timeout_s: u64 = std::env::var("DAMAR_MEDIA_WORKER_TIMEOUT_S").ok()
             .and_then(|v| v.parse().ok()).filter(|n| *n >= 10).unwrap_or(3600);
-        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s);
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.min(86400));
         loop {
+            if cancel.try_exists().unwrap_or(true){
+                let _=child.kill(); let _=child.wait();
+                return Err("MEDIA_CANCELLED".into())
+            }
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if !status.success() {
@@ -8399,26 +8526,25 @@ fn media_run_worker(job_id: String, backend_id: String, cmd: PathBuf,
                 Err(e) => return Err(format!("MEDIA_WORKER_WAIT_FAILED: {e}")),
             }
         }
-        let bytes = fs::read(&out_path)
-            .map_err(|_| "MEDIA_WORKER_NO_OUTPUT".to_string())?;
+        let bytes=media_receipt::bytes(&out_path).map_err(|_|"MEDIA_WORKER_NO_OUTPUT".to_string())?;
         if !media_mp4_valid(&bytes) {
             return Err("MEDIA_WORKER_BAD_MP4".into());
         }
-        Ok(bytes.len() as u64)
+        Ok((bytes.len() as u64, media_digest(&bytes)))
     })();
     match result {
-        Ok(bytes) => {
-            let check=dnoi::runtime::export(&dir,&out_path,serde_json::json!({"width":width,"height":height,"durationMs":duration*1000}));
-            let status=if check["dnoi"]["verified"]==false {"failed"} else {"completed"};
+        Ok((bytes, digest)) => {
+            let check=dnoi::runtime::export(&dir,&out_path,serde_json::json!({"width":width,"height":height,"durationMs":duration*1000}),&digest);
+            let (status,error) = if cancel.try_exists().unwrap_or(true){("cancelled",Some("MEDIA_CANCELLED"))}else{media_verdict(&check)};
             media_job_update(&job_id, serde_json::json!({
             "verification":check,"status": status, "executed": true, "finished_ms": now_ms(),
-            "output": out_path.to_string_lossy(), "output_bytes": bytes,
-            "download_url": format!("/api/media/output/{job_id}.mp4"),
-            "error": if status=="failed"{Some("MEDIA_TARGET_MISMATCH")}else{None} }))},
+            "output": out_path.to_string_lossy(), "output_bytes": bytes,"artifact_version":1, "output_sha256": digest,
+            "download_url": error.is_none().then(|| format!("/api/media/output/{job_id}.mp4")),
+            "error": error }))},
         Err(e) => {
             let _ = fs::remove_file(&out_path);
             media_job_update(&job_id, serde_json::json!({
-                "status": "failed", "executed": true, "finished_ms": now_ms(),
+                "status": if e=="MEDIA_CANCELLED"{"cancelled"}else{"failed"}, "executed": true, "finished_ms": now_ms(),
                 "output": serde_json::Value::Null, "error": e }));
         }
     }
@@ -8471,15 +8597,15 @@ pub fn media_image_job(spec: &serde_json::Value) -> Result<serde_json::Value, St
     fs::create_dir_all(&dir).map_err(|_| "MEDIA_DIR_FAILED".to_string())?;
     let path = dir.join(format!("{id}.jpg"));
     atomic_write(&path, &bytes)?;
-    let check=dnoi::runtime::export(&dir,&path,serde_json::json!({"width":width,"height":height}));
-    let mismatch=check["dnoi"]["verified"]==false;
+    let check=dnoi::runtime::export(&dir,&path,serde_json::json!({"width":width,"height":height}),&media_digest(&bytes));
+    let (status, error) = media_verdict(&check);
     let job = serde_json::json!({
-        "verification":check,"error":if mismatch{Some("MEDIA_TARGET_MISMATCH")}else{None},
-        "id": id, "kind": "text-to-image", "status": if mismatch{"failed"}else{"completed"}, "executed": true,
+        "verification":check,"error":error,
+        "id": id, "kind": "text-to-image", "status": status, "executed": true,
         "backend": "sd-turbo-local", "backend_requested": backend_req,
         "model": body["model"], "prompt": prompt,
         "width": width, "height": height,
-        "output": path.to_string_lossy(), "output_bytes": bytes.len(),
+        "output": path.to_string_lossy(), "output_bytes": bytes.len(),"artifact_version":1, "output_sha256": media_digest(&bytes),
         "created_ms": now_ms(),
     });
     media_jobs_append(&job)?;
@@ -10573,7 +10699,7 @@ mod tests {
         // Open actions are plan-only, never executed as input.
         assert!(computer_use_execute(&serde_json::json!([{"kind":"open_url","url":"https://example.com"}]),true).is_err());
         let status=computer_use_status();
-        assert_eq!(status["executor"],"win32-sendinput");
+        assert_eq!(status["executor"].as_str(),cfg!(windows).then_some("win32-sendinput"));
         assert_eq!(status["actions"].as_array().unwrap().len(),16);
     }
 
@@ -11907,7 +12033,16 @@ fn execute_tool(name: &str, args: &serde_json::Value) -> serde_json::Value {
     execute_tool_approved(name, args, false)
 }
 fn execute_tool_approved(name:&str,args:&serde_json::Value,approved:bool)->serde_json::Value{
-    execute_with_snapshot(name,args,approved,&serde_json::Value::Null)
+    let mut out=execute_with_snapshot(name,args,approved,&serde_json::Value::Null);
+    settle_workspace(name,args,&mut out);
+    out
+}
+fn settle_workspace(name:&str,args:&serde_json::Value,out:&mut serde_json::Value){
+    if matches!(name,"workspace_read"|"workspace_write"|"workspace_edit"){
+        if let Ok(file)=workspace_resolve(args["path"].as_str().unwrap_or_default()){
+            dnoi::runtime::settle(&data_dir(),name,&file,out);
+        }
+    }
 }
 fn execute_with_snapshot(name:&str,args:&serde_json::Value,approved:bool,before:&serde_json::Value)->serde_json::Value{
     perception::observed(name,args,"tool",||execute_body(name,args,approved,before))
@@ -11960,7 +12095,7 @@ fn execute_body(name: &str, args: &serde_json::Value, approved: bool,before:&ser
             let text = String::from_utf8_lossy(&bytes[..bytes.len().min(200_000)]).to_string();
             Ok(serde_json::json!({"path": arg("path"), "bytes": bytes.len(),
                 "truncated": bytes.len() > 200_000, "content": text,
-                "sha256":hex_bytes(&sha256(&bytes)),"dnoi": dnoi::runtime::verify(&data_dir(), name, &file, &bytes)}))
+                "sha256":hex_bytes(&sha256(&bytes)),"dnoi": dnoi::runtime::probe(&file,&bytes)}))
         }
         "perceive_file"=>perception::perceive(args,before),
         "subtitle_verify"=>cognition_v5::subtitles(args),
@@ -12537,6 +12672,7 @@ fn chat_turn_agent(channel: &str, text: &str,
                     }
                     outcome["procedure"]=learned;
                 }
+                settle_workspace(&name,&args,&mut outcome);
                 let trace=dnoi::learning::observe(&data_dir(),&cfg.model,&name,&outcome);
                 if !trace.is_null(){outcome["evolution"]=trace;}
                 let verification = agent_reasoning::verify_tool_result(&name, &args, &outcome);
@@ -12606,7 +12742,8 @@ fn chat_turn_agent(channel: &str, text: &str,
             let turn_id = turn.and_then(|t| t.lock().ok().map(|s| s.id.clone()))
                 .unwrap_or_else(|| format!("rust-{}-{}", now_ms(),hex_bytes(&random_bytes(6))));
             let audit=cognition_v5::finish(&data_dir(),&before,&turn_id,&executed,&answer)
-                .unwrap_or_else(|_|serde_json::json!({"active":false,"error":"OBSERVER_UNAVAILABLE"}));
+                .unwrap_or_else(|error|serde_json::json!({"active":false,
+                    "error":if error=="V5_EPISODE_CONFLICT"{"V5_EPISODE_CONFLICT"}else{"OBSERVER_UNAVAILABLE"}}));
             if executed.iter().any(|e|e["result"]["metacognition"].is_string()){
                 answer.push_str("\n\nWerkudara: ada celah pengamatan atau hasil ambigu. Periksa sumber sebelum memakai hasil ini.");
             }
@@ -12986,6 +13123,7 @@ fn spawn_watchdog() {
     // revival can never leave doctor reading a stale age. Sidecar
     // revival keeps its 60 second cadence on a separate thread.
     thread::spawn(|| loop {
+        assert_core_priority();
         write_watchdog_heartbeat_to(&data_dir().join("watchdog.json"));
         thread::sleep(Duration::from_secs(WATCHDOG_HEARTBEAT_SECS));
     });
@@ -13030,12 +13168,15 @@ fn capabilities_real_with(skills_limit: usize) -> serde_json::Value {
             "running": true, "url": format!("http://127.0.0.1:{}/mcp", core_port()),
             "tools": mcp_tools.clone(), "sessions": sessions, "lastError": null}]},
         "productivity": coll("mcp-productivity"),
+        "simbion": simbion::inspect().unwrap_or_else(|e| serde_json::json!({
+            "mode": "live", "always_on": true, "error": e,
+            "roots": [], "capabilities": [], "map": {"nodes": [], "edges": []}})),
     })
 }
 
 // ---------- CLI (binary arguments, via spawn_core hook) ----------
 pub fn cli_help() -> &'static str {
-    "Damar CLI\n  damar status            keadaan Core\n  damar doctor            cek provider, MCP, plugin, skill\n  damar tools             daftar tool agen\n  damar skills [query]    cari skill di disk\n  damar plugins           daftar plugin di disk\n  damar chat <teks>       satu turn chat dengan tool\n  damar run <teks>        alias chat\n  damar turns             daftar turn\n  damar checkpoints       daftar checkpoint\n  damar undo [id]         pulihkan checkpoint\n  damar usage             pemakaian token\n  damar mcp               status server MCP\n  damar help              bantuan ini"
+    "Damar CLI\n  damar simbion --shadow|--approve <teks>    resep lokal dalam DAMAR_WORKSPACE\n  damar status            keadaan Core\n  damar doctor            cek provider, MCP, plugin, skill\n  damar tools             daftar tool agen\n  damar skills [query]    cari skill di disk\n  damar plugins           daftar plugin di disk\n  damar chat <teks>       satu turn chat dengan tool\n  damar run <teks>        alias chat\n  damar turns             daftar turn\n  damar checkpoints       daftar checkpoint\n  damar undo [id]         pulihkan checkpoint\n  damar usage             pemakaian token\n  damar mcp               status server MCP\n  damar help              bantuan ini"
 }
 fn cli_http(method: &str, path: &str, body: Option<serde_json::Value>)
     -> Result<serde_json::Value, String> {
@@ -13087,7 +13228,7 @@ fn cli_print(text: &str) {
 pub fn cli_maybe_run() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let first = args.first().map(|s| s.as_str()).unwrap_or("");
-    let known = ["status", "doctor", "tools", "skills", "plugins", "chat",
+    let known = ["simbion","status", "doctor", "tools", "skills", "plugins", "chat",
                  "run", "turns", "checkpoints", "undo", "usage", "mcp",
                  "help", "--help", "-h", "version", "--version"];
     if !known.contains(&first) { return None; }
@@ -13096,6 +13237,10 @@ pub fn cli_maybe_run() -> Option<i32> {
         cli_print(&serde_json::to_string_pretty(v).unwrap_or_default());
     };
     let code = match first {
+        "simbion" => match simbion::cli::run(&args[1..]){
+            Ok(v)=>{print_json(&v); if v["ok"]==true && (v["result"]["receipt"]["verified"]==true || v["result"]["receipt"]["status"]=="SIMULATED"){0}else{1}},
+            Err(e)=>{print_json(&serde_json::json!({"ok":false,"error":e}));1}
+        },
         "help" | "--help" | "-h" => { cli_print(cli_help()); 0 }
         "version" | "--version" => { cli_print(&format!("damar-core {}", env!("CARGO_PKG_VERSION"))); 0 }
         "status" => match cli_http("GET", "/health", None) {
@@ -14813,7 +14958,8 @@ mod parity_tests {
         assert_eq!(saved["data"]["configured"], true);
         assert_eq!(saved["data"]["source"], "key-store");
         assert!(!saved.to_string().contains(VOICE_OPENAI_SECRET));
-        assert!(dir.join("provider-keys").join("remote-voice.dpapi").is_file());
+        // On non-Windows platforms provider_key_store is memory-only.
+        assert_eq!(dir.join("provider-keys").join("remote-voice.dpapi").is_file(), cfg!(windows));
         assert_eq!(provider_keys_memory().lock().unwrap().get("remote-voice").map(String::as_str),
             Some(VOICE_OPENAI_SECRET));
         let (st, key_one) = voice_provider::route_key_status(Role::Owner,
@@ -14940,5 +15086,259 @@ mod parity_tests {
         assert!(!failed2.to_string().contains("sk-unknownkey1234567890"));
         assert!(!failed2.to_string().contains("unknownkey"));
         assert_eq!(failed2["success"], false);
+    }
+}
+
+#[cfg(test)]
+mod audit26 {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn incomplete_capture_does_not_expand_to_full_desktop() {
+        for action in [
+            json!({"kind":"screenshot","y":0.25}),
+            json!({"kind":"screenshot","x2":0.7,"y2":0.9}),
+        ] {
+            assert!(validate_cu_actions(&json!([action])).is_err(), "{action}");
+        }
+        assert!(validate_cu_actions(&json!([{"kind":"screenshot"}])).is_ok());
+    }
+
+    #[test]
+    fn invalid_scroll_does_not_fall_back_to_current_pointer() {
+        for action in [
+            json!({"kind":"scroll","dy":1,"y":0.25}),
+            json!({"kind":"scroll","dy":1,"dx":"bad"}),
+        ] {
+            assert!(validate_cu_actions(&json!([action])).is_err(), "{action}");
+        }
+        assert!(validate_cu_actions(&json!([{"kind":"scroll","dy":1}])).is_ok());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn platform_reports_validation_only() {
+        let a = json!([{"kind":"wait","ms":1}]);
+        assert!(computer_use_execute(&a, true).is_ok());
+        let plan = computer_use_plan(&a).unwrap();
+        let status = computer_use_status();
+        assert_eq!(plan["executable"], false);
+        assert!(plan["executor"].is_null());
+        assert!(status["executor"].is_null());
+        assert_eq!(status["executable"], json!([]));
+    }
+
+    #[test]
+    fn learning_respects_the_independent_witness() {
+        let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        let out = json!({"ok":false,"error":"INDEPENDENT_READBACK_MISMATCH",
+            "witness":{"matched":false},"result":{"dnoi":{"verified":true}}});
+        let trace = dnoi::learning::observe(&dir, "fixture", "workspace_write", &out);
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(trace["verified"], false);
+        assert_eq!(trace["reason"], "postcondition_mismatch");
+    }
+
+    #[test]
+    fn rejected_or_unknown_proofs_cannot_pass_the_scaffold() {
+        for tool in ["media_verify","subtitle_verify","workspace_write","workspace_read","workspace_edit"] {
+            for v in [json!(false), json!(null), json!(true)] {
+                let out = json!({"ok":true,"result":{"dnoi":{"verified":v}}});
+                let proof = agent_reasoning::verify_tool_result(tool, &json!({}), &out);
+                assert_eq!(proof.verified, v == true, "{tool} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn simulation_and_dispatch_are_distinct_from_verified_effects() {
+        for result in [
+            json!({"executed":false,"dry_run":true}),
+            json!({"executed":true,"dry_run":false,"verification":{"final_match":false}}),
+        ] {
+            let out = json!({"ok":true,"result":result});
+            let proof = agent_reasoning::verify_tool_result("computer_use_act", &json!({}), &out);
+            assert!(!proof.verified);
+        }
+        let out = json!({"ok":true,"result":{"executed":true,"dry_run":false,
+            "verification":{"final_match":true},"dnoi":{"verified":true,"task_success":null}}});
+        let proof = agent_reasoning::verify_tool_result("computer_use_act", &json!({}), &out);
+        assert!(proof.verified);
+        assert_eq!(proof.status, "foreground_match_only");
+    }
+
+    #[test]
+    fn media_proof_requires_an_explicit_success() {
+        assert_eq!(media_verdict(&json!({"dnoi":{"verified":true}})), ("completed", None));
+        assert_eq!(media_verdict(&json!({"dnoi":{"verified":false}})),
+            ("failed", Some("MEDIA_TARGET_MISMATCH")));
+        for check in [json!({}), json!({"dnoi":{"verified":null}})] {
+            assert_eq!(media_verdict(&check), ("failed", Some("MEDIA_VERIFICATION_UNAVAILABLE")));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_cannot_publish_an_unprobed_video() {
+        use std::os::unix::fs::PermissionsExt;
+        // An isolated child avoids changing process-wide environment variables in parallel tests.
+        if std::env::var_os("DAMAR_TEST_BAD_MEDIA_CHILD").is_none() {
+            let root = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+            fs::create_dir(&root).unwrap();
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact","audit26::worker_cannot_publish_an_unprobed_video","--nocapture"])
+                .env("DAMAR_TEST_BAD_MEDIA_CHILD", "1")
+                .env("DAMAR_RUST_DATA_DIR", &root)
+                .env("PATH", &root)
+                .status().unwrap();
+            fs::remove_dir_all(root).unwrap();
+            assert!(result.success());
+            return;
+        }
+        let root = data_dir();
+        assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+        let cmd = root.join("fixture.sh");
+        fs::write(&cmd, "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift || exit 1; done\nprintf '0000ftyp%01100d' 0 > \"$2\"\n").unwrap();
+        fs::set_permissions(&cmd, fs::Permissions::from_mode(0o700)).unwrap();
+        media_jobs_append(&json!({"id":"sample","status":"queued"})).unwrap();
+        media_run_worker("sample".into(), "fixture".into(), cmd, "example".into(), 3, 24, 64, 64, 0, None);
+        let job = media_job_get("sample").unwrap();
+        assert_eq!(job["verification"]["dnoi"]["error"], "FFPROBE_UNAVAILABLE");
+        assert_eq!(job["status"], "failed");
+        assert_eq!(job["error"], "MEDIA_VERIFICATION_UNAVAILABLE");
+        assert!(job["download_url"].is_null());
+        assert!(media_output_bytes("sample.mp4").is_err());
+    }
+}
+
+#[test]
+fn audit26_download_rejects_replaced_file() {
+    use serde_json::json;
+    if std::env::var_os("DAMAR_TEST_DOWNLOAD_CHILD").is_none() {
+        let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        fs::create_dir(&dir).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "audit26_download_rejects_replaced_file", "--nocapture"])
+            .env("DAMAR_TEST_DOWNLOAD_CHILD", "1")
+            .env("DAMAR_RUST_DATA_DIR", &dir)
+            .status().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(child.success());
+        return;
+    }
+    let dir = data_dir();
+    assert_eq!(dir.parent(), Some(std::env::temp_dir().as_path()));
+    let path = dir.join("media").join("fixture.jpg");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    let original = b"original";
+    fs::write(&path, original).unwrap();
+    media_jobs_append(&json!({
+        "id":"fixture", "status":"completed", "kind":"text-to-image",
+        "verification":{"dnoi":{"verified":true},"sha256":media_digest(original)},
+        "artifact_version":1,"output_sha256":hex_bytes(&sha256(original))
+    })).unwrap();
+    assert_eq!(media_output_bytes("fixture.jpg").unwrap(), original);
+    fs::write(&path, b"replaced").unwrap();
+    assert!(media_output_bytes("fixture.jpg").is_err());
+    fs::write(&path, original).unwrap();
+    assert!(media_output_bytes("fixture.mp4").is_err());
+}
+
+#[test]
+fn audit26_base64_only_accepts_final_padding() {
+    for bytes in [b"A".as_slice(), b"AB", b"ABC", b"ABCD"] {
+        assert_eq!(b64_decode(&b64_encode(bytes)).unwrap(), bytes);
+    }
+    for bad in ["=AAA", "A=AA", "AA=A", "AA==AAAA"] {
+        assert!(b64_decode(bad).is_none());
+    }
+}
+// Real worker roundtrip using isolated profiles and FFmpeg-generated media.
+#[cfg(all(test, target_os="linux"))]
+#[test]
+#[ignore = "requires FFmpeg and ffprobe"]
+fn audit_external_video() {
+    use std::os::unix::fs::PermissionsExt;
+    use serde_json::json;
+    if std::env::var_os("DAMAR_VIDEO_PROBE").is_none() {
+        let root = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        fs::create_dir(&root).unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","audit_external_video","--ignored","--nocapture"])
+            .env("DAMAR_VIDEO_PROBE","1").env("DAMAR_RUST_DATA_DIR",&root)
+            .status().unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert!(result.success());
+        return;
+    }
+    let root = data_dir();
+    assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+    let worker = root.join("render.sh");
+    fs::write(&worker, r#"#!/bin/sh
+set -eu
+while [ "$1" != "--output" ]; do shift; done
+exec ffmpeg -nostdin -v error -f lavfi -i testsrc=size=320x180:rate=24:duration=2 -movflags +faststart -pix_fmt yuv420p -threads 1 "$2"
+"#).unwrap();
+    fs::set_permissions(&worker, fs::Permissions::from_mode(0o700)).unwrap();
+    for (id,w,d) in [("good",320,2),("wrongwidth",321,2),("wronglength",320,4)] {
+        let name = format!("{id}.mp4");
+        media_jobs_append(&json!({"id":id,"kind":"text-to-video","status":"queued"})).unwrap();
+        media_run_worker(id.into(), "fixture".into(),worker.clone(), "fixture".into(),d,24,w,180,0,None);
+        let job = media_job_get(id).unwrap();
+        println!("{id} status={} verified={} error={}",job["status"],job["verification"]["dnoi"]["verified"],job["error"]);
+        if id=="good" {
+            assert_eq!(job["status"],"completed");
+            let mut output = media_output_bytes(&name).unwrap();
+            assert!(media_mp4_valid(&output));
+            assert!(media_output_bytes("good.jpg").is_err());
+            let legacy=root.join("media/legacy.mp4");
+            fs::write(&legacy,&output).unwrap();
+            media_jobs_append(&json!({"id":"legacy","status":"completed","kind":"text-to-video","width":320,
+               "height":180,"duration_sec":2,"download_url":"invalid"})).unwrap();
+            assert!(media_output_bytes("legacy.mp4").is_err());
+            assert!(media_job_get("legacy").unwrap()["download_url"].is_null());
+            let action=json!({"action":"media.recheck","id":"legacy"});
+            assert!(self_model::control(&action,false).is_err());
+            assert_eq!(self_model::control(&action,true).unwrap()["receipt"]["scope"],"current_copy_only");
+            assert_eq!(media_output_bytes("legacy.mp4").unwrap(),output);
+            let source=root.join("media/cut.mp4");
+            fs::write(&source,&output[..output.len()/2]).unwrap();
+            let check=dnoi::runtime::export(&root.join("media"),&source,json!({"width":320,"height":180,"durationMs":2000}),&media_digest(&output[..output.len()/2]));
+            assert_ne!(check["dnoi"]["verified"],true);
+            println!("legacy_rechecked=true truncated_rejected=true");
+            output[9] ^= 1;
+            fs::write(root.join("media").join(&name), output).unwrap();
+            assert!(media_output_bytes(&name).is_err());
+            println!("reject_changed_content=true reject_wrong_extension=true");
+        } else {
+            assert_eq!(job["error"],"MEDIA_TARGET_MISMATCH");
+            assert!(job["download_url"].is_null());
+            assert!(media_output_bytes(&name).is_err());
+        }
+    }
+
+    let slow=root.join("slow.sh");
+    fs::write(&slow,b"#!/bin/sh\nexec sleep 16\n").unwrap();
+    fs::set_permissions(&slow, fs::Permissions::from_mode(0o700)).unwrap();
+    std::env::set_var("DAMAR_MEDIA_WORKER_TIMEOUT_S","10");
+    for id in ["stopped","timeout"]{
+        media_jobs_append(&json!({"id":id,"kind":"text-to-video","status":"queued"})).unwrap();
+        let cmd=slow.clone();
+        let worker=std::thread::spawn(move||media_run_worker(id.into(),"fixture".into(),cmd,"fixture".into(),2,24,320,180,0,None));
+        if id=="stopped"{
+            let start=std::time::Instant::now();
+            while media_job_get(id).unwrap()["status"]!="running"{
+                assert!(start.elapsed().as_secs()<5);std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(80));
+            assert!(self_model::control(&json!({"action":"media.cancel","id":id}),true).is_ok());
+        }
+        worker.join().unwrap();
+        let job=media_job_get(id).unwrap();
+        println!("worker={id} status={} error={}",job["status"],job["error"]);
+        assert_eq!(job["status"], if id=="stopped"{"cancelled"}else{"failed"});
+        if id=="timeout"{assert!(job["error"].as_str().unwrap().starts_with("MEDIA_WORKER_TIMEOUT"))}
+        assert!(job["download_url"].is_null());
     }
 }
