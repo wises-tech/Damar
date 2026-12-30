@@ -1,0 +1,16 @@
+TASK L12-RENDER - finish the render of an already-built, already-saved Blender scene. The scene file C:\Users\jrxid\cu-l8l14\work\l12\L12-scene.blend is COMPLETE and verified (cube at 2,-1,0.5 colored E64B32, sphere at 0,2,1). Do NOT rebuild or modify the scene, and NEVER save the .blend file. Your ONLY job: get a rendered image of this scene saved to C:\Users\jrxid\cu-l8l14\work\l12\L12-render.png. Work only through the Blender GUI. Never use the Python console or scripting.
+
+Current state: Blender may ALREADY be open with L12-scene.blend loaded and a render may already have been computed (a window titled "Blender Render" or "Image Editor" showing the rendered image). Start by observing the screen and work with what you find:
+
+CASE A - a render result is already visible (a "Blender Render" or "Image Editor" window showing the rendered picture of a red cube and a sphere): go straight to step 4 (save that image).
+CASE B - Blender is open with the scene but no render yet: go to step 3.
+CASE C - Blender is not open: do steps 1-2 first.
+
+Steps:
+1. Open Blender: click Start, type "Blender", launch the Blender 5.3 app, wait for the startup scene. (If Start search finds nothing, open File Explorer to C:\Program Files\Blender Foundation\Blender 5.3 and double-click blender.exe.)
+2. File > Open... (or Ctrl+O). A file dialog window opens - its title may read "Blender File View" or "File Browser"; use whichever exact title the observe result lists. Navigate to C:\Users\jrxid\cu-l8l14\work\l12\ and open L12-scene.blend. If asked about unsaved changes, choose "Don't Save". The main window title then shows "L12-scene [C:\...] - Blender 5.3.0" - that long title is normal; use it exactly as listed.
+3. Render: click on the main Blender window first, then press F12 (or menu Render > Render Image). A separate render window opens; WAIT until the render finishes (image complete, status shows render time). This can take a minute or more - observe patiently instead of clicking around. Do NOT press Esc in the render window.
+4. Save the render: in the render window (titled "Blender Render" or "Image Editor" - use the exact title from the observe result), open the "Image" menu in that window's header and choose "Save As...". In the save dialog (again a "Blender File View" / "File Browser" window), navigate to C:\Users\jrxid\cu-l8l14\work\l12\, set the file name to exactly L12-render.png (format PNG), and save. Confirm overwrite if asked.
+5. Reply with a plain-text message starting with DONE: once L12-render.png exists at C:\Users\jrxid\cu-l8l14\work\l12\L12-render.png. If a step proves impossible after honest effort, reply BLOCKED: with where you stopped.
+
+Focus note: if an action comes back FOCUS_REFUSED, observe the screen, click once on the target window's title bar, observe again, then retry. A single refusal is transient, not a block. Never re-save the .blend, never move or recolor objects, never change render settings.

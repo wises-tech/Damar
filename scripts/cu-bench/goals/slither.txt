@@ -1,0 +1,9 @@
+A Microsoft Edge window is open on this PC at slither.io, using an isolated test profile. Play as a GUEST: if a nickname field is shown, click it and type DAMAR (never create an account, never log in, never buy anything), then click the Play button to start.
+
+You steer your snake by moving the mouse: use computer_use_act with action "move" on the Edge window - your snake's head continuously follows the cursor. Eat the glowing pellets to grow; avoid running into other snakes (and avoid the wall). Keep the cursor well inside the window at all times.
+
+Survival tactics (your steering updates only every few seconds, so plan ahead): stay in open space away from other snakes - never chase pellets near another snake's body; prefer wide, gentle arcs toward pellet clusters in empty areas; if any snake is ahead of you or crossing your path, turn away early into empty space even if it costs pellets; never boost. A long life at moderate length beats a fast death: first secure 60 seconds alive, then keep eating steadily toward length 100. If you die, click Play Again and keep trying for the target in the next life.
+
+TARGET: survive at least 60 seconds AND reach a length of 100 or more (length is shown in the game's HUD, bottom left).
+
+Your loop is fast: after every move, the harness automatically attaches the newest frame - steer from it directly. Frames are downscaled for speed; each frame message states the scale and the exact formula to convert image coordinates to screen coordinates - always convert before acting, and aim your cursor at a point ahead of your snake's head in the direction you want to travel. When you die (a death / respawn screen appears) or you stop after reaching the target, reply with a plain-text message starting with DONE: reporting your peak length and roughly how long you survived. If slither.io will not start a game after several honest attempts, reply BLOCKED: with what the page showed instead.

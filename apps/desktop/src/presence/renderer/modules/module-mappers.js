@@ -825,7 +825,7 @@
       const invokedCount = m.count + c.count;
       nodes.push({
         id: 'plugin:' + (p.id || p.name), name: p.name || p.id, group: 'plugin', control: 'App supplies',
-        transport: p.source || 'builtin', running: p.loaded === true,
+        transport: p.source || 'builtin', running: p.entryPresent === true && p.enabled !== false, loadState: p.loadState || null,
         toolCount: p.toolCount || 0, invokedCount, invoked: invokedCount > 0,
         lastCalledAt: m.lastAt || c.lastAt,
         pulsing: m.pulsing || c.pulsing, pulseReason: c.pulseReason || m.pulseReason,

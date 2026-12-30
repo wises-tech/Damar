@@ -1,0 +1,14 @@
+{
+  "schema_version":"uix-w3.state-priority.v1",
+  "precedence_high_to_low":["SECURITY_ALERT","ATTENTION","WAITING_FOR_AUTHORITY","WAITING_FOR_USER","VERIFYING","ACTING","DEGRADED","OFFLINE","UNKNOWN","THINKING","LISTENING","COMPLETED","IDLE","DORMANT"],
+  "resolution_rule":"highest applicable state controls primary presence treatment; secondary truth badges remain visible when they do not contradict it",
+  "conflicts":[
+    {"when":["THINKING","SECURITY_ALERT"],"winner":"SECURITY_ALERT","treatment":"show security severity/evidence; retain processing as secondary context"},
+    {"when":["ACTING","WAITING_FOR_AUTHORITY"],"winner":"WAITING_FOR_AUTHORITY","treatment":"execution must be shown paused/pending only if mission source says so; never imply acting past gate"},
+    {"when":["DEGRADED","COMPLETED"],"winner":"DEGRADED","treatment":"show completion only with limitation/verification caveat; do not style healthy"},
+    {"when":["LISTENING","SECURITY_ALERT"],"winner":"SECURITY_ALERT","treatment":"interrupt only per urgency/privacy policy; preserve listening transcript state"},
+    {"when":["ACTING","VERIFYING"],"winner":"VERIFYING","treatment":"execution ended or is in verification phase; no progress animation"},
+    {"when":["OFFLINE","COMPLETED"],"winner":"OFFLINE","treatment":"show last-known completion with timestamp, not current confirmation"}
+  ],
+  "interruptibility":"priority affects presentation, never authority or state ownership"
+}

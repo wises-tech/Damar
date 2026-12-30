@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{Emitter, Manager};
 
 mod browser_host;
+mod voice_probe;
 
 // ---------------------------------------------------------------- state
 
@@ -88,6 +89,13 @@ struct ShellState {
     hit_rect: (i32, i32, i32, i32),
     hit_hwnd: usize,
     click_through: bool,
+    // Explicit show lease: set only by an explicit owner command
+    // (perlihatkan/tampilkan ...), never by hover. While active the
+    // Full surface stays in front so WebView2 is not occluded and
+    // video/timers are not throttled. Owner clicking another window
+    // or expiry ends it and normal yield-to-foreground resumes.
+    explicit_show_until: Option<std::time::Instant>,
+    explicit_show_started: Option<std::time::Instant>,
 }
 
 #[derive(Clone, Debug)]
@@ -149,6 +157,8 @@ impl Default for ShellState {
             hit_rect: (0, 0, 0, 0),
             hit_hwnd: 0,
             click_through: false,
+            explicit_show_until: None,
+            explicit_show_started: None,
         }
     }
 }
@@ -350,9 +360,25 @@ mod win32 {
     pub const WM_NCDESTROY: u32 = 0x0082;
     pub const HTTRANSPARENT: isize = -1;
     pub const GA_ROOT: u32 = 2;
+    pub const GWL_EXSTYLE: i32 = -20;
+    pub const WS_EX_TRANSPARENT: isize = 0x0000_0020;
+    pub const WS_EX_LAYERED: isize = 0x0008_0000;
+    pub const WS_EX_TOPMOST: isize = 0x0000_0008;
+    pub const HWND_TOPMOST: *mut c_void = -1isize as *mut c_void;
+    pub const HWND_NOTOPMOST: *mut c_void = -2isize as *mut c_void;
+    pub const SWP_NOSIZE: u32 = 0x0001;
+    pub const SWP_NOMOVE: u32 = 0x0002;
+    pub const SWP_NOZORDER: u32 = 0x0004;
+    pub const SWP_NOACTIVATE: u32 = 0x0010;
+    pub const SWP_FRAMECHANGED: u32 = 0x0020;
+    pub const SWP_NOOWNERZORDER: u32 = 0x0200;
+    pub const SWP_SHOWWINDOW: u32 = 0x0040;
+    pub const HWND_TOP: *mut c_void = 0isize as *mut c_void;
     #[link(name = "user32")]
     extern "system" {
         pub fn GetCursorPos(pt: *mut Point) -> i32;
+        pub fn GetForegroundWindow() -> *mut c_void;
+        pub fn EnumWindows(cb: extern "system" fn(*mut c_void, isize) -> i32, lparam: isize) -> i32;
         pub fn GetAsyncKeyState(vk: i32) -> i16;
         pub fn GetSystemMetrics(index: i32) -> i32;
         pub fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
@@ -368,8 +394,12 @@ mod win32 {
         pub fn IsIconic(hwnd: *mut c_void) -> i32;
         pub fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         pub fn GetAncestor(hwnd: *mut c_void, flags: u32) -> *mut c_void;
+        pub fn WindowFromPoint(pt: Point) -> *mut c_void;
         pub fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
         pub fn EnumChildWindows(parent: *mut c_void, cb: extern "system" fn(*mut c_void, isize) -> i32, lparam: isize) -> i32;
+        pub fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        pub fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+        pub fn SetWindowPos(hwnd: *mut c_void, insert_after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     }
     #[link(name = "comctl32")]
     extern "system" {
@@ -384,6 +414,7 @@ mod win32 {
         pub fn SetEvent(event: *mut c_void) -> i32;
         pub fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
         pub fn GetLastError() -> u32;
+        pub fn SetLastError(err: u32);
         pub fn CloseHandle(handle: *mut c_void) -> i32;
     }
     #[link(name = "shell32")]
@@ -488,27 +519,117 @@ fn install_hit_test(win: &tauri::WebviewWindow) {
 fn install_hit_test(_win: &tauri::WebviewWindow) {}
 
 /// Match input to the painted elements without applying a visual HRGN.
-/// Keep the original target during a drag. Tao applies both WS_EX_LAYERED
-/// and WS_EX_TRANSPARENT on the window thread when the target changes.
-fn should_pass_pointer(s: &ShellState, cursor: (i32, i32)) -> bool {
+/// Keep the original target during a drag. The style itself is synced
+/// directly below because WebView2's cross-process children answer
+/// HTCLIENT regardless of the root's WM_NCHITTEST.
+fn should_pass_pointer_in(
+    s: &ShellState,
+    cursor: (i32, i32),
+    rect: (i32, i32, i32, i32),
+    scale: f64,
+) -> bool {
     if s.watch_override { return false; }
     if s.mouse_down { return s.click_through; }
-    if s.hit_shapes.is_empty() { return s.renderer_ignore; }
-    let (left, top, _, _) = s.hit_rect;
-    let x = (cursor.0 - left) as f64 / s.hit_scale;
-    let y = (cursor.1 - top) as f64 / s.hit_scale;
+    if s.hit_shapes.is_empty() {
+        // Full Presence must never become a dead window because a stale
+        // renderer or startup state asked for ignore-mouse before shapes
+        // arrived. Standby surfaces keep their renderer-driven ignore.
+        return s.mode != SurfaceMode::Full && s.renderer_ignore;
+    }
+    let (left, top, _, _) = rect;
+    let scale = if scale.is_finite() && scale >= 0.5 { scale } else { 1.0 };
+    let x = (cursor.0 - left) as f64 / scale;
+    let y = (cursor.1 - top) as f64 / scale;
     !s.hit_shapes.iter().any(|shape| shape.contains(x, y))
 }
 
+fn should_pass_pointer(s: &ShellState, cursor: (i32, i32)) -> bool {
+    should_pass_pointer_in(s, cursor, s.hit_rect, s.hit_scale)
+}
+
+#[cfg(target_os = "windows")]
+fn live_hit_geometry(hwnd: usize) -> Option<((i32, i32, i32, i32), f64)> {
+    if hwnd == 0 { return None; }
+    unsafe {
+        let hwnd = hwnd as *mut core::ffi::c_void;
+        let mut rect = win32::Rect::default();
+        if win32::GetWindowRect(hwnd, &mut rect) == 0 { return None; }
+        let dpi = win32::GetDpiForWindow(hwnd);
+        let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }.max(0.5);
+        Some((
+            (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+            scale,
+        ))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn live_hit_geometry(_hwnd: usize) -> Option<((i32, i32, i32, i32), f64)> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn apply_click_through_style(hwnd: *mut core::ffi::c_void, ignore: bool) -> bool {
+    if hwnd.is_null() { return false; }
+    unsafe {
+        let current = win32::GetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE);
+        let mut wanted = current;
+        if ignore {
+            wanted |= win32::WS_EX_TRANSPARENT | win32::WS_EX_LAYERED;
+        } else {
+            wanted &= !win32::WS_EX_TRANSPARENT;
+        }
+        if wanted != current {
+            win32::SetLastError(0);
+            let prev = win32::SetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE, wanted);
+            if prev == 0 && win32::GetLastError() != 0 {
+                return false;
+            }
+            win32::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                win32::SWP_NOMOVE
+                    | win32::SWP_NOSIZE
+                    | win32::SWP_NOZORDER
+                    | win32::SWP_NOACTIVATE
+                    | win32::SWP_FRAMECHANGED,
+            );
+        }
+        let actual = win32::GetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE);
+        ((actual & win32::WS_EX_TRANSPARENT) != 0) == ignore
+    }
+}
+
 fn sync_pointer(app: &tauri::AppHandle, cursor: (i32, i32)) {
-    let change = with_state(|s| {
-        let ignore = should_pass_pointer(s, cursor);
-        (s.hit_hwnd != 0 && ignore != s.click_through).then_some(ignore)
-    });
+    let hwnd = with_state(|s| s.hit_hwnd);
+    let (rect, scale) = live_hit_geometry(hwnd)
+        .unwrap_or_else(|| with_state(|s| (s.hit_rect, s.hit_scale)));
+    let ignore = with_state(|s| should_pass_pointer_in(s, cursor, rect, scale));
+
+    #[cfg(target_os = "windows")]
+    {
+        if hwnd != 0 {
+            let target = hwnd as *mut core::ffi::c_void;
+            if apply_click_through_style(target, ignore) {
+                with_state(|s| s.click_through = ignore);
+            }
+            return;
+        }
+    }
+
+    let change = with_state(|s| (ignore != s.click_through).then_some(ignore));
     if let Some(ignore) = change {
         if let Some(win) = presence_win(app) {
             if win.set_ignore_cursor_events(ignore).is_ok() {
-                with_state(|s| s.click_through = ignore);
+                let hwnd = hwnd_of(&win) as usize;
+                with_state(|s| {
+                    s.click_through = ignore;
+                    if hwnd != 0 { s.hit_hwnd = hwnd; }
+                });
             }
         }
     }
@@ -657,6 +778,19 @@ fn data_dir() -> PathBuf {
     damar_core::data_dir()
 }
 
+fn presence_profile_dir() -> PathBuf {
+    std::env::var_os("DAMAR_PRESENCE_WEBVIEW_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir().join("presence-webview"))
+}
+
+fn startup_trace(stage: &str) {
+    append_line(
+        &data_dir().join("logs").join("shell-startup.log"),
+        &format!("{} stage={stage}", iso8601_utc(now_ms())),
+    );
+}
+
 /// Same repo-root resolution as Core (lib.rs repo_root): env override,
 /// else ancestors of cwd / exe containing the Presence page.
 fn repo_root() -> Option<PathBuf> {
@@ -741,17 +875,247 @@ fn emit_presence(app: &tauri::AppHandle, event: &str, payload: serde_json::Value
     let _ = app.emit_to("presence", event, payload);
 }
 
+/// Full Presence may sit in front only while it is the foreground
+/// surface (explicit click or wake). While another top-level window
+/// owns the foreground, a non-topmost Full window above it would cover
+/// the owner's focused window as soon as a hit shape becomes
+/// interactive on hover.
+fn full_must_yield_to_foreground(
+    mode: SurfaceMode,
+    presence_hwnd: usize,
+    foreground_hwnd: usize,
+    presence_above_foreground: bool,
+) -> bool {
+    mode == SurfaceMode::Full
+        && presence_hwnd != 0
+        && foreground_hwnd != 0
+        && foreground_hwnd != presence_hwnd
+        && presence_above_foreground
+}
+
+#[cfg(target_os = "windows")]
+struct ZOrderProbe {
+    presence: usize,
+    foreground: usize,
+    index: i32,
+    presence_index: i32,
+    foreground_index: i32,
+}
+
+#[cfg(target_os = "windows")]
+extern "system" fn zorder_probe_proc(hwnd: *mut core::ffi::c_void, lparam: isize) -> i32 {
+    unsafe {
+        let probe = &mut *(lparam as *mut ZOrderProbe);
+        let h = hwnd as usize;
+        if h == probe.presence { probe.presence_index = probe.index; }
+        if h == probe.foreground { probe.foreground_index = probe.index; }
+        probe.index += 1;
+        if probe.presence_index >= 0 && probe.foreground_index >= 0 { 0 } else { 1 }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn presence_is_above_in_z_order(hwnd: *mut core::ffi::c_void, other: *mut core::ffi::c_void) -> bool {
+    unsafe {
+        let mut probe = ZOrderProbe {
+            presence: hwnd as usize,
+            foreground: other as usize,
+            index: 0,
+            presence_index: -1,
+            foreground_index: -1,
+        };
+        win32::EnumWindows(zorder_probe_proc, &mut probe as *mut ZOrderProbe as isize);
+        probe.presence_index >= 0
+            && probe.foreground_index >= 0
+            && probe.presence_index < probe.foreground_index
+    }
+}
+
+fn explicit_show_active() -> bool {
+    with_state(|s| match s.explicit_show_until {
+        Some(until) if std::time::Instant::now() < until => true,
+        Some(_) => {
+            s.explicit_show_until = None;
+            s.explicit_show_started = None;
+            false
+        }
+        None => false,
+    })
+}
+
+fn cancel_explicit_show() {
+    with_state(|s| {
+        s.explicit_show_until = None;
+        s.explicit_show_started = None;
+    });
+}
+
+/// Explicit owner show command (perlihatkan/tampilkan CCTV, lokasi,
+/// organ): raise Full Presence to the front and hold it there for a
+/// bounded lease so WebView2 occlusion cannot throttle the panel
+/// video. Hover never calls this, so hover still cannot cover the
+/// owner's focused window. Not topmost: HWND_TOP only.
+fn raise_presence_explicit(app: &tauri::AppHandle, secs: u64) {
+    let secs = secs.clamp(15, 600);
+    with_state(|s| {
+        s.explicit_show_started = Some(std::time::Instant::now());
+        s.explicit_show_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(secs));
+        s.renderer_ignore = false;
+        s.watch_override = false;
+    });
+    sync_surface(app, SurfaceMode::Full, None, Some(true));
+    if let Some(win) = presence_win(app) {
+        if win_is_minimized(&win) {
+            let _ = win.unminimize();
+        }
+        let _ = win.show();
+        let _ = win.set_focusable(true);
+        #[cfg(target_os = "windows")]
+        unsafe {
+            let hwnd = hwnd_of(&win);
+            if !hwnd.is_null() {
+                // Clear any stale topmost first, then plain HWND_TOP.
+                win32::SetWindowPos(
+                    hwnd,
+                    win32::HWND_NOTOPMOST,
+                    0, 0, 0, 0,
+                    win32::SWP_NOMOVE | win32::SWP_NOSIZE | win32::SWP_NOACTIVATE
+                        | win32::SWP_NOOWNERZORDER,
+                );
+                win32::SetWindowPos(
+                    hwnd,
+                    win32::HWND_TOP,
+                    0, 0, 0, 0,
+                    win32::SWP_NOMOVE | win32::SWP_NOSIZE | win32::SWP_SHOWWINDOW
+                        | win32::SWP_NOOWNERZORDER,
+                );
+            }
+        }
+        let _ = win.set_focus();
+    }
+    emit_presence(app, "request-window-state-sync", serde_json::Value::Null);
+}
+
+/// Keeps the Full surface out of the owner's way: no WS_EX_TOPMOST and,
+/// while another window owns the foreground, below that window in the
+/// z-order. Never changes foreground/focus and never runs for Orb/Notch.
+#[cfg(target_os = "windows")]
+fn enforce_full_behind_foreground(app: &tauri::AppHandle, hwnd: *mut core::ffi::c_void) -> bool {
+    if hwnd.is_null() || with_state(|s| s.mode != SurfaceMode::Full) {
+        return false;
+    }
+    unsafe {
+        let mut changed = false;
+        let ex = win32::GetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE);
+        if (ex & win32::WS_EX_TOPMOST) != 0 {
+            // Full Presence is never topmost: clear the OS bit right
+            // away, then sync tao's cached WindowFlags so a later
+            // standby transition can still re-enable topmost.
+            win32::SetWindowPos(
+                hwnd,
+                win32::HWND_NOTOPMOST,
+                0, 0, 0, 0,
+                win32::SWP_NOMOVE | win32::SWP_NOSIZE | win32::SWP_NOACTIVATE | win32::SWP_NOOWNERZORDER,
+            );
+            if let Some(win) = presence_win(app) {
+                let _ = win.set_always_on_top(false);
+            }
+            changed = true;
+            let ex_now = win32::GetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE);
+            if (ex_now & win32::WS_EX_TOPMOST) != 0 {
+                return changed;
+            }
+        }
+        let fg = win32::GetForegroundWindow();
+        if fg.is_null() {
+            return changed;
+        }
+        if win32::GetAncestor(fg, win32::GA_ROOT) == hwnd {
+            return changed;
+        }
+        let fg_ex = win32::GetWindowLongPtrW(fg, win32::GWL_EXSTYLE);
+        if (fg_ex & win32::WS_EX_TOPMOST) != 0 {
+            return changed;
+        }
+        if explicit_show_active() {
+            // Explicit show lease: stay in front, never topmost.
+            return changed;
+        }
+        let above = presence_is_above_in_z_order(hwnd, fg);
+        if full_must_yield_to_foreground(SurfaceMode::Full, hwnd as usize, fg as usize, above) {
+            win32::SetWindowPos(
+                hwnd,
+                fg,
+                0, 0, 0, 0,
+                win32::SWP_NOMOVE | win32::SWP_NOSIZE | win32::SWP_NOACTIVATE | win32::SWP_NOOWNERZORDER,
+            );
+            changed = true;
+        }
+        changed
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn enforce_full_behind_foreground(_app: &tauri::AppHandle, _hwnd: *mut core::ffi::c_void) -> bool {
+    false
+}
+
+/// Self-heals the OS topmost bit for standby surfaces (Orb/Notch) when tao's
+/// asynchronous flag update did not stick. Only acts while the window is
+/// actually in a standby mode; never runs during Full.
+#[cfg(target_os = "windows")]
+fn enforce_standby_topmost(win: &tauri::WebviewWindow) -> bool {
+    let hwnd = hwnd_of(win);
+    if hwnd.is_null()
+        || !with_state(|s| matches!(s.mode, SurfaceMode::StandbyOrb | SurfaceMode::Notch))
+    {
+        return false;
+    }
+    unsafe {
+        let ex = win32::GetWindowLongPtrW(hwnd, win32::GWL_EXSTYLE);
+        if (ex & win32::WS_EX_TOPMOST) != 0 {
+            return false;
+        }
+        let _ = win.set_always_on_top(true);
+        win32::SetWindowPos(
+            hwnd,
+            win32::HWND_TOPMOST,
+            0, 0, 0, 0,
+            win32::SWP_NOMOVE | win32::SWP_NOSIZE | win32::SWP_NOACTIVATE | win32::SWP_NOOWNERZORDER,
+        );
+        true
+    }
+}
+
+/// Only Orb and Notch may be topmost. Full Presence never is, even if the
+/// renderer still reports a stale standby flag during a transition.
+fn surface_wants_topmost(mode: SurfaceMode, standby: bool, yielded: bool) -> bool {
+    standby
+        && !yielded
+        && matches!(mode, SurfaceMode::StandbyOrb | SurfaceMode::Notch)
+}
+
 /// Electron applyWindowZOrder: always-on-top only in standby surfaces,
 /// yielded while the CLI terminal must be seen. Electron used the
 /// 'screen-saver' level; Windows topmost is the highest level Tauri
 /// exposes and is what other topmost windows share.
 fn apply_z_order(app: &tauri::AppHandle, standby: bool) {
-    let yielded = with_state(|s| {
+    let (yielded, mode) = with_state(|s| {
         s.standby_surface = standby;
-        s.cli_focus_yielded
+        (s.cli_focus_yielded, s.mode)
     });
     if let Some(win) = presence_win(app) {
-        let _ = win.set_always_on_top(standby && !yielded);
+        let want_topmost = surface_wants_topmost(mode, standby, yielded);
+        let _ = win.set_always_on_top(want_topmost);
+        #[cfg(target_os = "windows")]
+        if want_topmost {
+            enforce_standby_topmost(&win);
+        } else {
+            enforce_full_behind_foreground(app, hwnd_of(&win));
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = (app, win);
     }
 }
 
@@ -765,7 +1129,7 @@ fn sync_surface(
     focus_held: Option<bool>,
 ) {
     let Some(win) = presence_win(app) else { return };
-    let (focus_held, outro_hidden, _changed) = with_state(|s| {
+    let (focus_held, outro_hidden, changed) = with_state(|s| {
         let changed = s.mode != mode;
         if changed { s.hit_shapes = Arc::new(Vec::new()); }
         s.mode = mode;
@@ -777,6 +1141,9 @@ fn sync_surface(
         }
         (s.focus_held, s.outro_hidden, changed)
     });
+    if changed {
+        emit_presence(app, "damar-hit-regions-reset", serde_json::Value::Null);
+    }
     let geom = compute_geometry(mode, work_area_logical(&win));
     {
         let scale = scale_of(&win);
@@ -883,7 +1250,6 @@ fn bring_window_to_front(app: &tauri::AppHandle) {
         let _ = win.set_focusable(true);
         let _ = win.set_focus();
     }
-    apply_z_order(app, standby);
     emit_presence(app, "request-window-state-sync", serde_json::Value::Null);
 }
 
@@ -1451,8 +1817,27 @@ fn decide_permission(permission_id: &str, decision: &str) -> serde_json::Value {
 }
 
 // --------------------------------------------------------- mode transition log
-// Electron log-mode-transition: bridge log row (deduped per route for
-// 60 s) plus a core.log line on failure.
+// Each voice decision belongs to a distinct utterance. Keep the 60 s
+// deduplication for UI events without storing per-utterance keys.
+fn should_log_transition(
+    seen: &mut HashMap<String, (u128, u64)>,
+    action: &str,
+    to: &str,
+    now: u128,
+) -> bool {
+    if matches!(action, "speaker-check" | "wake-candidate" | "wake-slap") {
+        return true;
+    }
+    let key = format!("mode-transition:{action}:{to}");
+    if let Some((start, count)) = seen.get_mut(&key) {
+        if now.saturating_sub(*start) < 60_000 {
+            *count += 1;
+            return false;
+        }
+    }
+    seen.insert(key, (now, 1));
+    true
+}
 
 fn log_mode_transition(entry: &serde_json::Value) {
     let ok = entry["ok"].as_bool().unwrap_or(false);
@@ -1479,19 +1864,7 @@ fn log_mode_transition(entry: &serde_json::Value) {
     });
     let now = now_ms();
     let should_append = with_state(|s| {
-        // Dedupe per action so distinct renderer events (card-click,
-        // renderer-error, mode transitions) are not swallowed by one
-        // shared 60s window.
-        let to_key = entry["to"].as_str().unwrap_or("");
-        let key = format!("mode-transition:{action}:{to_key}");
-        if let Some((start, count)) = s.bridge_log_seen.get_mut(&key) {
-            if now - *start < 60_000 {
-                *count += 1;
-                return false;
-            }
-        }
-        s.bridge_log_seen.insert(key, (now, 1));
-        true
+        should_log_transition(&mut s.bridge_log_seen, &action, entry["to"].as_str().unwrap_or(""), now)
     });
     if should_append {
         let row = serde_json::json!({
@@ -1583,6 +1956,12 @@ fn shell_sync_window_state(
 }
 
 #[tauri::command]
+fn shell_raise_presence(app: tauri::AppHandle, secs: Option<u64>, webview: tauri::Webview<tauri::Wry>) {
+    if !presence_caller(&webview) { return; }
+    raise_presence_explicit(&app, secs.unwrap_or(180));
+}
+
+#[tauri::command]
 fn shell_set_ignore_mouse(app: tauri::AppHandle, ignore: bool, webview: tauri::Webview<tauri::Wry>) {
     if !presence_caller(&webview) { return; }
     // The drag watcher also needs the renderer intent during a morph.
@@ -1593,7 +1972,10 @@ fn shell_set_ignore_mouse(app: tauri::AppHandle, ignore: bool, webview: tauri::W
         return;
     }
     with_state(|s| {
-        s.renderer_ignore = ignore;
+        // Full Presence is driven by registered hit shapes. A renderer
+        // ignore flag left over from a standby transition must not turn
+        // the entire Presence surface click-through.
+        s.renderer_ignore = if s.mode == SurfaceMode::Full { false } else { ignore };
         if !ignore {
             s.watch_override = false;
         }
@@ -1797,7 +2179,7 @@ const BRIDGE_JS: &str = r##"
     });
     return chain;
   };
-  const EVENTS = new Set(['play-outro-before-close', 'window-restored', 'toggle-standby-orb', 'enter-standby', 'request-window-state-sync', 'set-surface-mode']);
+  const EVENTS = new Set(['play-outro-before-close', 'window-restored', 'toggle-standby-orb', 'enter-standby', 'request-window-state-sync', 'set-surface-mode', 'damar-hit-regions-reset']);
   const ALLOWED_SURFACE_MODES = new Set(['full', 'collapsed-orb', 'standby-orb', 'notch']);
   const presenceListeners = new Set();
   let __damarToken = '';
@@ -1878,6 +2260,7 @@ const BRIDGE_JS: &str = r##"
         return r.ok ? { ok: true, data: d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status) };
       } catch (e) { return { ok: false, error: 'CORE_UNREACHABLE' }; }
     },
+    raisePresence: secs => { send('shell_raise_presence', { secs: Math.max(15, Math.min(600, Number(secs) || 180)) }); },
     setFocusable: focusable => { send('shell_set_focusable', { focusable: Boolean(focusable) }); },
     setHitRegions: shapes => { invoke('shell_set_hit_regions', { shapes: Array.isArray(shapes) ? shapes.slice(0, 64) : [] }).catch(e => { try { document.title = 'BRIDGE hit-regions: ' + String(e && e.message || e).slice(0, 100); } catch {} }); },
     logModeTransition: entry => {
@@ -1907,6 +2290,42 @@ const BRIDGE_JS: &str = r##"
       if (!r.ok) return { ok: false, error: { message: (data && data.error) || ('HTTP_' + r.status) } };
       return { ok: true, data };
     },
+    runtimeStream: async (req, onEvent) => {
+      const r = await authFetch(req.path, { method: req.method || 'POST', headers: { 'Content-Type': 'application/json' }, body: req.body ? JSON.stringify(req.body) : undefined });
+      if (!r.ok) {
+        const data = await r.json().catch(() => null);
+        return { ok: false, last: null, error: { message: (data && data.error) || ('HTTP_' + r.status) } };
+      }
+      let last = null;
+      const emitLine = line => {
+        const text = String(line || '').trim();
+        if (!text) return;
+        let ev;
+        try { ev = JSON.parse(text); } catch (e) { return; }
+        last = ev;
+        if (typeof onEvent === 'function') { try { onEvent(ev); } catch (e) {} }
+      };
+      if (!r.body || typeof r.body.getReader !== 'function') {
+        for (const line of (await r.text()).split(/\r?\n/)) emitLine(line);
+        return { ok: true, last };
+      }
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          emitLine(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+        }
+      }
+      buf += decoder.decode();
+      if (buf.trim()) emitLine(buf);
+      return { ok: true, last };
+    },
     getPresence,
     ensureCore: () => getPresence().then(() => true).catch(() => false),
     getNotchModel: async () => { const r = await authFetch('/notch-3d/damar-notch-base-3d.glb'); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },
@@ -1934,7 +2353,13 @@ const BRIDGE_JS: &str = r##"
     synthesizeVoice: async arg => {
       const text = typeof arg === 'string' ? arg : (arg && arg.text) || '';
       const voice = (arg && arg.voice) || 'M2';
-      const r = await authFetch('/api/voice/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }) });
+      const opts = arg && typeof arg === 'object' ? arg : {};
+      const payload = { text, voice };
+      if (Number.isInteger(opts.steps)) payload.steps = opts.steps;
+      if (typeof opts.turnId === 'string' && opts.turnId) payload.turnId = opts.turnId;
+      if (Number.isInteger(opts.chunkIndex)) payload.chunkIndex = opts.chunkIndex;
+      if (typeof opts.surface === 'string' && opts.surface) payload.surface = opts.surface;
+      const r = await authFetch('/api/voice/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => null);
       const data = (d && d.data) || d;
       if (data && !data.wavBase64 && data.audioBase64) data.wavBase64 = data.audioBase64;
@@ -1950,7 +2375,13 @@ const BRIDGE_JS: &str = r##"
       let audioBase64 = (arg && (arg.wavBase64 || arg.audioBase64 || arg.wav_base64 || arg.audio_base64)) || '';
       const comma = audioBase64.indexOf(',');
       if (audioBase64.startsWith('data:') && comma >= 0) audioBase64 = audioBase64.slice(comma + 1);
-      const r = await authFetch('/api/voice/stt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audioBase64, language: (arg && arg.language) || 'id' }) });
+      const r = await authFetch('/api/voice/stt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioBase64, speakerCheck: arg?.speakerCheck === true, prompt: arg?.prompt || '', language: (arg && arg.language) || 'id' }) });
+      const d = await r.json().catch(() => null);
+      return r.ok ? { ok: true, data: (d && d.data) || d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status) };
+    },
+    voicePrewarm: async () => {
+      const r = await authFetch('/api/voice/prewarm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const d = await r.json().catch(() => null);
       return r.ok ? { ok: true, data: (d && d.data) || d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status) };
     },
@@ -2055,15 +2486,42 @@ fn spawn_sensor(app: tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(8));
             tick += 1;
-            // No renderer round trip or region repaint on cursor moves.
-            sync_pointer(&app, cursor_physical());
             // Button transitions.
+            let cursor = cursor_physical();
             let down = mouse_button_down();
             let was_down = with_state(|s| s.mouse_down);
             if down != was_down {
-                let cursor = cursor_physical();
                 let inside = in_drop_zone(&app, cursor);
                 if down {
+                    // Owner clicking another window ends an explicit
+                    // show lease at once; hover alone never does.
+                    #[cfg(target_os = "windows")]
+                    {
+                        let lease_old_enough = with_state(|s| {
+                            s.explicit_show_started
+                                .map(|t| t.elapsed() > std::time::Duration::from_millis(600))
+                                .unwrap_or(false)
+                        });
+                        if lease_old_enough {
+                            if let Some(win) = presence_win(&app) {
+                                let ph = hwnd_of(&win);
+                                unsafe {
+                                    let hit = win32::WindowFromPoint(win32::Point {
+                                        x: cursor.0,
+                                        y: cursor.1,
+                                    });
+                                    let root = if hit.is_null() {
+                                        hit
+                                    } else {
+                                        win32::GetAncestor(hit, win32::GA_ROOT)
+                                    };
+                                    if !root.is_null() && root != ph {
+                                        cancel_explicit_show();
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let drop_visible = drop_win(&app)
                         .map(|w| win_is_visible(&w))
                         .unwrap_or(false);
@@ -2096,11 +2554,28 @@ fn spawn_sensor(app: tauri::AppHandle) {
                     sync_drop_visibility(&app, None);
                 }
             }
+            // No renderer round trip or region repaint on cursor moves.
+            // Apply after the button transition so release immediately
+            // restores shape-based pointer routing.
+            sync_pointer(&app, cursor);
             if tick % 8 != 0 {
                 continue;
             }
             // Drop-zone watcher + forwarded cursor (64 ms).
             let Some(win) = presence_win(&app) else { continue };
+            #[cfg(target_os = "windows")]
+            {
+                let (mode, yielded) = with_state(|s| (s.mode, s.cli_focus_yielded));
+                match mode {
+                    SurfaceMode::Full => {
+                        enforce_full_behind_foreground(&app, hwnd_of(&win));
+                    }
+                    SurfaceMode::StandbyOrb | SurfaceMode::Notch if !yielded => {
+                        enforce_standby_topmost(&win);
+                    }
+                    _ => {}
+                }
+            }
             if win_is_minimized(&win) {
                 with_state(|s| s.was_minimized = true);
                 continue;
@@ -2986,16 +3461,26 @@ fn browser_host(op: &str, args: &serde_json::Value) -> Result<serde_json::Value,
     }
 }
 fn main() {
+    startup_trace("process-start");
+    let mut args=std::env::args_os().skip(1);
+    if args.next().as_deref()==Some(std::ffi::OsStr::new("--check-voice-session")) {
+        let Some(dir)=args.next() else {std::process::exit(2)};
+        let online=args.next().as_deref()==Some(std::ffi::OsStr::new("--youtube"));
+        if let Err(e)=voice_probe::run(PathBuf::from(dir),online){eprintln!("{e}");std::process::exit(1)}
+        return
+    }
     // CLI first: `damar status|chat|doctor` must work while the GUI
     // instance is already running (single-instance would swallow it).
     if let Some(code) = damar_core::cli_maybe_run() {
         std::process::exit(code);
     }
+    startup_trace("cli-dispatch-complete");
     // Single instance first (Electron): a second shell raises the
     // existing window and exits without touching Core or the port.
     if !acquire_single_instance() {
         return;
     }
+    startup_trace("single-instance-acquired");
     // If the Core port is taken, another Damar Rust instance is already
     // serving it. Reuse it instead of crashing the shell; the original
     // Electron launcher refusing to start was a recurring owner-facing
@@ -3011,6 +3496,7 @@ fn main() {
             (port, false)
         }
     };
+    startup_trace("core-listener-started");
     with_state(|s| {
         s.port = port;
         s.owns_core = owns_core;
@@ -3031,6 +3517,7 @@ fn main() {
                 presence_message,
                 notch_window,
                 shell_sync_window_state,
+                shell_raise_presence,
                 shell_set_ignore_mouse,
                 shell_set_hit_regions,
                 shell_set_focusable,
@@ -3093,6 +3580,14 @@ fn main() {
                 let handle = app.handle().clone();
                 browser_host::init(&handle);
                 damar_core::browser_panel::set_host(browser_host::host);
+                startup_trace("tauri-setup-entered");
+                let profile_dir = presence_profile_dir();
+                if let Err(e) = std::fs::create_dir_all(&profile_dir) {
+                    startup_trace("presence-profile-create-failed");
+                    eprintln!("Damar Presence profile unavailable: {e}");
+                    return Err(e.into());
+                }
+                startup_trace("presence-profile-ready");
                 // Full Presence starts at the Electron full work area, never
                 // always-on-top.
                 let (wa_x, wa_y, wa_w, wa_h) = work_area_physical(None);
@@ -3123,9 +3618,23 @@ fn main() {
                 .always_on_top(false)
                 .skip_taskbar(true)
                 .focusable(true);
+                // WebView2 occlusion throttling froze CCTV video and
+                // timers whenever another window covered Presence.
+                // Presence is a resident agent surface: keep its
+                // renderer and media running while occluded. Z-order
+                // policy above still keeps it behind the owner's
+                // focused window except during an explicit show lease.
+                #[cfg(windows)]
+                let presence = presence.additional_browser_args(
+                    "--disable-features=CalculateNativeWinOcclusion \
+                     --disable-backgrounding-occluded-windows \
+                     --disable-renderer-backgrounding \
+                     --disable-background-timer-throttling",
+                );
                 #[cfg(windows)]
                 let presence = presence.drag_and_drop(true);
                 let presence = presence
+                .data_directory(profile_dir.clone())
                 .initialization_script(bridge_js.clone())
                 .on_navigation(move |target| {
                     // Electron will-navigate: the surface never
@@ -3154,47 +3663,77 @@ fn main() {
                 })
                 .visible(true)
                 .build()?;
+                startup_trace("presence-window-built");
                 // Preserve Tao’s transparent DWM surface. Clearing effects on resize
                 // can leave an opaque bitmap the size of the previous dock.
                 install_hit_test(&presence);
-                install_mic_gate(&presence, allowed_origin.clone());
-                // Exact logical work-area bounds now that scale is known.
-                sync_surface(&handle, SurfaceMode::Full, None, Some(false));
+                startup_trace("presence-window-visible");
 
-                // Dedicated drop target, hidden until an external drag
-                // needs it (Electron ensureDropWin geometry).
-                let wa = work_area_logical(&presence);
-                let drop_window = tauri::WebviewWindowBuilder::new(
-                    app,
-                    "drop",
-                    tauri::WebviewUrl::External(drop_url.parse().expect("drop url")),
-                )
-                .title("Damar drop target")
-                .inner_size(280.0, 130.0)
-                .position((wa.x + wa.width / 2.0 - 140.0).round(), wa.y)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .focusable(false)
-                .resizable(false);
-                #[cfg(windows)]
-                let drop_window = drop_window.drag_and_drop(true);
-                drop_window
-                .on_navigation(|target| {
-                    let text = target.as_str();
-                    text.starts_with("http://127.0.0.1:") || text == "about:blank"
-                })
-                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-                .visible(false)
-                .build()?;
+                // Keep optional startup work out of setup's synchronous path.
+                // The event loop can paint Presence before the secondary
+                // WebView, permission hook, tray, or background workers run.
+                let deferred_handle = handle.clone();
+                let deferred_presence = presence.clone();
+                let deferred_allowed_origin = allowed_origin.clone();
+                let deferred_drop_url = drop_url.clone();
+                let deferred_profile_dir = profile_dir.clone();
+                if let Err(e) = handle.run_on_main_thread(move || {
+                    startup_trace("deferred-initialization-started");
+                    install_mic_gate(&deferred_presence, deferred_allowed_origin);
+                    sync_surface(&deferred_handle, SurfaceMode::Full, None, Some(false));
 
-                build_tray(&handle);
-                spawn_sensor(handle.clone());
-                spawn_core_state_poll(handle.clone());
-                spawn_raise_listener(handle.clone());
-                spawn_hotkey(handle);
+                    let drop_result = (|| -> tauri::Result<()> {
+                        let wa = work_area_logical(&deferred_presence);
+                        let drop_window = tauri::WebviewWindowBuilder::new(
+                            &deferred_handle,
+                            "drop",
+                            tauri::WebviewUrl::External(
+                                deferred_drop_url.parse().expect("drop url"),
+                            ),
+                        )
+                        .title("Damar drop target")
+                        .inner_size(280.0, 130.0)
+                        .position((wa.x + wa.width / 2.0 - 140.0).round(), wa.y)
+                        .decorations(false)
+                        .transparent(true)
+                        .shadow(false)
+                        .always_on_top(true)
+                        .skip_taskbar(true)
+                        .focusable(false)
+                        .resizable(false)
+                        .data_directory(deferred_profile_dir);
+                        #[cfg(windows)]
+                        let drop_window = drop_window.drag_and_drop(true);
+                        drop_window
+                            .on_navigation(|target| {
+                                let text = target.as_str();
+                                text.starts_with("http://127.0.0.1:") || text == "about:blank"
+                            })
+                            .on_new_window(|_url, _features| {
+                                tauri::webview::NewWindowResponse::Deny
+                            })
+                            .visible(false)
+                            .build()?;
+                        Ok(())
+                    })();
+                    match drop_result {
+                        Ok(()) => startup_trace("drop-window-ready"),
+                        Err(e) => {
+                            startup_trace("drop-window-failed");
+                            eprintln!("Damar optional drop window unavailable: {e}");
+                        }
+                    }
+
+                    build_tray(&deferred_handle);
+                    spawn_sensor(deferred_handle.clone());
+                    spawn_core_state_poll(deferred_handle.clone());
+                    spawn_raise_listener(deferred_handle.clone());
+                    spawn_hotkey(deferred_handle);
+                    startup_trace("deferred-initialization-complete");
+                }) {
+                    startup_trace("deferred-initialization-dispatch-failed");
+                    eprintln!("Damar optional startup work could not be scheduled: {e}");
+                }
                 Ok(())
             })
             .build(tauri::generate_context!())
@@ -3236,6 +3775,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_decisions_are_individual_even_in_the_same_minute() {
+        let mut seen = HashMap::new();
+        for action in ["speaker-check", "wake-candidate", "wake-slap"] {
+            assert!(should_log_transition(&mut seen, action, "", 1_000));
+            assert!(should_log_transition(&mut seen, action, "", 1_100));
+        }
+        assert!(seen.is_empty());
+        assert!(should_log_transition(&mut seen, "card-click", "home", 1_000));
+        assert!(!should_log_transition(&mut seen, "card-click", "home", 1_100));
+        assert!(should_log_transition(&mut seen, "card-click", "other", 1_100));
+        assert!(should_log_transition(&mut seen, "card-click", "home", 61_000));
+    }
 
     #[test]
     fn cli_is_headless_unless_owner_asks_for_a_terminal() {
@@ -3305,6 +3858,50 @@ mod tests {
     }
 
     #[test]
+    fn explicit_show_lease_expires_and_cancels() {
+        cancel_explicit_show();
+        assert!(!explicit_show_active());
+        with_state(|s| {
+            s.explicit_show_started = Some(std::time::Instant::now());
+            s.explicit_show_until =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        });
+        assert!(explicit_show_active());
+        cancel_explicit_show();
+        assert!(!explicit_show_active());
+        with_state(|s| {
+            s.explicit_show_until =
+                Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        });
+        assert!(!explicit_show_active());
+    }
+
+    #[test]
+    fn full_surface_yields_to_a_foreground_window() {
+        assert!(full_must_yield_to_foreground(SurfaceMode::Full, 100, 200, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::Full, 100, 200, false));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::Full, 100, 100, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::StandbyOrb, 100, 200, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::Notch, 100, 200, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::CollapsedOrb, 100, 200, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::Full, 0, 200, true));
+        assert!(!full_must_yield_to_foreground(SurfaceMode::Full, 100, 0, true));
+    }
+
+    #[test]
+    fn topmost_only_for_orb_and_notch() {
+        assert!(!surface_wants_topmost(SurfaceMode::Full, false, false));
+        // A stale standby flag from the renderer must never make Full topmost.
+        assert!(!surface_wants_topmost(SurfaceMode::Full, true, false));
+        assert!(!surface_wants_topmost(SurfaceMode::CollapsedOrb, true, false));
+        assert!(surface_wants_topmost(SurfaceMode::StandbyOrb, true, false));
+        assert!(surface_wants_topmost(SurfaceMode::Notch, true, false));
+        assert!(!surface_wants_topmost(SurfaceMode::StandbyOrb, true, true));
+        assert!(!surface_wants_topmost(SurfaceMode::Notch, true, true));
+        assert!(!surface_wants_topmost(SurfaceMode::StandbyOrb, false, false));
+    }
+
+    #[test]
     fn surface_modes_accept_every_renderer_mode() {
         for mode in ["full", "collapsed-orb", "standby-orb", "notch"] {
             assert!(SurfaceMode::parse(mode).is_some(), "{mode}");
@@ -3357,6 +3954,44 @@ mod tests {
         assert!(should_pass_pointer(&s, (-540, 297)));
         s.watch_override = true;
         assert!(!should_pass_pointer(&s, (-540, 297)));
+    }
+
+    #[test]
+    fn full_surface_is_interactive_without_hit_shapes_even_when_renderer_ignores() {
+        let mut s = ShellState::default();
+        s.mode = SurfaceMode::Full;
+        s.renderer_ignore = true;
+        s.click_through = true;
+        s.hit_shapes = Arc::new(Vec::new());
+        assert!(!should_pass_pointer(&s, (10, 10)));
+        assert!(!should_pass_pointer_in(&s, (10, 10), (-100, 50, 400, 300), 2.0));
+        s.watch_override = true;
+        assert!(!should_pass_pointer(&s, (10, 10)));
+    }
+
+    #[test]
+    fn standby_surface_honors_renderer_ignore_without_shapes() {
+        let mut s = ShellState::default();
+        s.mode = SurfaceMode::StandbyOrb;
+        s.hit_shapes = Arc::new(Vec::new());
+        s.renderer_ignore = true;
+        assert!(should_pass_pointer(&s, (10, 10)));
+        s.renderer_ignore = false;
+        assert!(!should_pass_pointer(&s, (10, 10)));
+        s.renderer_ignore = true;
+        s.mouse_down = true;
+        s.click_through = false;
+        assert!(!should_pass_pointer(&s, (10, 10)));
+    }
+
+    #[test]
+    fn pointer_decision_accepts_fresh_physical_geometry() {
+        let mut s = ShellState::default();
+        s.hit_rect = (0, 0, 100, 100);
+        s.hit_scale = 1.0;
+        s.hit_shapes = Arc::new(vec![HitShape::Ellipse { cx: 100.0, cy: 100.0, rx: 20.0, ry: 20.0 }]);
+        assert!(!should_pass_pointer_in(&s, (300, 300), (100, 100, 800, 600), 2.0));
+        assert!(should_pass_pointer_in(&s, (250, 300), (100, 100, 800, 600), 2.0));
     }
 
     #[test]
@@ -3421,9 +4056,9 @@ mod tests {
         for name in [
             "setIgnoreMouse", "setStandbyMode", "setWindowState", "setFocusable",
             "logModeTransition", "windowControl", "navigateSurface", "launchCli",
-            "runtimeRequest", "getPresence", "ensureCore", "getNotchModel",
+            "runtimeRequest", "runtimeStream", "getPresence", "ensureCore", "getNotchModel",
             "decidePermission", "councilAction", "pickFolder", "mediaControl",
-            "synthesizeVoice", "transcribeVoice", "dropFiles", "setDropArm",
+            "synthesizeVoice", "transcribeVoice", "voicePrewarm", "dropFiles", "setDropArm",
             "onDropHover", "onDropResult", "onDropMove", "onDropClick",
             "saveOnboarding", "connectProvider", "providerPicker", "oauthStart",
             "oauthWait", "onboardingChat", "onPresence",

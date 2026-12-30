@@ -5,7 +5,7 @@ const contracts=Object.freeze({
  plugins:Object.freeze({route:'/api/v1/console/plugins',operation:'list'}),
  tools:Object.freeze({route:'/api/v1/console/tools',operation:'list'}),
  agents:Object.freeze({route:'/api/v1/console/agents',operation:'list'}),
- skills:Object.freeze({route:null,operation:'list'}),
+ skills:Object.freeze({route:'/api/r9/skills',operation:'list'}),
  safety:Object.freeze({route:'/api/v1/console/safety',operation:'status'}),
  memory:Object.freeze({route:'/api/v1/console/memory/stats',operation:'stats'}),
  context:Object.freeze({route:'/api/v1/console/context',operation:'status'}),
@@ -37,20 +37,24 @@ function project(namespace,body){
  if(namespace==='agents'){
   const {agents}=body.data;
   if(!Array.isArray(agents)||agents.length>128)throw Error('UNRECOGNIZED_CORE_CATALOG');
-  const pandawa=agents.filter(row=>typeof row?.entityId==='string'&&row.entityId.startsWith('pandawa:'));
+  const pandawaIds=new Set(['werkudara','sadewa','puntadewa','nakula','janaka']);
+  const pandawa=agents.filter(row=>(typeof row?.entityId==='string'&&row.entityId.startsWith('pandawa:'))||pandawaIds.has(row?.id));
   return {agents:pandawa.map(row=>{
-    if(!/^pandawa:[a-z][a-z0-9_-]{0,63}$/.test(row.entityId)||typeof row.id!=='string'||!safeId(row.id)||
-       !safeLabel(row.label)||typeof row.online!=='boolean')throw Error('UNRECOGNIZED_CORE_CATALOG');
-   return {id:row.id,entityId:row.entityId,label:row.label.trim(),state:row.online?'ONLINE':'OFFLINE'};
+    if(typeof row.id!=='string'||!safeId(row.id)||!safeLabel(row.label)||typeof row.online!=='boolean')throw Error('UNRECOGNIZED_CORE_CATALOG');
+   return {id:row.id,entityId:row.entityId||('pandawa:'+row.id),label:row.label.trim(),state:row.online?'ONLINE':'OFFLINE',...(safeLabel(row.model)?{model:row.model.trim()}:{})};
   })};
  }
  if(namespace==='mcp'){
-  const {servers,clients,server}=body.data;
-  if(!Array.isArray(servers)||servers.length>1024||!count(clients?.running)||!count(clients?.bridged)||!count(server?.exposed)||!count(server?.total)||server.exposed>server.total||typeof server.destructiveHidden!=='boolean')throw Error('UNRECOGNIZED_CORE_CATALOG');
-  return {server:{exposed:server.exposed,total:server.total,destructiveHidden:server.destructiveHidden},clients:{running:clients.running,bridged:clients.bridged},servers:servers.map(row=>{
-   if(!safeId(row?.id)||typeof row.online!=='boolean'||!count(row.tools))throw Error('UNRECOGNIZED_CORE_CATALOG');
-   return {id:row.id,online:row.online,tools:row.tools};
-  })};
+  const {servers,clients,server,total}=body.data;
+  if(!Array.isArray(servers)||servers.length>1024)throw Error('UNRECOGNIZED_CORE_CATALOG');
+  const mapped=servers.map(row=>{
+   const tools=Array.isArray(row?.tools)?row.tools.length:row?.tools;
+   const online=typeof row?.online==='boolean'?row.online:row?.running===true;
+   if(!safeId(row?.id)||!count(tools))throw Error('UNRECOGNIZED_CORE_CATALOG');
+   return {id:row.id,online,tools};
+  });
+  const running=mapped.filter(s=>s.online).length;
+  return {total:count(total)?total:mapped.length,server:{exposed:mapped.reduce((a,s)=>a+s.tools,0),total:mapped.reduce((a,s)=>a+s.tools,0),destructiveHidden:false},clients:{running:count(clients?.running)?clients.running:running,bridged:count(clients?.bridged)?clients.bridged:0},servers:mapped};
  }
  // Counts and states only: host names, database paths, URLs and personal rows are never projected.
  if(namespace==='safety'){
@@ -65,6 +69,17 @@ function project(namespace,body){
   const d=body.data;if(!d.ai||typeof d.ai!=='object')throw Error('UNRECOGNIZED_CORE_CATALOG');
   const agents=Array.isArray(d.agents?.agents)?d.agents.agents:[];
   return {provider:safeLabel(d.ai.platform)?d.ai.platform.trim():'UNKNOWN',model:safeLabel(d.ai.model)?d.ai.model.trim():'UNKNOWN',memory:{memories:count(d.memory?.memories)?d.memory.memories:null,entities:count(d.memory?.entities)?d.memory.entities:null},integrations:{total:count(d.integrations?.total)?d.integrations.total:null,online:count(d.integrations?.online)?d.integrations.online:null},agentsOnline:agents.filter(a=>a?.online===true).length,contextWindowOccupancy:'UNAVAILABLE_NOT_REPORTED_BY_CORE'};
+ }
+ if(namespace==='skills'){
+  const {total,counts,items}=body.data;
+  if(!count(total)||!counts||!count(counts.owner)||!count(counts.builtin)||!count(counts.local)||!Array.isArray(items)||items.length>1000||total<items.length)throw Error('UNRECOGNIZED_CORE_CATALOG');
+  const skills=items.map(row=>{
+   const origin=['builtin','local','profile','workspace'].includes(row?.origin)?row.origin:(row?.source==='builtin'||row?.source==='bundled'?'builtin':row?.source==='local'?'local':'builtin');
+   const name=typeof row?.name==='string'?row.name.replace(/^'+|'+$/g,''):row?.name;
+   if(!safeId(name)||typeof row.enabled!=='boolean')throw Error('UNRECOGNIZED_CORE_CATALOG');
+   return {name,origin,enabled:row.enabled};
+  });
+  return {total,counts:{owner:counts.owner,builtin:counts.builtin,local:counts.local},skills};
  }
  throw Error('CORE_CATALOG_CONTRACT_ABSENT');
 }

@@ -76,6 +76,10 @@ function rewriteFramingHeaders(headers) {
     if (/script-src/.test(csp) && !/script-src[^;]*'unsafe-inline'/.test(csp)) {
       csp = csp.replace(/script-src/, "script-src 'unsafe-inline'");
     }
+    // Iframe Mata Dewa polling pending action dan ack langsung ke Core.
+    if (/connect-src/.test(csp) && !/connect-src[^;]*http:\/\/127\.0\.0\.1:29623/.test(csp)) {
+      csp = csp.replace(/connect-src/, 'connect-src http://127.0.0.1:29623');
+    }
     out['content-security-policy'] = csp;
   }
   return out;
@@ -681,12 +685,20 @@ function toCartesian(v,lng,lat,h){
   }
   return null;
 }
-function flyTo(lng,lat,h){
+function flyTo(lng,lat,h,instant){
   var v=getViewer();
   if(!v||!v.camera||typeof v.camera.flyTo!=='function')return;
   var dest=toCartesian(v,lng,lat,h||12000);
   if(!dest)return;
-  try{v.camera.flyTo({destination:dest,duration:1.15});reqRender(v);}catch(e){}
+  try{
+    // Aksi perintah (instant) selalu setView langsung: animasi flyTo
+    // tertahan saat Presence di belakang jendela lain dan membuat ack
+    // menunggu belasan detik. Klik manual tetap animasi halus.
+    if((instant||document.hidden)&&typeof v.camera.setView==='function')v.camera.setView({destination:dest});
+    else if(instant)v.camera.flyTo({destination:dest,duration:0});
+    else v.camera.flyTo({destination:dest,duration:1.15});
+    reqRender(v);
+  }catch(e){}
 }
 function readStore(){
   try{
@@ -4108,6 +4120,10 @@ function setRowLayer(rowId){
 }
 function applyIntent(text){
  var t=String(text||'').toLowerCase();var city=findCity(text);var acted=[];
+ var coord=/(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)/.exec(String(text||''));
+ if(coord&&Math.abs(Number(coord[1]))<=90&&Math.abs(Number(coord[2]))<=180){
+  city={name:'Koordinat '+coord[1]+', '+coord[2],lat:Number(coord[1]),lng:Number(coord[2])};
+ }
  LAYERS.forEach(function(L){
   if(!L.keys.some(function(k){return t.indexOf(k)>=0;}))return;
   if(L.gev&&window.__gevLayers){window.__gevLayers.setOn(L.gev,true);acted.push(L.label);}
@@ -4118,7 +4134,7 @@ function applyIntent(text){
      var tx=(rows[i].textContent||'').toLowerCase();
      if(L.upstream.some(function(k){return tx.indexOf(k)>=0;})){var b=rows[i].querySelector('.data-toggle-btn')||rows[i].querySelector('button');if(b)b.click();acted.push(L.label);break;}}}
  });
- if(city){fly(city);acted.push(city.name);}
+ if(city){fly(city,coord?1500:90000);acted.push(city.name);}
  return {city:city,acted:acted};
 }
 function stateFeed(id){var feeds=(window.__damarFeedStatus&&window.__damarFeedStatus.state.data&&window.__damarFeedStatus.state.data.feeds)||[];
@@ -4229,7 +4245,528 @@ function relabel(){
  if(head&&head.textContent.indexOf('DAMAR')<0)head.textContent='DAMAR';
 }
 function boot(){relabel();setInterval(relabel,2000);}
-window.__damarDock={ask:ask,voice:voice,applyIntent:applyIntent,findCity:findCity,showPanel:showPanel,openChat:openChat};
+
+var __uiSleepSeq=0,__uiSleepWait={},__uiSleepWorker=null;
+try{
+ __uiSleepWorker=new Worker(URL.createObjectURL(new Blob(['onmessage=function(e){var d=e.data;setTimeout(function(){postMessage(d.id);},d.ms);};'],{type:'text/javascript'})));
+ __uiSleepWorker.onmessage=function(e){var r=__uiSleepWait[e.data];if(r){delete __uiSleepWait[e.data];r();}};
+}catch(e){__uiSleepWorker=null;}
+function uiSleep(ms){
+ // Timer iframe tersembunyi di-throttle WebView2 sampai belasan detik;
+ // worker timer tidak ikut tertahan sehingga ack tidak timeout.
+ if(__uiSleepWorker)return new Promise(function(r){var id=++__uiSleepSeq;__uiSleepWait[id]=r;__uiSleepWorker.postMessage({id:id,ms:ms});});
+ return new Promise(function(r){setTimeout(r,ms);});
+}
+function uiViewer(){try{return window.__godsEyeView&&window.__godsEyeView.viewer||null;}catch(e){return null;}}
+function uiCamera(){
+ var v=uiViewer(); if(!v||!v.camera||!v.camera.positionCartographic)return null;
+ var c=v.camera.positionCartographic;
+ return {lat:c.latitude*180/Math.PI,lng:c.longitude*180/Math.PI,height:c.height,
+  heading:v.camera.heading,pitch:v.camera.pitch,roll:v.camera.roll};
+}
+function uiVisible(el){
+ if(!el||el.disabled||el.getAttribute('aria-disabled')==='true')return false;
+ var r=el.getBoundingClientRect(),st=getComputedStyle(el);
+ return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden'&&st.opacity!=='0';
+}
+function uiLabel(el){
+ return [el.innerText,el.textContent,el.getAttribute('aria-label'),el.getAttribute('title'),
+  el.getAttribute('placeholder'),el.id,el.dataset&&el.dataset.layerId,el.dataset&&el.dataset.feedId,
+  el.type!=='password'?el.value:''].filter(Boolean).join(' ').replace(/\s+/g,' ').trim().slice(0,220);
+}
+function uiInventory(limit){
+ var out=[],els=document.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-layer-id],[data-feed-id],details>summary');
+ for(var i=0;i<els.length&&out.length<(limit||80);i++){
+  var el=els[i]; if(!uiVisible(el))continue;
+  out.push({tag:el.tagName.toLowerCase(),type:el.type||null,label:uiLabel(el),id:el.id||null,
+   ariaLabel:el.getAttribute('aria-label'),placeholder:el.getAttribute('placeholder'),
+   dataLayerId:el.dataset&&el.dataset.layerId||null,dataFeedId:el.dataset&&el.dataset.feedId||null,
+   checked:typeof el.checked==='boolean'?el.checked:null,
+   ariaPressed:el.getAttribute('aria-pressed'),ariaExpanded:el.getAttribute('aria-expanded'),
+   value:el.type==='password'?'[redacted]':(typeof el.value==='string'?el.value.slice(0,120):null)});
+ }
+ return out;
+}
+function uiUpstreamRow(L){
+ var rows=document.querySelectorAll('#data-toggles .data-toggle-row');
+ for(var i=0;i<rows.length;i++){
+  if(rows[i].closest&&rows[i].closest('#damar-id-layers'))continue;
+  var tx=(rows[i].textContent||'').toLowerCase();
+  if(L.upstream.some(function(k){return tx.indexOf(k)>=0;}))return rows[i];
+ }
+ return null;
+}
+function uiLayerState(){
+ return LAYERS.map(function(L){
+  var on=null,row=null,btn=null;
+  if(L.row){row=document.querySelector('[data-layer-id="'+L.row+'"]');btn=row&&row.querySelector('.data-toggle-btn');
+   on=btn?(btn.getAttribute('aria-pressed')==='true'||(/live|aktif|segar|statis/i.test(btn.textContent||'')&&!/nonaktif/i.test(btn.textContent||''))):null;}
+  else if(L.feed){var f=stateFeed(L.feed);on=f&&window.__damarFeedStatus?window.__damarFeedStatus.layerIsOn(f):null;}
+  else if(L.gev){on=window.__gevLayers?window.__gevLayers.isOn(L.gev):null;}
+  else if(L.upstream){row=uiUpstreamRow(L);btn=row&&(row.querySelector('.data-toggle-btn')||row.querySelector('button'));
+   on=btn?(btn.getAttribute('aria-pressed')==='true'||btn.classList.contains('active')||btn.classList.contains('on')||(/live|aktif|segar|statis|on/i.test(btn.textContent||'')&&!/nonaktif|off/i.test(btn.textContent||''))):null;}
+  return {label:L.label,row:L.row||null,feed:L.feed||null,gev:L.gev||null,on:on,
+   buttonText:btn?String(btn.textContent||'').trim().slice(0,80):null,
+   ariaPressed:btn?btn.getAttribute('aria-pressed'):null,
+   className:btn?String(btn.className||'').slice(0,120):null};
+ });
+}
+function uiState(extra){
+ var cam=uiCamera();
+ if(cam&&!window.__damarUiInitialCamera)window.__damarUiInitialCamera=cam;
+ var out={surface:'matadewa',workspace:'matadewa',view:null,camera:cam,
+  initialCamera:window.__damarUiInitialCamera||null,layers:uiLayerState(),
+  searchValue:(document.getElementById('gev-omnibar-input')||{}).value||'',location:window.__damarMataLocation||null,
+  chatOpen:Boolean(document.getElementById('gev-chat-panel')&&!document.getElementById('gev-chat-panel').hidden),
+  title:document.title||''};
+ if(extra)for(var k in extra)out[k]=extra[k];
+ return out;
+}
+function uiStage(action,stage){try{fetch('/damar-data/ui-stage',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({id:action&&action.id,stage:stage,at:Date.now()}),cache:'no-store'}).catch(function(){});}catch(e){}}
+function uiAck(action,ok,state,error){
+ if(window.__damarUiExecuting)delete window.__damarUiExecuting[action.id];
+ var st=state||uiState(); if(st&&typeof st==='object'){st.workspace='matadewa';st.surface='matadewa';}
+ var ack={id:action.id,ok:Boolean(ok),final:true,surface:'matadewa',workspace:'matadewa',state:st,error:error||null,at:Date.now()};
+ window.__damarLastUiAck=ack;
+ try{window.parent.postMessage({type:'damar-ui-ack',ack:ack},'*');}catch(e){}
+ try{fetch('/damar-data/ui-ack',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(ack),cache:'no-store'}).catch(function(){});}catch(e){}
+ return ok;
+}
+function uiFind(target,selector){
+ if(selector){try{var d=document.querySelector(selector);if(d&&uiVisible(d))return d;}catch(e){}return null;}
+ var want=String(target||'').trim().toLowerCase(); if(!want)return null;
+ var els=document.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-layer-id],[data-feed-id],details>summary,[aria-label],[placeholder]');
+ var best=null,bestScore=-1;
+ for(var i=0;i<els.length;i++){
+  var el=els[i]; if(!uiVisible(el))continue;
+  var label=uiLabel(el).toLowerCase();
+  var exact=[el.id,el.dataset&&el.dataset.layerId,el.dataset&&el.dataset.feedId,el.getAttribute('aria-label'),el.getAttribute('placeholder')]
+   .filter(Boolean).map(function(x){return String(x).toLowerCase();});
+  var score=exact.indexOf(want)>=0?100:label===want?95:label.indexOf(want)===0?80:label.indexOf(want)>=0?60:-1;
+  if(score>bestScore){best=el;bestScore=score;}
+ }
+ return bestScore>=0?best:null;
+}
+function uiElState(el){
+ if(!el)return null;
+ return {label:uiLabel(el),tag:el.tagName.toLowerCase(),type:el.type||null,id:el.id||null,
+  dataLayerId:el.dataset&&el.dataset.layerId||null,dataFeedId:el.dataset&&el.dataset.feedId||null,
+  checked:typeof el.checked==='boolean'?el.checked:null,
+  ariaPressed:el.getAttribute('aria-pressed'),ariaExpanded:el.getAttribute('aria-expanded'),
+  className:String(el.className||'').slice(0,160),
+  value:el.type==='password'?'[redacted]':(typeof el.value==='string'?el.value.slice(0,160):null),
+  text:String(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,220)};
+}
+async function uiFly(lat,lng,height){
+ // Viewer Cesium bisa belum siap beberapa detik sesudah iframe dibuat
+ // (restart/workspace pertama): tunggu sampai 12 detik, bukan 2.
+ for(var i=0;i<48;i++){
+  if(window.__damarUnify&&uiCamera())break;
+  await uiSleep(250);
+ }
+ if(!window.__damarUnify||!uiCamera())return false;
+ var near=function(){var cam=uiCamera();return Boolean(cam&&Math.abs(cam.lat-lat)<0.08&&Math.abs(cam.lng-lng)<0.08);};
+ for(var attempt=0;attempt<6;attempt++){
+  window.__damarUnify.flyTo(lng,lat,height,true);
+  if(near())return true;
+  await uiSleep(300);
+  if(near())return true;
+ }
+ return near();
+}
+function uiLayerFor(text){
+ var t=String(text||'').toLowerCase();
+ for(var i=0;i<LAYERS.length;i++){
+  var L=LAYERS[i];
+  if(t===String(L.label).toLowerCase()||t===L.row||t===L.feed||t===L.gev||L.keys.some(function(k){return t.indexOf(k)>=0;}))return L;
+ }
+ return null;
+}
+async function executeDamarUi(action){
+ if(!action||!action.id)return false;
+ if(window.__damarUiExecuting&&Date.now()-(window.__damarUiExecuting[action.id]||0)<120000)return true;
+ if(window.__damarLastUiAck&&window.__damarLastUiAck.id===action.id){
+  try{window.parent.postMessage({type:'damar-ui-ack',ack:window.__damarLastUiAck},'*');}catch(e){}
+  return true;
+ }
+ window.__damarUiExecuting=window.__damarUiExecuting||{};window.__damarUiExecuting[action.id]=Date.now();
+ var operation=String(action.operation||'state').toLowerCase(); uiStage(action,'execute:'+operation);
+ var oldCctv=document.getElementById('damar-cctv-panel');
+ if(oldCctv&&(operation==='location'||operation==='cctv')){try{if(oldCctv._hls)oldCctv._hls.destroy();var ov=oldCctv.querySelector('video');if(ov){ov.pause();ov.removeAttribute('src');ov.load();}}catch(e){}oldCctv.remove();}
+ var target=String(action.target||''),value=String(action.value||'');
+ var before=uiState({operation:operation});
+ try{
+
+  if(operation==='location'){
+   var mata=action.mata||{},place=mata.place||{};
+   var lat=Number(place.lat),lng=Number(place.lon!=null?place.lon:place.lng);
+   if(!Number.isFinite(lat)||!Number.isFinite(lng))return uiAck(action,false,uiState({operation:operation,before:before,place:place}),'LOCATION_COORDS_MISSING');
+   var input=document.getElementById('gev-omnibar-input');
+   var label=String(place.name||'Titik tujuan');
+   if(input){input.value=label+' ('+lat.toFixed(6)+', '+lng.toFixed(6)+')';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+   uiStage(action,'fly-start'); var flew=await uiFly(lat,lng,6000); uiStage(action,'fly-end:'+flew);
+   var cam=uiCamera();
+   var close=Boolean(cam&&Math.abs(cam.lat-lat)<0.02&&Math.abs(cam.lng-lng)<0.02);
+   var old=document.getElementById('damar-location-panel');if(old)old.remove();
+   var panel=document.createElement('aside');panel.id='damar-location-panel';
+   panel.setAttribute('style','position:fixed;top:64px;right:14px;width:340px;max-width:42vw;z-index:99999;background:rgba(14,13,18,.94);border:1px solid rgba(212,175,55,.55);border-radius:14px;color:#faf6ee;padding:12px;font:13px system-ui;box-shadow:0 18px 50px rgba(0,0,0,.5)');
+   panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong style="color:#e5c158">'+esc(label)+'</strong><button id="damar-location-close" title="Tutup" style="background:none;border:1px solid rgba(212,175,55,.5);color:#e5c158;border-radius:8px;padding:2px 8px;cursor:pointer">Tutup</button></div>'+
+    '<div style="margin-top:8px;line-height:1.55">Koordinat: '+lat.toFixed(6)+', '+lng.toFixed(6)+'<br>Sumber: '+esc(mata.source||place.via||'geocode')+
+    (place.sourceUrl?'<br><a style="color:#e5c158" href="'+esc(place.sourceUrl)+'" target="_blank" rel="noreferrer">Sumber lokasi</a>':'')+
+    (mata.watchpoint_saved?'<br>Titik pantau tersimpan.':'')+'</div>';
+   document.body.appendChild(panel);
+   panel.querySelector('#damar-location-close').onclick=function(){panel.remove();};
+   window.__damarMataLocation={name:label,lat:lat,lng:lng,source:mata.source||place.via||null,sourceUrl:place.sourceUrl||null,watchpointSaved:Boolean(mata.watchpoint_saved),at:Date.now()};
+   return uiAck(action,close,uiState({operation:operation,before:before,place:place,target:{lat:lat,lng:lng},globe:cam,flew:flew,panel:true,watchpointSaved:Boolean(mata.watchpoint_saved)}),close?null:'LOCATION_CAMERA_UNVERIFIED');
+  }
+  if(operation==='cctv'){
+          var mata = action.mata || {};
+          var place = mata.place || {};
+          // Kandidat: kamera publik resmi terdekat berurutan dari query
+          // (mata.cameras), bukan cuma yang pertama. Bila feed kamera
+          // pertama stalled, fallback otomatis ke berikutnya yang benar
+          // playing; panel dan ack selalu menyebut kamera yang akhirnya
+          // tampil beserta sumber dan jarak aslinya.
+          var candidates = [];
+          var seenCam = {};
+          var rawCams = (mata.cameras && mata.cameras.length) ? mata.cameras
+            : (mata.camera ? [mata.camera] : []);
+          rawCams.forEach(function (c) {
+            if (!c) return;
+            var key = String(c.id || c.url || c.name || '');
+            if (seenCam[key]) return;
+            seenCam[key] = 1;
+            candidates.push(c);
+          });
+          if (!candidates.length) return uiAck(action, false, uiState({operation:operation,before:before,cctv:'none',place:place}), 'CCTV_NONE_NEARBY');
+          var nearestCam = candidates[0];
+          // Probe BANDWIDTH playlist tiap kandidat resmi terdekat, lalu
+          // coba rendition paling ringan dulu: di jaringan lambat kamera
+          // 1080p 4,5 Mbps tidak akan pernah mengejar jendela live,
+          // sedangkan kamera 640x480 sekitar 0,6 Mbps berpeluang playing.
+          // Urutan jarak tetap dicatat di ack attempts dan panel selalu
+          // menyebut jarak asli kamera yang tampil.
+          try {
+            await Promise.all(candidates.slice(0, 8).map(async function (c) {
+              c._bw = null;
+              if (!c.url) return;
+              try {
+                var ctl = ('AbortController' in window) ? new AbortController() : null;
+                var tm = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
+                var resp = await fetch('http://127.0.0.1:5199/api/cctv/hls?u=' + encodeURIComponent(c.url), ctl ? {signal: ctl.signal, cache: 'no-store'} : {cache: 'no-store'});
+                if (tm) clearTimeout(tm);
+                var txt = await resp.text();
+                if (!resp.ok || txt.indexOf('#EXTM3U') !== 0) { c._dead = true; return; }
+                var m = txt.match(/BANDWIDTH=(\\d+)/g);
+                if (m && m.length) c._bw = Math.min.apply(null, m.map(function (x) { return Number(x.split('=')[1]); }));
+              } catch (e) {}
+            }));
+            candidates = candidates.slice(0, 8).sort(function (a, b) {
+              if (!!a._dead !== !!b._dead) return a._dead ? 1 : -1;
+              var aLow = a._bw != null && a._bw < 350000, bLow = b._bw != null && b._bw < 350000;
+              if (aLow !== bLow) return aLow ? 1 : -1;
+              var av = a._bw == null ? Number.MAX_SAFE_INTEGER : a._bw;
+              var bv = b._bw == null ? Number.MAX_SAFE_INTEGER : b._bw;
+              return av - bv;
+            }).concat(candidates.slice(8));
+          } catch (e) {}
+          var dirs = ['utara','timur laut','timur','tenggara','selatan','barat daya','barat','barat laut'];
+          var old = document.getElementById('damar-cctv-panel'); if (old) { try { if (old._hls) old._hls.destroy(); } catch (e) {} old.remove(); }
+          var panel = document.createElement('aside');
+          panel.id = 'damar-cctv-panel';
+          panel.setAttribute('style', 'position:fixed;top:64px;right:14px;width:360px;max-width:42vw;z-index:99999;background:rgba(14,13,18,.94);border:1px solid rgba(212,175,55,.55);border-radius:14px;color:#faf6ee;padding:12px;font:13px system-ui;box-shadow:0 18px 50px rgba(0,0,0,.5)');
+          document.body.appendChild(panel);
+          var attempts = [];
+          var cam = candidates[0];
+          var feedState = 'loading';
+          var feedVerified = false;
+          var videoState = null;
+          var videoDelta = null;
+          var flew = false;
+          // Anggaran total: ack Core menunggu sampai 95 detik untuk CCTV.
+          // Kamera pertama dapat jatah penuh; yang tidak memberi data sama
+          // sekali diabort dini supaya fallback sempat dicoba.
+          var totalDeadline = Date.now() + 90000;
+          var maxAttempts = Math.min(candidates.length, 4);
+          for (var attemptIdx = 0; attemptIdx < maxAttempts && !feedVerified; attemptIdx++) {
+            cam = candidates[attemptIdx];
+            var lat = Number(cam.lat), lng = Number(cam.lon);
+            var dirName = dirs[Math.round(((cam.headingDeg || 0) % 360) / 45) % 8];
+            var isFallback = cam !== nearestCam;
+            uiStage(action,'cctv-fly-start:'+attemptIdx); flew = await uiFly(lat, lng, 900); uiStage(action,'cctv-fly-end:'+attemptIdx+':'+flew);
+            if (panel._hls) { try { panel._hls.destroy(); } catch (e) {} panel._hls = null; }
+            panel.innerHTML =
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong style="color:#e5c158">CCTV ' + esc(cam.name) + '</strong>' +
+              '<span><button id="damar-cctv-big" title="Perbesar" style="background:none;border:1px solid rgba(212,175,55,.5);color:#e5c158;border-radius:8px;padding:2px 8px;cursor:pointer">Perbesar</button> ' +
+              '<button id="damar-cctv-close" title="Tutup" style="background:none;border:1px solid rgba(212,175,55,.5);color:#e5c158;border-radius:8px;padding:2px 8px;cursor:pointer">Tutup</button></span></div>' +
+              '<video id="damar-cctv-video" autoplay muted playsinline controls style="width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;margin-top:10px"></video>' +
+              '<div id="damar-cctv-status" style="color:#a69d8e;margin-top:8px">' +
+              (isFallback
+                ? 'Kamera sebelumnya stalled, mencoba kamera publik resmi terdekat berikutnya...'
+                : 'Memuat siaran publik resmi...') + '</div>' +
+              '<div style="margin-top:8px;line-height:1.55">Sumber resmi: ' + esc(cam.credit || cam.provider) + '<br>' +
+              'Jarak dari ' + esc(place.name || 'titik tujuan') + ': ' + (cam.distanceKm != null ? Number(cam.distanceKm).toFixed(3) : '?') + ' km, arah pandang ke ' + dirName + ' (' + (cam.headingDeg != null ? cam.headingDeg : '?') + ' derajat)<br>' +
+              (isFallback ? 'Fallback dari: ' + esc(nearestCam.name) + ' (feed stalled)<br>' : '') +
+              'Koordinat kamera: ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '<br>' +
+              'Diperiksa: ' + esc(mata.queriedAt || '') + (cam.sourceUrl ? '<br><a style="color:#e5c158" href="' + esc(cam.sourceUrl) + '" target="_blank" rel="noreferrer">Halaman sumber</a>' : '') + '</div>';
+            var video = panel.querySelector('#damar-cctv-video');
+            var status = panel.querySelector('#damar-cctv-status');
+            feedState = 'loading'; feedVerified = false; videoState = null; videoDelta = null;
+            var setFeed = function (s, msg) { feedState = s; status.textContent = msg; panel.dataset.feed = s; };
+            var sampleVideo = function () {
+              var q = null;
+              try { q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; } catch (e) {}
+              var bufferedEnd = null;
+              try { if (video.buffered && video.buffered.length) bufferedEnd = video.buffered.end(video.buffered.length - 1); } catch (e) {}
+              return {readyState: video.readyState, currentTime: video.currentTime,
+                videoWidth: video.videoWidth, videoHeight: video.videoHeight,
+                paused: video.paused, ended: video.ended, bufferedEnd: bufferedEnd,
+                frames: q ? q.totalVideoFrames : (typeof video.webkitDecodedFrameCount === 'number' ? video.webkitDecodedFrameCount : null),
+                droppedFrames: q ? q.droppedVideoFrames : null,
+                networkState: video.networkState,
+                error: video.error ? String(video.error.code || video.error.message || 'error') : null,
+                at: Date.now()};
+            };
+            panel.querySelector('#damar-cctv-close').onclick = function () { try { if (panel._hls) panel._hls.destroy(); video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {} panel.remove(); };
+            panel.querySelector('#damar-cctv-big').onclick = function () {
+              if (panel.dataset.big === '1') { panel.dataset.big = '0'; panel.style.width = '360px'; panel.style.maxWidth = '42vw'; }
+              else { panel.dataset.big = '1'; panel.style.width = '68vw'; panel.style.maxWidth = '68vw'; }
+            };
+            if (cam.url) {
+              video.addEventListener('playing', function () { if (!feedVerified) status.textContent = 'Siaran mulai diputar, memverifikasi frame bergerak...'; });
+              video.addEventListener('canplay', function () { if (!feedVerified && feedState === 'loading') status.textContent = 'Siaran siap diputar, menunggu frame bergerak...'; });
+              video.addEventListener('waiting', function () { if (!feedVerified) status.textContent = 'Siaran menunggu data (buffering)...'; });
+              video.addEventListener('stalled', function () { if (!feedVerified) status.textContent = 'Siaran tersendat (stalled), menunggu frame...'; });
+              video.addEventListener('error', function () { if (!feedVerified) setFeed('error', 'Siaran tidak bisa diputar di panel ini, globe dan data kamera tetap ditampilkan apa adanya.'); }, true);
+            }
+            if (cam.url && /\\.m3u8(\\?|$)/i.test(cam.url)) {
+              var startHls = function () {
+                if (window.Hls && window.Hls.isSupported()) {
+                  // Rendition terendah dulu + timeout fragmen panjang:
+                  // jaringan lambat ke restreamer resmi membuat segmen
+                  // pertama tiba puluhan detik; timeout bawaan hls.js
+                  // 20 detik membunuh unduhan yang sebenarnya jalan.
+                  var hls = new window.Hls({ liveSyncDurationCount: 3, maxBufferLength: 30, maxMaxBufferLength: 60,
+                    capLevelToPlayerSize: true, startLevel: 0,
+                    abrEwmaDefaultEstimate: 200000,
+                    fragLoadingTimeOut: 90000, manifestLoadingTimeOut: 30000,
+                    levelLoadingTimeOut: 30000, fragLoadingMaxRetry: 2 });
+                  panel._hls = hls;
+                  hls.loadSource('http://127.0.0.1:5199/api/cctv/hls?u=' + encodeURIComponent(cam.url)); hls.attachMedia(video);
+                  hls.on(window.Hls.Events.MANIFEST_PARSED, function () { var pr2 = video.play(); if (pr2 && pr2.catch) pr2.catch(function () {}); });
+                  panel._hlsDiag = {manifest:false, frags:0, lastError:null}; hls.on(window.Hls.Events.MANIFEST_PARSED, function () { panel._hlsDiag.manifest = true; }); hls.on(window.Hls.Events.FRAG_LOADED, function () { panel._hlsDiag.frags++; }); hls.on(window.Hls.Events.ERROR, function (ev, data) { panel._hlsDiag.lastError = (data && (data.details || data.type)) + (data && data.fatal ? ':fatal' : ''); if (data && data.fatal) setFeed('error', 'Siaran HLS resmi gagal dimuat: ' + (data.details || data.type || 'fatal')); });
+                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                  video.src = cam.url; video.play().catch(function () {});
+                } else setFeed('error', 'Mesin video tidak mendukung HLS.');
+              };
+              if (window.Hls) startHls();
+              else {
+                var sc = document.createElement('script');
+                sc.src = '/assets/hls.min.js'; sc.onload = startHls;
+                sc.onerror = function () { setFeed('error', 'Pemutar HLS lokal gagal dimuat.'); };
+                document.head.appendChild(sc);
+              }
+            } else if (cam.url) {
+              video.src = cam.url;
+              var pr = video.play(); if (pr && pr.catch) pr.catch(function () { setFeed('blocked', 'Pemutaran otomatis tertahan, tekan tombol putar pada video.'); });
+            } else setFeed('none', 'Kamera ini tidak punya alamat siaran publik.');
+            if (cam.url) {
+              var attemptStart = Date.now();
+              // Jatah per kamera: kamera terakhir boleh memakai sisa
+              // anggaran; kamera awal diabort dini bila 7 detik tanpa
+              // data apa pun (readyState 0 dan buffer kosong).
+              var isLastAttempt = attemptIdx === maxAttempts - 1;
+              var attemptDeadline = isLastAttempt ? totalDeadline
+                : Math.min(totalDeadline, attemptStart + 40000);
+              while (!feedVerified && feedState !== 'error' && Date.now() < attemptDeadline) {
+                var s0 = sampleVideo();
+                if (s0.readyState >= 2 && s0.videoWidth > 0 && !s0.paused) {
+                  var remainMs = attemptDeadline - Date.now();
+                  if (remainMs < 700) break;
+                  await uiSleep(Math.min(2500, remainMs));
+                  var s1 = sampleVideo();
+                  videoState = s1;
+                  videoDelta = {currentTimeDelta: s1.currentTime - s0.currentTime,
+                    framesDelta: (s0.frames == null || s1.frames == null) ? null : s1.frames - s0.frames,
+                    sampleGapMs: s1.at - s0.at};
+                  if (videoDelta.currentTimeDelta > 0.5 && videoDelta.framesDelta != null && videoDelta.framesDelta > 0) {
+                    feedVerified = true;
+                    setFeed('playing', 'Siaran langsung publik resmi berjalan, frame terverifikasi bergerak.' +
+                      (isFallback ? ' Ini kamera fallback terdekat berikutnya karena kamera pertama stalled.' : ''));
+                    break;
+                  }
+                  try { var pr3 = video.play(); if (pr3 && pr3.catch) pr3.catch(function () {}); } catch (e) {}
+                } else {
+                  if (s0.paused && s0.readyState >= 2) { try { var pr4 = video.play(); if (pr4 && pr4.catch) pr4.catch(function () {}); } catch (e) {} }
+                  // Abort dini: tidak ada byte berguna sesudah 7 detik,
+                  // jangan bakar anggaran fallback untuk kamera ini.
+                  if (!isLastAttempt && Date.now() - attemptStart > 26000
+                      && panel._hlsDiag && panel._hlsDiag.frags === 0) break;
+                  if (!isLastAttempt && Date.now() - attemptStart > 32000
+                      && s0.readyState === 0 && !s0.bufferedEnd) break;
+                  if (!isLastAttempt && Date.now() - attemptStart > 38000
+                      && !(s0.currentTime > 0)) break;
+                  await uiSleep(250);
+                }
+              }
+              if (!videoState) videoState = sampleVideo();
+              if (!feedVerified && feedState !== 'error') {
+                setFeed('stalled', 'Panel CCTV tampil, tetapi frame siaran belum bergerak terverifikasi (stalled).' +
+                  (attemptIdx + 1 < maxAttempts ? ' Mencoba kamera terdekat berikutnya...' : ' Globe dan data kamera tetap ditampilkan apa adanya.'));
+              }
+            } else {
+              videoState = sampleVideo();
+            }
+            attempts.push({id: cam.id || null, name: cam.name, provider: cam.provider || cam.credit || null,
+              distanceKm: cam.distanceKm != null ? Number(cam.distanceKm) : null,
+              feed: feedState, feed_verified: feedVerified,
+              videoDelta: videoDelta,
+              videoWidth: videoState ? videoState.videoWidth : null, bandwidth: cam._bw || null, hlsDiag: panel._hlsDiag || null});
+            uiStage(action,'cctv-attempt:'+attemptIdx+':'+feedState+':'+feedVerified);
+            if (Date.now() >= totalDeadline) break;
+          }
+          var finalLat = Number(cam.lat), finalLng = Number(cam.lon);
+          var c = uiCamera();
+          var closeCam = Boolean(c && Math.abs(c.lat - finalLat) < 0.02 && Math.abs(c.lng - finalLng) < 0.02);
+          if (!closeCam) {
+            // Fly pertama bisa gagal karena viewer belum siap; coba
+            // lagi sekarang sebelum ack, jangan vonis dari kamera lama.
+            flew = await uiFly(finalLat, finalLng, 900);
+            c = uiCamera();
+            closeCam = Boolean(c && Math.abs(c.lat - finalLat) < 0.02 && Math.abs(c.lng - finalLng) < 0.02);
+          }
+          var ackOk = Boolean(closeCam && feedVerified);
+          return uiAck(action, ackOk, uiState({operation:operation,before:before,cctv:cam.id,cameraName:cam.name,provider:cam.provider,credit:cam.credit||null,distanceKm:cam.distanceKm!=null?Number(cam.distanceKm):null,fallback_from:(cam!==nearestCam)?nearestCam.name:null,attempts:attempts,panel:!!document.getElementById('damar-cctv-panel'),feed:feedState,feed_verified:feedVerified,video:videoState,videoDelta:videoDelta,flew:flew,globe:c,target:{lat:finalLat,lng:finalLng}}),
+            ackOk ? null : (!closeCam ? 'CCTV_CAMERA_UNVERIFIED' : (feedState === 'error' ? 'CCTV_FEED_ERROR' : (feedState === 'none' ? 'CCTV_FEED_NONE' : 'CCTV_FEED_STALLED'))));
+        }
+
+  if(operation==='open'||operation==='reopen'||operation==='inventory'||operation==='state'){
+   var city=findCity(value||target);
+   if(city)await uiFly(city.lat,city.lng,90000);
+   return uiAck(action,Boolean(uiCamera()),uiState({operation:operation,before:before,controls:uiInventory(80)}),uiCamera()?null:'CAMERA_NOT_READY');
+  }
+  if(operation==='scroll'){
+   var cam0=uiCamera(); if(!cam0)return uiAck(action,false,uiState({operation:operation,before:before}),'CAMERA_NOT_READY');
+   var dir=(value||target).toLowerCase();
+   var zoomIn=/zoom.?in|perbesar|dekat|masuk/.test(dir),zoomOut=/zoom.?out|perkecil|jauh|keluar/.test(dir);
+   if(zoomIn||zoomOut){
+    var nextH=Math.max(800,Math.min(20000000,cam0.height*(zoomIn?0.55:1.8)));
+    await uiFly(cam0.lat,cam0.lng,nextH);
+    var cam1=uiCamera();
+    var okZoom=Boolean(cam1&&(zoomIn?cam1.height<cam0.height*0.85:cam1.height>cam0.height*1.25));
+    return uiAck(action,okZoom,uiState({operation:operation,before:before,controls:uiInventory(40)}),okZoom?null:'ZOOM_UNVERIFIED');
+   }
+   var step=Math.max(0.01,Math.min(2,cam0.height/500000));
+   var lat=cam0.lat,lng=cam0.lng;
+   if(/utara|north|atas|up/.test(dir))lat+=step;
+   else if(/selatan|south|bawah|down/.test(dir))lat-=step;
+   else if(/timur|east|kanan|right/.test(dir))lng+=step;
+   else if(/barat|west|kiri|left/.test(dir))lng-=step;
+   else return uiAck(action,false,uiState({operation:operation,before:before}),'PAN_DIRECTION_UNKNOWN');
+   var okPan=await uiFly(lat,lng,cam0.height);
+   return uiAck(action,okPan,uiState({operation:operation,before:before,controls:uiInventory(40)}),okPan?null:'PAN_UNVERIFIED');
+  }
+  if(operation==='fill'||operation==='select'){
+   var input=uiFind(target,action.selector)||document.getElementById('gev-omnibar-input');
+   if(!input)return uiAck(action,false,uiState({operation:operation,before:before,controls:uiInventory(80)}),'UI_TARGET_NOT_FOUND');
+   if(input.type==='password')return uiAck(action,false,uiState({operation:operation,before:before}),'CREDENTIAL_FIELD_REFUSED');
+   var beforeEl=uiElState(input);
+   input.focus(); input.value=value;
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+   var intent=applyIntent(value);
+   if(intent.city)await uiSleep(1800); else await uiSleep(350);
+   var camFill=uiCamera();
+   var moved=Boolean(intent.city&&camFill&&Math.abs(camFill.lat-intent.city.lat)<0.08&&Math.abs(camFill.lng-intent.city.lng)<0.08);
+   var okFill=input.value===value&&(moved||intent.acted.length>0);
+   return uiAck(action,okFill,uiState({operation:operation,before:before,beforeEl:beforeEl,afterEl:uiElState(input),intent:intent,target:intent.city?{lat:intent.city.lat,lng:intent.city.lng}:null,globe:camFill,controls:uiInventory(60)}),okFill?null:'OMNIBAR_PLACE_UNRESOLVED');
+  }
+  if(operation==='toggle'){
+   var L=uiLayerFor(target||value);
+   if(L){
+    var foundBefore=null;
+    for(var settleI=0;settleI<40;settleI++){
+     foundBefore=uiLayerState().filter(function(x){return x.label===L.label;})[0];
+     if(!foundBefore||!/mengaktifkan|memuat|loading/i.test(foundBefore.buttonText||''))break;
+     await uiSleep(500);
+    }
+    if(L.row){var row=document.querySelector('[data-layer-id="'+L.row+'"]');var trig=row&&(row.querySelector('.damar-row-trigger')||row.querySelector('.data-toggle-btn'));if(trig)trig.click();}
+    else if(L.feed){var f=stateFeed(L.feed);if(f&&window.__damarFeedStatus)window.__damarFeedStatus.setLayer(f,!window.__damarFeedStatus.layerIsOn(f));}
+    else if(L.gev&&window.__gevLayers){window.__gevLayers.setOn(L.gev,!window.__gevLayers.isOn(L.gev));}
+    else if(L.upstream){applyIntent(L.label);}
+    var foundAfter=null;
+    for(var waitI=0;waitI<12;waitI++){
+     await uiSleep(400);
+     foundAfter=uiLayerState().filter(function(x){return x.label===L.label;})[0];
+     if(foundBefore&&foundAfter&&foundBefore.on!==foundAfter.on)break;
+    }
+    var okToggle=Boolean(foundBefore&&foundAfter&&foundBefore.on!==foundAfter.on);
+    return uiAck(action,okToggle,uiState({operation:operation,before:before,layerBefore:foundBefore,layerAfter:foundAfter,controls:uiInventory(60)}),okToggle?null:'LAYER_TOGGLE_UNVERIFIED');
+   }
+  }
+  if(/kembali|awal|initial|reset/.test((target+' '+value).toLowerCase())&&window.__damarUiInitialCamera){
+   var init=window.__damarUiInitialCamera;
+   var okInit=await uiFly(init.lat,init.lng,init.height);
+   return uiAck(action,okInit,uiState({operation:operation,before:before,controls:uiInventory(40)}),okInit?null:'INITIAL_CAMERA_UNVERIFIED');
+  }
+  var city2=findCity(target||value);
+  if((operation==='click'||operation==='expand'||operation==='collapse')&&city2&&!/cctv|kamera|lapisan|layer|sidebar|panel/.test((target+' '+value).toLowerCase())){
+   var okCity=await uiFly(city2.lat,city2.lng,90000);
+   return uiAck(action,okCity,uiState({operation:operation,before:before,city:city2,controls:uiInventory(60)}),okCity?null:'CITY_FLY_UNVERIFIED');
+  }
+  var el=uiFind(target,action.selector);
+  if(!el)return uiAck(action,false,uiState({operation:operation,before:before,controls:uiInventory(80)}),'UI_TARGET_NOT_FOUND');
+  var beforeEl2=uiElState(el);
+  if(el.scrollIntoView)el.scrollIntoView({block:'center',inline:'center'});
+  el.click();
+  await uiSleep(700);
+  var afterEl=uiElState(uiFind(target,action.selector)||el);
+  var ok=true;
+  if(operation==='expand')ok=afterEl.ariaExpanded==='true'||beforeEl2.ariaExpanded!==afterEl.ariaExpanded||beforeEl2.className!==afterEl.className;
+  if(operation==='collapse')ok=afterEl.ariaExpanded==='false'||beforeEl2.ariaExpanded!==afterEl.ariaExpanded||beforeEl2.className!==afterEl.className;
+  if(operation==='toggle')ok=beforeEl2.checked!==afterEl.checked||beforeEl2.ariaPressed!==afterEl.ariaPressed||beforeEl2.className!==afterEl.className||beforeEl2.text!==afterEl.text;
+  return uiAck(action,ok,uiState({operation:operation,before:before,beforeEl:beforeEl2,afterEl:afterEl,controls:uiInventory(60)}),ok?null:'UI_STATE_UNCHANGED');
+ }catch(e){
+  return uiAck(action,false,uiState({operation:operation,before:before}),String(e&&e.message||e));
+ }
+}
+window.__damarUi={execute:executeDamarUi,state:uiState,inventory:uiInventory,camera:uiCamera};
+// Grounding langsung iframe ke Core: Presence membuka workspace, iframe ini
+// sendiri mengambil pending action Mata Dewa dan ack ke Core. Jalur ini
+// tidak bergantung postMessage parent yang bisa hilang saat frame diganti.
+function handlePendingAction(a){
+  if(!a||!a.id)return;
+  if(window.__damarLastUiAck&&window.__damarLastUiAck.id===a.id){
+   fetch('/damar-data/ui-ack',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(window.__damarLastUiAck),cache:'no-store'}).catch(function(){});
+   return;
+  }
+  if(a.mata&&(a.mata.kind==='cctv'||a.mata.kind==='tempat'))executeDamarUi({id:a.id,operation:a.mata.kind==='tempat'?'location':a.mata.kind,mata:a.mata});
+  else if(a.type==='damar_ui'&&a.surface==='matadewa')executeDamarUi(a);
+}
+try{
+ var __uiEvents=new EventSource('/damar-data/ui-events');
+ __uiEvents.onmessage=function(ev){try{handlePendingAction(JSON.parse(ev.data));}catch(e){}};
+}catch(e){}
+setInterval(function(){
+ fetch('/damar-data/ui-pending',{cache:'no-store'})
+ .then(function(r){return r.ok?r.json():null;})
+ .then(function(j){
+  var a=j&&j.data&&j.data.action; if(!a||!a.id)return;
+  if(window.__damarLastUiAck&&window.__damarLastUiAck.id===a.id){
+   var ack=window.__damarLastUiAck;
+   fetch('/damar-data/ui-ack',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(ack),cache:'no-store'}).catch(function(){});
+   return;
+  }
+  if(a.mata&&(a.mata.kind==='cctv'||a.mata.kind==='tempat'))executeDamarUi({id:a.id,operation:a.mata.kind==='tempat'?'location':a.mata.kind,mata:a.mata});
+  else if(a.type==='damar_ui'&&a.surface==='matadewa')executeDamarUi(a);
+ }).catch(function(){});
+},800);
+window.addEventListener('message',function(ev){
+ var d=ev.data||{};
+ if(d.type==='damar-ui-command'&&d.action)executeDamarUi(d.action);
+});
+
+window.__damarDock={ask:ask,voice:voice,applyIntent:applyIntent,findCity:findCity,showPanel:showPanel,openChat:openChat,executeUi:executeDamarUi,uiState:uiState};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();</script>`;
 
@@ -7692,6 +8229,129 @@ function createQuakesFeedPoller(opts = {}) {
   return { getQuakes, getStatus, start, stop };
 }
 
+// CCTV HLS proxy lokal dengan prefetch paralel.
+// Restreamer resmi Pemkot Bogor men-throttle tiap koneksi sekitar
+// 25 KB/s (terukur 2026-12-30 di Aether), di bawah bitrate kamera
+// 577-637 kbps, jadi hls.js yang mengunduh segmen berurutan selalu
+// stalled. Unduhan paralel 6 koneksi terukur 76 KB/s dan 12 koneksi
+// 95 KB/s. Proxy ini mengunduh semua segmen di playlist varian secara
+// paralel begitu playlist diminta, menyimpannya di cache singkat, lalu
+// melayani hls.js dari cache lokal. Sumber tetap feed resmi yang sama,
+// panel tetap menyebut kamera dan sumber aslinya.
+const cctvHlsCache = new Map();
+const cctvHlsStats = {playlist:0,segment:0,segmentOk:0,segmentErr:0,prefetchSkipped:0,lastError:null,lastAt:null};
+let cctvHlsActive = 0;
+const cctvHlsWaiters = [];
+function cctvHlsAcquire(priority) {
+  if (cctvHlsActive < 12) { cctvHlsActive++; return Promise.resolve(); }
+  return new Promise(resolve => {
+    if (priority) cctvHlsWaiters.unshift(resolve); else cctvHlsWaiters.push(resolve);
+  });
+}
+function cctvHlsRelease() {
+  const next = cctvHlsWaiters.shift();
+  if (next) next(); else cctvHlsActive = Math.max(0, cctvHlsActive - 1);
+}
+function cctvHlsHostAllowed(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h || h === 'localhost' || h.endsWith('.local')) return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    const parts = h.split('.').map(Number);
+    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return false;
+    if (parts[0] === 192 && parts[1] === 168) return false;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return false;
+    if (parts[0] === 169 && parts[1] === 254) return false;
+  }
+  if (h.includes(':')) return false;
+  return true;
+}
+async function cctvHlsFetchBuffer(url, timeoutMs, bypassQueue, priority) {
+  if (!bypassQueue) await cctvHlsAcquire(priority);
+  try {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), timeoutMs || 60000);
+    try {
+      const up = await fetch(url, {
+        signal: ctl.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept': '*/*' },
+      });
+      if (!up.ok) throw new Error('CCTV_HLS_UPSTREAM_' + up.status);
+      return { buf: Buffer.from(await up.arrayBuffer()), type: up.headers.get('content-type') || '' };
+    } finally { clearTimeout(tm); }
+  } finally { if (!bypassQueue) cctvHlsRelease(); }
+}
+function cctvHlsSegment(url, priority) {
+  const now = Date.now();
+  const hit = cctvHlsCache.get(url);
+  if (hit && now - hit.at < 120000) return hit.promise;
+  // Prefetch jangan menyumbat antrean: playlist live reload tiap
+  // sekitar 2 detik dan tiap reload memicu prefetch segmen baru.
+  // Bila slot sudah ramai, lewati prefetch; permintaan player
+  // (priority) tetap masuk dan melompat ke depan antrean.
+  if (!priority && cctvHlsActive >= 8) { cctvHlsStats.prefetchSkipped++; return Promise.reject(new Error('CCTV_HLS_PREFETCH_SKIPPED')); }
+  if (hit) cctvHlsCache.delete(url);
+  const promise = cctvHlsFetchBuffer(url, priority ? 40000 : 25000, false, priority).catch(err => { if (!priority || String(err && err.message).includes('_404')) throw err; return cctvHlsFetchBuffer(url, 40000, false, priority); }).catch(err => {
+    cctvHlsCache.delete(url);
+    throw err;
+  });
+  cctvHlsCache.set(url, { at: now, promise });
+  if (cctvHlsCache.size > 240) {
+    const oldest = cctvHlsCache.keys().next().value;
+    if (oldest && oldest !== url) cctvHlsCache.delete(oldest);
+  }
+  return promise;
+}
+function cctvHlsProxyUrl(absUrl) {
+  return '/api/cctv/hls?u=' + encodeURIComponent(absUrl);
+}
+async function handleCctvHlsProxy(req, res) {
+  let target;
+  try {
+    const q = new URL(req.url, 'http://127.0.0.1');
+    target = new URL(q.searchParams.get('u') || '');
+  } catch { res.writeHead(400); res.end(); return; }
+  if (!/^https?:$/.test(target.protocol) || !cctvHlsHostAllowed(target.hostname)) {
+    res.writeHead(403); res.end(); return;
+  }
+  const isPlaylist = /\.m3u8($|\?)/i.test(target.href);
+  try {
+    cctvHlsStats.lastAt = Date.now();
+    if (isPlaylist) { cctvHlsStats.playlist++;
+      const { buf } = await cctvHlsFetchBuffer(target.href, 30000, true);
+      const text = buf.toString('utf8');
+      const segLines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !/\.m3u8($|\?)/i.test(l));
+      segLines.slice(0,0).reverse().forEach(l => {
+        try { cctvHlsSegment(new URL(l, target.href).href).catch(() => {}); } catch {}
+      });
+      const lines = text.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (m, uri) => {
+            try { return 'URI="' + cctvHlsProxyUrl(new URL(uri, target.href).href) + '"'; }
+            catch { return m; }
+          });
+        }
+        let abs;
+        try { abs = new URL(trimmed, target.href).href; } catch { return line; }
+        return cctvHlsProxyUrl(abs);
+      });
+      const body = Buffer.from(lines.join('\n'), 'utf8');
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'content-length': body.length, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'x-damar-cctv-proxy': 'prefetch' });
+      res.end(body);
+      return;
+    }
+    cctvHlsStats.segment++;
+    const { buf, type } = await cctvHlsSegment(target.href, true);
+    cctvHlsStats.segmentOk++;
+    res.writeHead(200, { 'content-type': type || 'video/MP2T', 'content-length': buf.length, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'x-damar-cctv-proxy': 'cache' });
+    res.end(buf);
+  } catch (err) {
+    cctvHlsStats.segmentErr++; cctvHlsStats.lastError = String(err && err.message || err);
+    try { res.writeHead(502, { 'content-type': 'text/plain' }); res.end('CCTV_HLS_PROXY_FAILED'); } catch {}
+  }
+}
+
 function createGodsEyeBridge(opts = {}) {
   let child = null;
   let childUrl = null;
@@ -7700,6 +8360,7 @@ function createGodsEyeBridge(opts = {}) {
   let startAttempts = 0;
   let proxy = null;
   let proxyTargetPort = null;
+  const uiDiag = {pending:0,pendingAction:0,ack:0,lastPendingAt:null,lastActionId:null,lastAckAt:null,lastAckId:null,stages:[]};
   const riverData = createRiverDataFetcher();
   const railData = createRailDataFetcher();
   const busData = createBusDataFetcher();
@@ -7722,6 +8383,7 @@ function createGodsEyeBridge(opts = {}) {
     if (targetPort != null) proxyTargetPort = targetPort;
     if (proxy) return;
     proxy = http.createServer((req, res) => {
+
       const reqPath = String(req.url || '').split('?')[0];
       if (req.method === 'GET' && reqPath === '/cybersec') {
         try {
@@ -7759,6 +8421,24 @@ function createGodsEyeBridge(opts = {}) {
               res.end(errBuf);
             } catch {}
           });
+        return;
+      }
+      if (req.method === 'GET' && reqPath === '/assets/hls.min.js') {
+        try {
+          const buf = fs.readFileSync(path.join(__dirname, 'hls.min.js'));
+          res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': buf.length, 'cache-control': 'no-cache' });
+          res.end(buf);
+        } catch { res.writeHead(404); res.end(); }
+        return;
+      }
+      if (req.method === 'GET' && reqPath === '/api/cctv/hls-stats') {
+        const body = Buffer.from(JSON.stringify({active:cctvHlsActive,waiters:cctvHlsWaiters.length,cache:cctvHlsCache.size,stats:cctvHlsStats}), 'utf8');
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, 'cache-control': 'no-store' });
+        res.end(body);
+        return;
+      }
+      if (req.method === 'GET' && reqPath === '/api/cctv/hls') {
+        handleCctvHlsProxy(req, res);
         return;
       }
       if (req.method === 'GET' && reqPath === '/assets/id-damar.js') {
@@ -8113,6 +8793,71 @@ function createGodsEyeBridge(opts = {}) {
           res.end(icon);
           return;
         }
+      }
+      if (req.method === 'GET' && reqPath === '/damar-data/ui-events') {
+        res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store',connection:'keep-alive'});
+        res.write(': damar-ui\n\n');
+        let lastId=null,closed=false;
+        const tick=()=>{
+          if(closed)return;
+          http.get({host:'127.0.0.1',port:29623,path:'/api/ui/action-pending',headers:{Origin:'http://127.0.0.1:5199'}},up=>{
+            const chunks=[];up.on('data',c=>chunks.push(c));up.on('end',()=>{
+              try{
+                const j=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                const a=j.data&&j.data.action;
+                if(a&&a.id&&a.id!==lastId){lastId=a.id;res.write('data: '+JSON.stringify(a)+'\n\n');}
+                if(!a)lastId=null;
+              }catch{}
+            });
+          }).on('error',()=>{});
+        };
+        tick();
+        const iv=setInterval(tick,300);
+        const hb=setInterval(()=>{try{res.write(': hb\n\n');}catch{}},15000);
+        req.on('close',()=>{closed=true;clearInterval(iv);clearInterval(hb);});
+        return;
+      }
+      if (req.method === 'GET' && reqPath === '/damar-data/ui-diag') {
+        const buf=Buffer.from(JSON.stringify(uiDiag),'utf8');
+        res.writeHead(200,{'content-type':'application/json','content-length':buf.length,'cache-control':'no-store'});
+        res.end(buf); return;
+      }
+      if (req.method === 'GET' && reqPath === '/damar-data/ui-pending') {
+        uiDiag.pending++; uiDiag.lastPendingAt=Date.now();
+        http.get({host:'127.0.0.1',port:29623,path:'/api/ui/action-pending',headers:{Origin:'http://127.0.0.1:5199'}}, up => {
+          const chunks=[]; up.on('data',c=>chunks.push(c)); up.on('end',()=>{
+            const body=Buffer.concat(chunks);
+            try{const j=JSON.parse(body.toString('utf8')); if(j.data&&j.data.action){uiDiag.pendingAction++;uiDiag.lastActionId=j.data.action.id;}}catch{}
+            res.writeHead(up.statusCode||502,{'content-type':'application/json','content-length':body.length,'cache-control':'no-store'});
+            res.end(body);
+          });
+        }).on('error',()=>{try{res.writeHead(502,{'content-type':'application/json'});res.end('{"data":{"action":null}}');}catch{}});
+        return;
+      }
+      if (req.method === 'POST' && reqPath === '/damar-data/ui-stage') {
+        const chunks=[]; req.on('data',c=>chunks.push(c)); req.on('end',()=>{
+          try{uiDiag.stages.push(JSON.parse(Buffer.concat(chunks).toString('utf8'))); if(uiDiag.stages.length>40)uiDiag.stages.splice(0,uiDiag.stages.length-40);}catch{}
+          res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}');
+        }); return;
+      }
+      if (req.method === 'POST' && reqPath === '/damar-data/ui-ack') {
+        uiDiag.ack++; uiDiag.lastAckAt=Date.now();
+        const chunks=[]; let size=0;
+        req.on('data',c=>{size+=c.length; if(size<=262144)chunks.push(c);});
+        req.on('end',()=>{
+          const body=Buffer.concat(chunks);
+          const up=http.request({host:'127.0.0.1',port:29623,path:'/api/ui/action-ack',method:'POST',
+            headers:{Origin:'http://127.0.0.1:5199','Content-Type':'text/plain','Content-Length':body.length}}, r2=>{
+            const c2=[]; r2.on('data',c=>c2.push(c)); r2.on('end',()=>{
+              const b2=Buffer.concat(c2);
+              res.writeHead(r2.statusCode||502,{'content-type':'application/json','content-length':b2.length,'cache-control':'no-store'});
+              res.end(b2);
+            });
+          });
+          up.on('error',()=>{try{res.writeHead(502,{'content-type':'application/json'});res.end('{"error":"ACK_FORWARD_FAILED"}');}catch{}});
+          up.end(body);
+        });
+        return;
       }
       if (!proxyTargetPort) {
         const msg = Buffer.from('Upstream Mata Dewa belum berjalan.', 'utf8');

@@ -1,0 +1,11 @@
+This PC has a folder of 50 messy files at C:\Users\jrxid\cu-l8l14\work\l14-in (mixed .txt, .md, .csv, .json, .log files with inconsistent names). Your job is to reorganize them exactly by the rules below. You may work in File Explorer, or in a PowerShell window that you open and type commands into yourself (both are normal desktop work) - but do not write or run any script file; type commands interactively if you use the terminal. Never create an account, never install anything.
+
+Rules:
+1. Categories by extension: .txt and .md = Documents; .csv and .json = Data; .log = Logs.
+2. Create the folder C:\Users\jrxid\cu-l8l14\work\l14-sorted with three subfolders: Documents, Data, Logs.
+3. The file dates.csv inside the l14-in folder maps every original file name to its date (YYYYMMDD). Every file must be renamed to: <Category>_<YYYYMMDD>_<NNN>.<ext> where NNN is a zero-padded sequence number per category, assigned in alphabetical order of the ORIGINAL file names within that category (001, 002, ...), and <ext> is the original extension in lowercase.
+4. COPY each file into its category subfolder under l14-sorted under its NEW name. The originals in l14-in must remain exactly as they are (copies only - do not move, rename, or delete any original).
+5. Produce a sha256 manifest of the sorted result at C:\Users\jrxid\cu-l8l14\work\l14-done\manifest.sha256 : one line per file, "<sha256hex>  <Category>/<NewName>", sorted by the relative path.
+6. Produce a ZIP of the l14-sorted folder contents at C:\Users\jrxid\cu-l8l14\work\l14-done\L14-result.zip (the ZIP should contain the three category folders with the files inside).
+
+When L14-result.zip and manifest.sha256 both exist in C:\Users\jrxid\cu-l8l14\work\l14-done and the sorted tree is complete (50 files), reply with a plain-text message starting with DONE: reporting the per-category counts. If some step proves impossible after honest effort, reply BLOCKED: with where you stopped.

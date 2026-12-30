@@ -1,0 +1,9 @@
+{
+  "schema_version":"uix-w3.mata-dewa-visual.v1",
+  "current_projection":"bounded awareness summary from canonical Sensorium/Mata Dewa runtime",
+  "show":["awareness summary","observation sources","sensor availability","observation freshness","provenance","host/device context","visual requests when sourced","spatial/context relationships where supported"],
+  "do_not_claim":["continuous vision","OCR","window capture","continuous cockpit perception","GEV renderer","unsupported GPS/3D certainty"],
+  "graph_grammar":{"nodes":["device","sensor","observation","context","entity","location_when_sourced"],"edges":["observed_by","produced","contextualizes","related_to","located_at_when_sourced"],"metadata":["source","observed_at","freshness","confidence_or_unknown","redaction"]},
+  "truth_rules":["visualization is projection, not a second World Model","stale observations use stale token and timestamp","unknown/partial source is explicit","observation is evidence and never authority"],
+  "classification":"CURRENT_PARTIAL"
+}

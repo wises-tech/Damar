@@ -12,23 +12,201 @@
 (function (root) {
   'use strict';
   const TARGET_RATE = 16000;
+  // Use one turn window for wake + command, open calls and notch dictation.
+  const TURN_SILENCE_MS = 1180;
+  const TURN_MAX_MS = 22000;
+  const MIN_SPEECH_RMS = 0.0035;
   // Balanced contrastive vocabulary prompt: places lookalikes first ("kamar", "padam", "gemar", "omar", "Damarwulan")
   // alongside "Halo Damar", "Mar", "damn", and "dumb" WITHOUT standalone 3-letter "Dam", "Semar", or "Damaris" bias.
   const WAKE_PROMPT = 'kamar, padam, redam, gemar, lamar, omar, umar, Damarwulan, Halo Damar, Mar, damn, dumb.';
-  const DAM_DISAMBIG_PROMPT = 'damn, dumb, dam, Damar, Mar.';
-  // Mirrors LISTENING_PROMPT in rust/crates/damar-core/src/wake_stt.rs: owner terms + place names only.
-  const LISTENING_PROMPT = 'Damar, Mata Dewa, Semarang, Jakarta, globe, panggilan, cuaca, rapat, catatan, proyek.';
+  const DAM_DISAMBIG_PROMPT = 'Damar, Dam, Damn.';
+  // Mirrors LISTENING_PROMPT in rust/crates/damar-core/src/wake_stt.rs.
+  const LISTENING_PROMPT = 'Damar, Mata Dewa, Semarang, Jakarta, globe, panggilan, cuaca, rapat, catatan, proyek, audit mandiri.';
   const WAKE_MIN_AVG_LOGPROB = -1.15;
   const DAMAR_DISAMBIG_MAX_LOGPROB = -0.65;
+
+  // Mic capture proof heartbeat: while any capture stream delivers real
+  // frames, report frames+RMS to Core every ~5 s. Core marks capture
+  // proven only for a fresh heartbeat with >=10 frames, RMS peak
+  // >=0.00005, unmuted track and a real sample rate (TTL 15 s).
+  const micProof = { frames: 0, rmsPeak: 0, rmsSum: 0, lastSent: null,
+    source: 'presence-renderer', sampleRate: 0, trackMuted: false, sending: false };
+  function micHeartbeatFeed(source, level, sampleRate, trackMuted) {
+    if (typeof level !== 'number' || !Number.isFinite(level)) return;
+    micProof.frames += 1;
+    if (level > micProof.rmsPeak) micProof.rmsPeak = level;
+    micProof.rmsSum += level;
+    if (source) micProof.source = String(source).slice(0, 64);
+    if (sampleRate) micProof.sampleRate = sampleRate;
+    micProof.trackMuted = trackMuted === true;
+    const now = Date.now();
+    if (micProof.lastSent == null) micProof.lastSent = now - 4000;
+    if (now - micProof.lastSent < 5000 || micProof.sending) return;
+    const payload = { frames: micProof.frames, rmsPeak: micProof.rmsPeak,
+      rmsAvg: micProof.frames ? micProof.rmsSum / micProof.frames : 0,
+      sampleRate: micProof.sampleRate, trackMuted: micProof.trackMuted,
+      source: micProof.source };
+    micProof.frames = 0; micProof.rmsPeak = 0; micProof.rmsSum = 0;
+    micProof.lastSent = now;
+    const rt = root.damarDesktop && root.damarDesktop.runtimeRequest;
+    if (typeof rt !== 'function') return;
+    micProof.sending = true;
+    try {
+      Promise.resolve(rt({ path: '/api/r9/voice/mic-heartbeat', method: 'POST', body: payload }))
+        .catch(() => {}).finally(() => { micProof.sending = false; });
+    } catch { micProof.sending = false; }
+  }
 
   function isWakeConfidenceAccepted(avgLogprob, minLogprob = WAKE_MIN_AVG_LOGPROB) {
     if (typeof avgLogprob !== 'number' || !Number.isFinite(avgLogprob)) return false;
     return avgLogprob >= minLogprob;
   }
 
+  // The caller reference lives only in this closure until the call ends.
+  // Never update it using rejected speech or use it as authorization.
+  function createCallSpeaker(initial, clap = false, bareName = false) {
+    function normalize(v) {
+      if (!Array.isArray(v) || v.length < 2 || v.length > 1024 ||
+          !v.every(Number.isFinite)) return null;
+      const norm = Math.hypot(...v);
+      return norm > 0 && Number.isFinite(norm) ? v.map(x => x / norm) : null;
+    }
+    function vector(sample) {
+      return sample?.status === 'ok' ? normalize(sample.embedding) : null;
+    }
+    // Media in the room overlaps the owner, so speaker-check returns one
+    // candidate per local speaker from clean single-speaker frames. The
+    // owner is whichever candidate matches the bound caller, even when
+    // the media voice is louder or longer.
+    function candidates(sample) {
+      if (sample?.status !== 'ok') return [];
+      const list = Array.isArray(sample.embeddings) && sample.embeddings.length
+        ? sample.embeddings : [sample.embedding];
+      return list.map(normalize).filter(Boolean);
+    }
+    let caller = vector(initial);
+    let started = Date.now(), lastHint = 0;
+    return (sample, text, data = {}, decision = {}) => {
+      const mixed = sample?.mixed === true;
+      decision.mixed = mixed;
+      let v = null, similarity = null;
+      for (const candidate of candidates(sample)) {
+        if (!caller || candidate.length !== caller.length) { v = v || candidate; continue; }
+        const score = candidate.reduce((sum, x, i) => sum + x * caller[i], 0);
+        if (similarity === null || score > similarity) { similarity = score; v = candidate; }
+      }
+      const phrase = matchWakePhrase(text);
+      const fullName = phrase.detected && ['damar', 'halo damar'].includes(phrase.wakeWord);
+      const clear = Number.isFinite(data.avgLogprob) && data.avgLogprob >= -0.75;
+      const sentence = clear && data.audioMs >= 850 && text.trim().split(/\s+/).length >= 2;
+      decision.similarity = similarity == null ? null : Number(similarity.toFixed(3));
+      decision.reference = bareName ? 'name' : caller ? 'speech' : 'none';
+      // A clean, explicit full wake starts a new exchange, even inside a call.
+      // Do not let weak, mixed or merely conversational speech replace the caller.
+      if (v && fullName && clear && directedWake(text, data.avgLogprob) &&
+          (!mixed || (similarity !== null && similarity >= 0.40)) &&
+          (phrase.inlineCommand || /^(?:(?:halo|hello)\W+)?dam+ar\W*$/i.test(text.trim()))) {
+        caller = v;
+        clap = false;
+        bareName = !phrase.inlineCommand;
+        started = Date.now();
+        decision.readdressed = true;
+        decision.command = phrase.inlineCommand;
+        return null;
+      }
+      if (!caller || !v || v.length !== caller.length) {
+        // A double clap has no voice. Bind its first clear spoken turn.
+        if (caller || mixed || !(clap && v || fullName && phrase.inlineCommand && isDirective(phrase.inlineCommand))) return 'CALLER_UNVERIFIED';
+        caller = v;
+        clap = false;
+        bareName = false;
+        return null;
+      }
+      // Short names are weak references, especially across the change from
+      // the raw wake stream to the noise-suppressed conversation microphone.
+      const firstRequest = bareName && sentence && Date.now()-started < 15000 &&
+        isDirective(text) && !/\b(?:hapus|kirim|bayar|transfer|matikan|selesai|batalkan)\b/i.test(text);
+      decision.threshold = bareName ? (firstRequest ? 0.31 : 0.40) : (sentence ? (mixed ? 0.44 : 0.48) : 0.54);
+      if (similarity < decision.threshold) {
+        decision.showHint = !lastHint || Date.now()-lastHint >= 15000;
+        if (decision.showHint) lastHint = Date.now();
+        return 'OTHER_SPEAKER';
+      }
+      // Promote once. Never drift towards background speech over many turns.
+      if (bareName && sentence && !mixed && isDirective(text)) {
+        caller = v;
+        bareName = false;
+        decision.promoted = true;
+      }
+      return null;
+    };
+  }
+
+  // Reject unreliable results before call control, dispatch or dictation.
+  // Some providers omit scores, so missing metadata alone is not a rejection.
+  function transcriptRejection(result) {
+    if (result?.speaker?.status === 'mixed') return 'MIXED_SPEAKERS';
+    if (result?.speaker?.status === 'no-speech') return 'NO_SPEECH';
+    const text = String(result?.text || '').trim();
+    if (/^sama[\s-]+sama[.!?]*$/i.test(text) && (result?.audioMs < 600 || result?.speaker?.status !== 'ok')) return 'NO_SPEECH';
+    if (!text || !text.replace(/\[[^\]]*\]/g, '').match(/[\p{L}\p{N}]/u)) return 'EMPTY_TRANSCRIPT';
+    if (Number.isFinite(result.avgLogprob) && result.avgLogprob < WAKE_MIN_AVG_LOGPROB) return 'LOW_CONFIDENCE';
+    if (result.noSpeechProb >= 0.8) return 'NO_SPEECH';
+    const normalize = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const words = normalize(text).split(' ');
+    // A short recording can produce the vocabulary itself with high confidence.
+    if (words.length >= 5 && [LISTENING_PROMPT, WAKE_PROMPT].some(prompt =>
+      normalize(prompt).includes(words.slice(0, 5).join(' ')))) return 'PROMPT_ECHO';
+    // Whisper can loop after a distinct opening phrase with high confidence.
+    for (let n = 1; n <= Math.min(32, Math.floor(words.length / 3)); n++) {
+      let run = 0;
+      for (let i = n; i < words.length; i++) {
+        run = words[i] === words[i - n] ? run + 1 : 0;
+        if (run >= 2 * n && (n > 1 || run >= 3 || words.length === 3)) return 'REPEATED_TRANSCRIPT';
+      }
+    }
+    return null;
+  }
+
+  function spokenAnswer(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    const lines = text.replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '').split(/\n+/)
+      .map(l => l.trim()).filter(l => l && !/^(?:[|{[•#*-]|\d+[.)]\s|(?:catatan )?werkudara\b|catatan verifikasi|tool(?:calls?| output)?\b|browser_\w+|https?:)/i.test(l));
+    // A heading alone explains nothing. Drop a short title line when body
+    // text follows, then speak a compact explanation: up to four sentences,
+    // about 420 characters, simple but actually explaining the result.
+    const body = lines.length > 1 && lines[0].length <= 80 && !/[.!?]$/.test(lines[0])
+      ? lines.slice(1) : lines;
+    const clean = body.join(' ').replace(/https?:\/\/\S+|\x60[^\x60]*\x60|\{[^}]*\}/g, '').replace(/\s+/g,' ').trim();
+    if (!clean) return 'Detailnya ada di layar.';
+    const sentences = clean.match(/[^.!?]+[.!?]+(?=\s|$)|.+$/g) || [clean];
+    let brief = '';
+    for (const sentence of sentences.slice(0, 4)) {
+      const next = sentence.trim();
+      if (brief && brief.length + 1 + next.length > 420) break;
+      brief = brief ? brief + ' ' + next : next;
+      if (brief.length >= 300) break;
+    }
+    if (brief.length <= 460) return brief;
+    const cut = brief.slice(0, 420).replace(/\s+\S*$/, '').trim();
+    return cut + '… Detailnya ada di layar.';
+  }
+
+  function directedWake(text, score) {
+    const m = matchWakePhrase(text);
+    if (!m.detected || !isWakeConfidenceAccepted(score)) return false;
+    if (!m.inlineCommand) return score >= (['dam','mar'].includes(m.wakeWord) ? -0.70 : -0.86);
+    return isDirective(m.inlineCommand);
+  }
+  function isDirective(text) {
+    return SHORT_VOCATIVE_DIRECTIVE_START_RE.test(text) ||
+      /^(?:skip|lewati|lewatkan|scroll|skrol|gulir|audit|putarkan|cariin|pause|play|hai|halo|kamu bisa|buka|cek|tolong|coba|buatkan|buat|cari|putar|tampilkan|jelaskan|hitung|tulis|lihat|periksa|nyalakan|matikan|tutup|ganti|pindah|zoom|perbesar|perkecil)\b/i.test(text);
+  }
+
   function needsDamEnglishDisambiguation(match, avgLogprob, lang = 'id') {
     if (!match || !match.detected || match.inlineCommand || lang !== 'id') return false;
-    if (match.wakeWord === 'dam') return true;
+    if (match.wakeWord === 'dam') return !/^(?:halo|hello)\b/i.test(match.normalized);
     if (match.wakeWord === 'damar' && typeof avgLogprob === 'number' && Number.isFinite(avgLogprob) && avgLogprob < DAMAR_DISAMBIG_MAX_LOGPROB) {
       return true;
     }
@@ -67,6 +245,14 @@
     str(36, 'data'); v.setUint32(40, n * 2, true);
     for (let i = 0; i < n; i++) { const s = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
     return new Uint8Array(buf);
+  }
+
+  // Apply a single bounded gain after VAD. Never raise the live noise floor
+  // or compress the dynamics within the phrase.
+  function encodeSpeechWav(samples) {
+    const peak = framePeak(samples);
+    const gain = peak > 0 ? Math.min(12, (12000 / 32768) / peak) : 1;
+    return encodeWav(gain > 1 ? samples.map(s => s * gain) : samples);
   }
 
   function bytesToBase64(bytes) {
@@ -202,7 +388,8 @@
       // ("Mar, Mar,", "Dam, Dam.") — 3x+ loops are already rejected above — otherwise require a clear assistant
       // directive/question opener ("Dam, jam berapa...", "Mar, cek status...", "Dam tolong ...").
       if (rawTailTrimmed && /[a-z0-9]/i.test(rawTailTrimmed) && !sameWakeSingleEchoRe.test(rawTailTrimmed)) {
-        if (!inlineCommand || !SHORT_VOCATIVE_DIRECTIVE_START_RE.test(inlineCommand)) {
+        if (!inlineCommand || !(SHORT_VOCATIVE_DIRECTIVE_START_RE.test(inlineCommand) ||
+            /^(?:skip|lewati|lewatkan|scroll|skrol|gulir|audit|putarkan|cariin|pause|play)\b/i.test(inlineCommand))) {
           return { detected: false, wakeWord: null, inlineCommand: '', normalized };
         }
       }
@@ -468,16 +655,35 @@
     });
   }
 
-  // Pre-rolled adaptive VAD segmenter for wake-word spotting:
-  // Preserves ~280 ms of audio before speech onset so short 1-syllable wake words ("Dam", "Mar")
-  // never lose their initial consonant, and supports discardCurrent() when slap-2x triggers.
+  function createRoomNoiseTracker() {
+    // A USB stream may open with zeros before the ambient level arrives.
+    // Only learn a low, sustained, nearly constant signal as background.
+    let low = 0, high = 0, stableMs = 0;
+    return (level, frameMs) => {
+      if (level < MIN_SPEECH_RMS || level > 0.015) {
+        stableMs = 0;
+        return 0;
+      }
+      if (!stableMs || level > low * 1.3 || high > level * 1.3) {
+        low = high = level;
+        stableMs = 0;
+      }
+      low = Math.min(low, level);
+      high = Math.max(high, level);
+      stableMs += frameMs;
+      return stableMs >= 600 && stableMs - frameMs < 600 ? stableMs : 0;
+    };
+  }
+
+  // Preserve the onset of short wake words and discard the current
+  // segment when a double clap takes over.
   function createWakeSegmenter({
     sampleRate = TARGET_RATE,
     preRollMs = 280,
-    silenceMs = 460,
+    silenceMs = TURN_SILENCE_MS,
     minSpeechMs = 38,
-    maxMs = 4200,
-    threshold = 0.0075,
+    maxMs = TURN_MAX_MS,
+    threshold = MIN_SPEECH_RMS,
   } = {}) {
     let floor = null;
     let preRoll = [];
@@ -487,6 +693,7 @@
     let quietMs = 0;
     let totalMs = 0;
     let peakRms = 0;
+    const roomNoise = createRoomNoiseTracker();
 
     function discardCurrent() {
       activeChunks = null;
@@ -558,7 +765,7 @@
         ? trimSpeechPcm(rawPcm16k, TARGET_RATE, { prePadMs: 240, postPadMs: 260, minClipMs: 420 })
         : rawPcm16k;
       const durationMs = Math.round((pcm16k.length / TARGET_RATE) * 1000);
-      const wav = encodeWav(pcm16k, TARGET_RATE);
+      const wav = encodeSpeechWav(pcm16k);
       return { wav, wavBase64: bytesToBase64(wav), durationMs };
     }
 
@@ -567,6 +774,11 @@
       const copy = new Float32Array(inputSamples);
       const frameMs = (copy.length / sampleRate) * 1000;
       const level = rms(copy);
+      const steadyMs = roomNoise(level, frameMs);
+      if (steadyMs) {
+        floor = level;
+        if (activeChunks && speechMs <= steadyMs && peakRms <= level * 1.3) discardCurrent();
+      }
       const effFloor = floor == null ? Math.min(threshold * 0.75, level) : floor;
       const onsetThreshold = Math.max(threshold, effFloor * 2.8);
 
@@ -601,7 +813,9 @@
       }
 
       if (level > peakRms) peakRms = level;
-      const stayThreshold = Math.max(threshold * 0.95, effFloor * 2.1, peakRms * 0.16);
+      // A single loud syllable must not mask the rest of a quiet sentence.
+      const stayThreshold = Math.max(threshold * 0.8, effFloor * 2.1,
+        Math.min(peakRms * 0.16, effFloor * 4));
       const loud = level > stayThreshold;
       activeChunks.push(copy);
       totalMs += frameMs;
@@ -612,7 +826,8 @@
         quietMs += frameMs;
       }
 
-      if (quietMs >= silenceMs || totalMs >= maxMs) {
+      // Very short vocatives finish early. Longer commands retain thinking pauses.
+      if (quietMs >= (speechMs <= 500 ? Math.min(silenceMs, 550) : silenceMs) || totalMs >= maxMs) {
         const chunks = activeChunks;
         const hadEnoughSpeech = speechMs >= minSpeechMs;
         const segPeak = peakRms;
@@ -648,18 +863,17 @@
     const numWins = Math.floor(pcm.length / winLen);
     if (numWins < 4) return pcm;
     const winRms = new Float32Array(numWins);
-    let maxWin = 0;
     for (let w = 0; w < numWins; w++) {
       const off = w * winLen;
       let sq = 0;
       for (let i = 0; i < winLen; i++) { const v = pcm[off + i]; sq += v * v; }
-      const r = Math.sqrt(sq / winLen);
-      winRms[w] = r;
-      if (r > maxWin) maxWin = r;
+      winRms[w] = Math.sqrt(sq / winLen);
     }
     const sorted = Array.from(winRms).sort((a, b) => a - b);
-    const quietFloor = Math.max(0.0005, sorted[Math.floor(sorted.length * 0.15)] || 0.0005);
-    const speechThr = Math.max(0.006, quietFloor * 2.8, maxWin * 0.10);
+    // Only trim likely silence. Do not use the loudest sample as a reference
+    // for a quiet first word (especially a negation such as "jangan").
+    const quietFloor = sorted[Math.floor(sorted.length * 0.05)];
+    const speechThr = Math.max(0.002, Math.min(quietFloor * 2.8, MIN_SPEECH_RMS));
     let firstWin = -1, lastWin = -1;
     for (let w = 0; w < numWins; w++) {
       if (winRms[w] >= speechThr) {
@@ -679,8 +893,8 @@
     return pcm.slice(startSample, endSample);
   }
 
-  // End-of-speech detector over per-frame RMS: adaptive noise floor + anchored speech-peak hysteresis so ambient noise
-  // returning after loud speech never hangs end-of-turn detection, with optional two-stage clause pause tolerance.
+  // Keep peak hysteresis relative to room noise so a loud onset cannot
+  // permanently raise the threshold above quieter words in the same turn.
   function createEndpointer({
     silenceMs = 540,
     afterPauseSilenceMs = null,
@@ -691,17 +905,27 @@
     minSpeechMs = 180,
     threshold = 0.0075,
   } = {}) {
-    let elapsed = 0, speechMs = 0, quietMs = 0, floor = null, peakLevel = 0, maxSpeechPeak = 0, heard = false, resumedAfterMidPause = false;
+    let elapsed = 0, speechMs = 0, quietMs = 0, floor = null, peakLevel = 0, maxSpeechPeak = 0, heard = false, resumedAfterMidPause = false, speechActive = false;
+    const roomNoise = createRoomNoiseTracker();
     return {
       push(level, frameMs) {
         elapsed += frameMs;
+        const steadyMs = roomNoise(level, frameMs);
+        if (steadyMs) {
+          floor = level;
+          if (speechMs <= steadyMs && maxSpeechPeak <= level * 1.3) {
+            heard = false;
+            speechMs = peakLevel = maxSpeechPeak = 0;
+          }
+        }
         const baseFloor = floor == null ? Math.max(0.0004, Math.min(threshold * 0.5, level)) : floor;
         const onsetThreshold = Math.max(threshold, baseFloor * 3.0);
-        const peakAnchor = Math.min(maxStayAnchor, Math.max(peakLevel * 0.18, maxSpeechPeak * 0.165));
+        const peakAnchor = Math.min(maxStayAnchor, baseFloor * 4, Math.max(peakLevel * 0.18, maxSpeechPeak * 0.165));
         const stayThreshold = heard
-          ? Math.max(threshold * 1.15, baseFloor * 2.8, peakAnchor)
+          ? Math.max(threshold * 0.8, baseFloor * 2.8, peakAnchor)
           : onsetThreshold;
         const loud = level > stayThreshold;
+        speechActive = loud;
         if (!loud) {
           floor = floor == null
             ? Math.max(0.0004, level)
@@ -729,6 +953,9 @@
         return null;
       },
       get heard() { return heard; },
+      get speechActive() { return speechActive; },
+      get speechMs() { return speechMs; },
+      get quietMs() { return quietMs; },
       get elapsed() { return elapsed; },
       get floor() { return floor || 0; },
     };
@@ -738,13 +965,13 @@
   // finishes briskly (~920 ms) once the user completes a post-thinking-pause (>=880 ms) clause, and resists post-speech room noise without hanging.
   function createTurnEndpointer(overrides = {}) {
     return createEndpointer({
-      silenceMs: 1180,
+      silenceMs: TURN_SILENCE_MS,
       afterPauseSilenceMs: 920,
       midPauseTriggerMs: 880,
       noSpeechMs: 7000,
-      maxMs: 22000,
+      maxMs: TURN_MAX_MS,
       minSpeechMs: 180,
-      threshold: 0.0075,
+      threshold: MIN_SPEECH_RMS,
       ...overrides,
     });
   }
@@ -786,7 +1013,7 @@
   }
 
   // Browser-only barge-in monitor: a separate echo-cancelled mic stream used ONLY while TTS is
-  // playing. On sustained speech it calls onBargeIn once and releases the stream. Never transcribes.
+  // playing. Pass recent PCM to the next capture so "skip" is not lost.
   async function startBargeMonitor({
     onBargeIn,
     threshold = 0.035,
@@ -818,6 +1045,7 @@
     const proc = ctx.createScriptProcessor(frameSize, 1, 1);
     const sink = ctx.createGain(); sink.gain.value = 0;
     const detector = createBargeInDetector({ threshold, sustainMs, releaseMs });
+    const frames = [];
     let stopped = false;
     const release = () => {
       if (stopped) return;
@@ -832,10 +1060,21 @@
       if (stopped) return;
       const data = ev.inputBuffer.getChannelData(0);
       const level = rms(data);
+      micHeartbeatFeed('barge-monitor', level, ctx.sampleRate,
+        stream.getAudioTracks?.()[0]?.muted === true);
       const frameMs = (data.length / ctx.sampleRate) * 1000;
+      frames.push(new Float32Array(data));
+      if (frames.length > Math.ceil(500 / frameMs)) frames.shift();
       if (detector.feed(level, frameMs)) {
-        release();
-        try { onBargeIn && onBargeIn({ level, threshold: detector.threshold, sustainMs: detector.sustainMs }); } catch {}
+        const transfer = { stream, rate: ctx.sampleRate, frames };
+        let taken = false;
+        try { taken = onBargeIn?.({ level, threshold: detector.threshold, sustainMs: detector.sustainMs, transfer }) === true; } catch {}
+        if (!taken) release();
+        else {
+          stopped = true;
+          proc.disconnect(); src.disconnect(); sink.disconnect();
+          void ctx.close();
+        }
       }
     };
     src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
@@ -849,10 +1088,18 @@
   }
 
   // Browser-only: open the mic and record until stop()/endpointer. Resolves the stream errors as real codes.
-  async function startCapture({ onLevel, onAuto, endpointer, transfer } = {}) {
+  async function startCapture({ onLevel, onAuto, onSpeech, endpointer, transfer } = {}) {
     const md = root.navigator && root.navigator.mediaDevices;
     if (!md || typeof md.getUserMedia !== 'function') throw Object.assign(new Error('MIC_API_MISSING'), { code: 'MIC_API_MISSING' });
     let stream = transfer?.stream;
+    // Retain clap transients in standby, then suppress room noise during the call.
+    if (stream) {
+      try {
+        stream.getAudioTracks?.()[0]?.applyConstraints?.({
+          echoCancellation: true, noiseSuppression: true, autoGainControl: false,
+        })?.catch(() => {});
+      } catch {}
+    }
     if (!stream) try {
       // Disable WebRTC autoGainControl so post-speech silence is never amplified above the endpointer threshold.
       stream = await md.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
@@ -881,13 +1128,19 @@
     const proc = ctx.createScriptProcessor(2048, 1, 1);
     const sink = ctx.createGain(); sink.gain.value = 0;
     const chunks = []; let stopped = false, autoFired = false;
-    const ep = endpointer || createEndpointer();
+    const ep = endpointer || createTurnEndpointer();
     // Only carry post-wake frames. Feed them to the same endpoint detector as live speech.
     let bufferedEnd = false;
     if (transfer?.rate === ctx.sampleRate) {
       for (const frame of transfer.frames) {
         chunks.push(frame);
-        if (ep.push(rms(frame), frame.length * 1000 / ctx.sampleRate) === 'end') {
+        const level = rms(frame);
+        const frameMs = frame.length * 1000 / ctx.sampleRate;
+        const verdict = ep.push(level, frameMs);
+        if (ep.speechActive) {
+          try { onSpeech && onSpeech({ level, speechMs: ep.speechMs, quietMs: ep.quietMs, frameMs, at: root.performance?.now?.() ?? Date.now() }); } catch {}
+        }
+        if (verdict === 'end') {
           bufferedEnd = true;
           break;
         }
@@ -898,6 +1151,8 @@
       const data = ev.inputBuffer.getChannelData(0), copy = new Float32Array(data);
       chunks.push(copy);
       const level = rms(copy);
+      micHeartbeatFeed('live-capture', level, ctx.sampleRate,
+        stream.getAudioTracks?.()[0]?.muted === true);
       const noiseFloor = typeof ep.floor === 'number' ? ep.floor : 0.0012;
       const cleanAmp = Math.min(1, Math.max(0, (level - Math.max(0.0022, noiseFloor * 1.75)) * 8.5));
       let bands = [0, 0, 0, 0];
@@ -910,7 +1165,11 @@
         bands = [cleanAmp * 0.92, cleanAmp * 0.76, cleanAmp * 0.56, cleanAmp * 0.36];
       }
       try { onLevel && onLevel(cleanAmp, bands); } catch {}
-      const verdict = bufferedEnd ? 'end' : ep.push(level, (copy.length / ctx.sampleRate) * 1000);
+      const frameMs = (copy.length / ctx.sampleRate) * 1000;
+      const verdict = bufferedEnd ? 'end' : ep.push(level, frameMs);
+      if (!bufferedEnd && ep.speechActive) {
+        try { onSpeech && onSpeech({ level, speechMs: ep.speechMs, quietMs: ep.quietMs, frameMs, at: root.performance?.now?.() ?? Date.now() }); } catch {}
+      }
       if (verdict && !autoFired) { autoFired = true; try { onAuto && onAuto(verdict); } catch {} }
     };
     src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
@@ -925,6 +1184,9 @@
     return {
       stream, context: ctx,
       get heard() { return ep.heard; },
+      get speechActive() { return ep.speechActive; },
+      get speechMs() { return ep.speechMs; },
+      get quietMs() { return ep.quietMs; },
       cancel: release,
       stop() {
         const rate = ctx.sampleRate;
@@ -933,8 +1195,8 @@
         const all = new Float32Array(total); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
         const rawPcm = downsample(all, rate, TARGET_RATE);
         const pcm = ep.heard ? trimSpeechPcm(rawPcm, TARGET_RATE) : rawPcm;
-        const wav = encodeWav(pcm, TARGET_RATE);
-        return { wav, wavBase64: bytesToBase64(wav), durationMs: Math.round(pcm.length / TARGET_RATE * 1000), rawDurationMs: Math.round(rawPcm.length / TARGET_RATE * 1000), inputRate: rate, heard: ep.heard };
+        const wav = ep.heard ? encodeSpeechWav(pcm) : encodeWav(pcm);
+        return { wav, wavBase64: bytesToBase64(wav), durationMs: Math.round(pcm.length / TARGET_RATE * 1000), rawDurationMs: Math.round(rawPcm.length / TARGET_RATE * 1000), inputRate: rate, heard: ep.heard, endpointMs: Math.round(ep.quietMs || 0), speechMs: Math.round(ep.speechMs || 0) };
       },
     };
   }
@@ -947,6 +1209,10 @@
     WAKE_MIN_AVG_LOGPROB,
     DAMAR_DISAMBIG_MAX_LOGPROB,
     isWakeConfidenceAccepted,
+    transcriptRejection,
+    createCallSpeaker,
+    directedWake,
+    spokenAnswer,
     needsDamEnglishDisambiguation,
     isBareDamEnglishLookalike,
     downsample,
@@ -964,6 +1230,7 @@
     createBargeInDetector,
     startBargeMonitor,
     startCapture,
+    micHeartbeatFeed,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DamarVoiceCapture = api;

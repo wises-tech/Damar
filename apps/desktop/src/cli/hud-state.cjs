@@ -3,9 +3,9 @@ const {contracts}=require('./core-catalog.cjs');
 function createHud(){return {
  viewState:'INTRO',
  runtime:{state:'NOT_QUERIED'},jobs:{state:'NOT_QUERIED',plans:null,jobs:null},
-  catalogs:{mcp:{state:'NOT_QUERIED'},plugins:{state:'NOT_QUERIED'},tools:{state:'NOT_QUERIED'},skills:{state:'UNAVAILABLE',reason:'NO_ESTABLISHED_CORE_SKILLS_HTTP_CONTRACT'}},
+  catalogs:{mcp:{state:'NOT_QUERIED'},plugins:{state:'NOT_QUERIED'},tools:{state:'NOT_QUERIED'},skills:{state:'NOT_QUERIED'}},
  operation:{state:'NOT_QUERIED'},subagents:{state:'NOT_QUERIED'},diff:{state:'NO_VERIFIED_DIFF'},
-  authority:'Core readback only; no parallel registry',catalogRoutes:{mcp:contracts.mcp.route,plugins:contracts.plugins.route,tools:contracts.tools.route,skills:null}
+  authority:'Core readback only; no parallel registry',catalogRoutes:{mcp:contracts.mcp.route,plugins:contracts.plugins.route,tools:contracts.tools.route,skills:contracts.skills.route}
 };}
 const safeStatus=value=>typeof value==='string'&&/^[A-Z0-9_ -]{1,64}$/i.test(value)?value.toUpperCase():'UNKNOWN';
 const safeCount=value=>Number.isSafeInteger(value)&&value>=0&&value<=100000?value:null;
@@ -23,6 +23,7 @@ function updateHud(hud,command,result){
    if(namespace==='mcp')hud.catalogs.mcp={state:'READ_ONLY',servers:safeCount(result.data?.servers?.length),running:safeCount(result.data?.clients?.running),bridged:safeCount(result.data?.clients?.bridged)};
     else if(namespace==='plugins')hud.catalogs.plugins={state:'READ_ONLY',plugins:safeCount(result.data?.total)};
     else if(namespace==='tools')hud.catalogs.tools={state:'READ_ONLY',tools:safeCount(result.data?.total),shown:safeCount(result.data?.tools?.length),truncated:result.data?.truncated===true};
+    else if(namespace==='skills')hud.catalogs.skills={state:'READ_ONLY',total:safeCount(result.data?.total),owner:safeCount(result.data?.counts?.owner),builtin:safeCount(result.data?.counts?.builtin),local:safeCount(result.data?.counts?.local)};
    }
  }else if(command==='agents'){
   if(result.state==='UNAVAILABLE')hud.subagents={state:'UNAVAILABLE',reason:safeStatus(result.reason||'CORE_AGENTS_READ_UNAVAILABLE')};

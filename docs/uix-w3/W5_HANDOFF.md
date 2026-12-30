@@ -1,0 +1,3 @@
+# W5 handoff — Idle / Presence visual requirements
+
+Build the primary projection around PresenceCore and PresenceShell. Support DORMANT, IDLE, LISTENING, THINKING, ACTING, WAITING_FOR_USER, WAITING_FOR_AUTHORITY, VERIFYING, COMPLETED, DEGRADED, ATTENTION, SECURITY_ALERT, OFFLINE, and UNKNOWN from canonical projections/signals. Use compact presence, progressive expansion, conversation, mission-focused, approval-focused, and security-attention forms. Show complete approval semantics without becoming a panel jungle; coordinate voice/listening/speaking/interruption with visual fallback; support cross-surface handoff by IDs; never fake thinking, progress, completion, authority, or Mata Dewa perception.

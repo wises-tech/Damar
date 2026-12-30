@@ -29,8 +29,7 @@
     evo.notice = 'Memproses...';
     evo.noticeOk = true;
     if (H) H.refresh();
-    var route = kind === 'learning' ? '/api/r9/evolution/learning'
-      : kind === 'replay' ? '/api/r9/evolution/replay' : '/api/r9/evolution/run';
+    var route = kind === 'replay' ? '/api/r9/evolution/replay' : '/api/r9/evolution/run';
     H.post(route, body || {}).then(function (r) {
       evo.busy = false;
       if (r && r.ok) {
@@ -40,8 +39,6 @@
         } else if (kind === 'replay' && r.data) {
           var ev = r.data.event || {};
           evo.notice = 'Snapshot #' + (ev.seq ?? '-') + ' dimuat (historical only, tidak dieksekusi ulang).';
-        } else if (kind === 'learning' && r.data) {
-          evo.notice = r.data.learning ? 'Pembelajaran DNOI aktif.' : 'Pembelajaran DNOI dinonaktifkan.';
         } else evo.notice = 'Aksi selesai.';
         evo.noticeOk = true;
         evo.lastLoad = 0;
@@ -62,10 +59,7 @@
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-evo-action]') : null;
       if (!el) return;
       var kind = el.getAttribute('data-evo-action');
-      if (kind === 'learning') {
-        var learning = evo.data && evo.data.learning === true;
-        act('learning', { enabled: !learning });
-      } else if (kind === 'run') {
+      if (kind === 'run') {
         act('run', {});
       } else if (kind === 'replay') {
         var input = document.querySelector('[data-evo-seq]');
@@ -107,28 +101,87 @@
         + '</div><div class="grafana-sub"><span>' + esc(sub) + '</span></div></div></div>';
     };
     var html = head + '<div class="grafana-grid">'
-      + stat('Pembelajaran', d.learning ? 'Aktif' : 'Nonaktif', 'Advisory lokal', d.learning ? 'ok' : 'warn')
+      + stat('Pembelajaran', 'Selalu aktif', 'Advisory lokal', 'ok')
       + stat('Registry', String(total), 'ID terparse', '')
       + stat('Lulus sintetis', String(passed), 'Eksekusi deterministik', 'ok')
       + stat('Belum / unsupported', String(belum) + ' / ' + String(unsupported), 'Bukan klaim lulus', (belum + unsupported) ? 'warn' : 'ok')
       + '</div><div class="workspace-grid-12">';
     var controls = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">'
-      + '<button type="button" class="btn btn-sm" data-evo-action="learning">' + (d.learning ? 'Nonaktifkan pembelajaran' : 'Aktifkan pembelajaran') + '</button>'
       + '<button type="button" class="btn btn-sm" data-evo-action="run">Jalankan suite sintetis</button>'
       + '<label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-secondary);">Seq <input data-evo-seq type="number" min="0" step="1" value="' + esc(live.sequence ?? 0) + '" style="width:92px;" /></label>'
       + '<button type="button" class="btn btn-sm" data-evo-action="replay">Replay snapshot</button></div>'
       + (evo.notice ? '<div class="mono" style="margin-top:8px;color:' + (evo.noticeOk ? 'var(--gold-pale)' : 'var(--crimson, #f87171)') + ';">' + esc(evo.notice) + '</div>' : '')
       + '<div class="mono" style="margin-top:10px;color:var(--text-muted);font-size:11px;line-height:1.55;">Mode: '
       + esc((d.evolution && d.evolution.mode) || 'advisory') + ' - ' + esc(reg.prior_p0_note || reg.note || '') + '</div>';
-    html += H.panel('Kontrol DNOI', controls, { span: 7, badge: H.statusBadgeHtml(d.learning ? 'READY' : 'NOT_AVAILABLE', d.learning ? 'AKTIF' : 'NONAKTIF') });
+    html += H.panel('Kontrol DNOI', controls, { span: 7, badge: H.statusBadgeHtml('READY', 'SELALU AKTIF') });
     html += H.panel('Keadaan live', H.kvList([
       H.kv('Skill terpelajar', String((d.skills || []).length)),
       H.kv('Belief DNOI', String(d.beliefs ?? 0)),
+      H.kv('Pengalaman Simbion', String(d.continual?.episodes ?? 'Tidak tersedia')),
+      H.kv('Perlu pemeriksaan', String(d.continual?.unknown ?? '—')),
+      H.kv('Artefak diperiksa', String(d.continual?.artifact_reviews ?? '—')),
+      H.kv('Bukti bertentangan', String(d.continual?.artifact_conflicts ?? '—')),
+      H.kv('Tahap keterampilan', (d.continual?.releases?.heads || []).map(x => H.escapeHtml(x.skill + ' · ' + x.stage)).join(', ') || '—'),
       H.kv('Event live', String(live.events ?? 0)),
       H.kv('Procedure', String((live.procedures || []).length)),
       H.kv('Sequence', String(live.sequence ?? 0)),
       H.kv('Mode', String(live.mode || (d.evolution && d.evolution.mode) || 'advisory'))
     ]), { span: 5 });
+    var agenda = d.continual?.autonomy;
+    var mind = d.continual?.mind;
+    var world = d.continual?.world;
+    if (world) {
+      html += H.panel('Penjelajahan internet', H.table(
+        ['Catatan publik', 'Hasil lanjutan', 'Sumber berikutnya', 'Jadwal', 'Status'],
+        [[Number(world.count || 0), Number(world.related || 0), esc(world.next || 'Wikipedia'),
+          world.due ? esc(new Date(world.due).toLocaleString('id-ID')) : 'Saat senggang',
+          esc(({ new: 'Belum membaca', reading: 'Membaca', stored: 'Tersimpan', no_evidence: 'Menunggu bukti baru' })[world.status] || '—')]],
+        ''), { span: 12, flush: true });
+    }
+    if (mind?.discovery?.domains) {
+      var objectives = { recover: 'Pulihkan hasil', resolve_uncertainty: 'Lengkapi bukti',
+        generalize: 'Uji variasi baru', calibrate: 'Ukur prediksi', reduce_bias: 'Kurangi bias', monitor: 'Pantau' };
+      var discovered = mind.discovery.domains.map(function (item) {
+        return [esc(item.domain), esc(objectives[item.objective] || '—'), esc(item.progress + ' / ' + item.target),
+          Number(item.variants), item.scored ? Number(item.ece).toFixed(3) : '—', esc(item.probe)];
+      });
+      html += H.panel('Bidang yang ditemukan dari pengalaman',
+        H.table(['Format dan kemampuan', 'Tujuan', 'Kemajuan', 'Variasi', 'Galat kalibrasi', 'Pemeriksa'],
+          discovered, 'Menunggu hasil alat yang terverifikasi.'), { span: 12, flush: true });
+    }
+    if (mind?.available) {
+      var domains = Object.entries(mind.domains || {}).map(function ([domain, x]) {
+        var next = (x.next || []).map(p => Math.round(p * 100) + '%');
+        return [esc(domain), esc(x.n), esc(x.n ? next.join(' / ') : 'Belum ada bukti'),
+          esc(x.practice ? x.practice.passed + ' / 3' : '—'),
+          esc(x.practice ? new Date(x.practice.due).toLocaleDateString('id-ID') : '—')];
+      });
+      html += H.panel('Kognisi V9 · ' + (mind.goal ? 'Latihan berikutnya ' + esc(mind.goal.domain) : 'Menunggu jadwal'),
+        H.table(['Bidang', 'Sampel', 'Perkiraan lulus / gagal / belum pasti', 'Latihan sintetis', 'Tinjau'], domains, 'Belum ada pengamatan.'),
+        { span: 12, flush: true });
+    }
+    if (agenda) {
+      var states = { inspect: 'Perlu bukti', practice: 'Perlu latihan', monitor: 'Dipantau', met: 'Target tercapai' };
+      var goals = (agenda.goals || []).map(function (g) {
+        return [esc(g.domain), esc(states[g.state] || g.state), esc(g.progress + ' / ' + g.target),
+          esc(g.probe), esc(new Date(g.due).toLocaleDateString('id-ID'))];
+      });
+      html += H.panel('Tujuan belajar · ' + Number(agenda.active) + ' aktif',
+        H.table(['Bidang', 'Status', 'Cek lanjutan', 'Alat pemeriksaan', 'Tinjau'], goals,
+          'Belum ada kesenjangan bukti yang memerlukan tindak lanjut.'), { span: 12, flush: true });
+      var practice = (agenda.practice || []).map(function (p) {
+        return [esc(p.track), esc(p.stage + ' / 4'), esc(p.failures), esc(new Date(p.next_due).toLocaleString('id-ID'))];
+      });
+      html += H.panel('Latihan sintetis · hari 0, 1, 7 dan 30',
+        H.table(['Bidang', 'Tahap lulus', 'Gagal', 'Jadwal berikutnya'], practice,
+          'Menunggu waktu luang Core.'), { span: 7, flush: true });
+      var checks = (agenda.workflows || []).map(function (f) {
+        return [esc(f.from + ' → ' + f.to), esc(f.turns), esc(f.probe)];
+      });
+      html += H.panel('Pola pemeriksaan lintas aplikasi',
+        H.table(['Urutan', 'Giliran', 'Saran'], checks, 'Menunggu tiga giliran berbeda dengan bukti cocok.'),
+        { span: 5, flush: true });
+    }
     var nonpass = Array.isArray(reg.nonpass) ? reg.nonpass : [];
     var rows = nonpass.map(function (r) {
       return [esc(r.id), esc(r.group), esc(r.status), esc(r.reason || '')];

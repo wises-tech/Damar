@@ -1,0 +1,8 @@
+{
+  "schema_version":"uix-w3.device-visual.v1",
+  "fields":["device_id","identity","kind","trust/pairing","online/offline/unknown","capabilities","sensors","actuators","resource_state","missions","security_posture","recent_activity","heartbeat_age","provenance"],
+  "truth_distinctions":["UNKNOWN != OFFLINE","DISCONNECTED != UNTRUSTED","capability availability != permission","sensor observation != authority","actuator request enters canonical authority path"],
+  "surface_variants":{"idle_presence":"lightweight current device/context and alert","web_dashboard":"deep trust/capability/mission inspection","companion":"presence extension and bridge status","cli":"operational/admin/forensic where existing APIs permit"},
+  "device_states":["PAIRED_TRUSTED","PAIRED_UNTRUSTED","ONLINE","OFFLINE","UNKNOWN","DEGRADED","REVOKED","NOT_PAIRED"],
+  "interaction_rule":"device card renders canonical projection; it never becomes registry or authority"
+}

@@ -3,8 +3,9 @@
 // prototypes, or owner data, so `npm test` runs exactly what a fresh clone
 // can honestly verify:
 //   1. syntax of every tracked JS/CJS/MJS and Python file,
-//   2. Finance ships empty (no owner finance data in the tracked set),
-//   3. Rust workspace tests (serial: several tests mutate process env).
+//   2. Presence voice capture and dispatch checks (synthetic, no microphone),
+//   3. Finance ships empty (no owner finance data in the tracked set),
+//   4. Rust workspace tests (serial: several tests mutate process env).
 // CI pins the MSVC toolchain through DAMAR_CARGO_TOOLCHAIN; locally the
 // default host toolchain is used.
 "use strict";
@@ -26,6 +27,7 @@ function run(label, exe, args) {
 }
 
 run("check-syntax", process.execPath, [path.join(__dirname, "check-syntax.js")]);
+run("check-presence-voice", process.execPath, ["--test", path.join(__dirname, "check-presence-voice.cjs")]);
 
 const pyCandidates = process.platform === "win32"
     ? [["python", []], ["py", ["-3"]], ["python3", []]]
@@ -50,4 +52,4 @@ cargoArgs.push("test", "--manifest-path", path.join("rust", "Cargo.toml"),
     "--workspace", "--", "--test-threads=1");
 run("cargo test (Rust workspace)", "cargo", cargoArgs);
 
-console.log("\nruntime tests OK: check-syntax, finance scan, cargo test.");
+console.log("\nruntime tests OK: check-syntax, presence voice, finance scan, cargo test.");

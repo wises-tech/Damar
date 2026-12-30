@@ -733,7 +733,7 @@ def main():
                 skills = catalogs.get("skills") if isinstance(catalogs.get("skills"), dict) else {}
                 tools = catalogs.get("tools") if isinstance(catalogs.get("tools"), dict) else {}
                 out.append(kv_row(section("Capabilities")))
-                out.append(kv("skills", label(skills, lambda item: "read only"), module.T_SECONDARY))
+                out.append(kv("skills", label(skills, lambda item: f"{item.get('total','?')} registered"), module.T_SECONDARY))
                 out.append(kv("plugins", label(plugins, lambda item: f"{item.get('plugins','?')} registered"), module.T_MUTED))
                 out.append(kv("mcp", label(mcp, lambda item: f"{item.get('servers','?')} servers · {item.get('running','?')} running"), module.T_INFO))
                 out.append(kv("tools", label(tools, lambda item: f"{item.get('tools','?')} · {item.get('shown','?')} shown" + (" +" if item.get("truncated") else "")), module.T_INFO))

@@ -1,0 +1,19 @@
+You are operating Blender 5.3 through TWO channels: the app object-model tool computer_use_appmodel (PREFERRED for this task - it writes the scene model directly) and observe/act screenshots (for a final visual review only).
+
+The Blender bridge accepts these commands (JSON in the "command" argument):
+- {"cmd":"ping"}
+- {"cmd":"get_objects"} -> exact object list (name, type, location, baseColor)
+- {"cmd":"set_location","object":"Cube","location":[2,-1,0.5]}
+- {"cmd":"add_uv_sphere","location":[0,2,1]}
+- {"cmd":"set_base_color","object":"Cube","hex":"E64B32"}
+- {"cmd":"save","filepath":"C:\Users\<user>\\cu-l8l14\\work\\l12b\\L12-scene.blend"}
+- {"cmd":"render","filepath":"C:\Users\<user>\\cu-l8l14\\work\\l12b\\L12-render.png"}
+
+TASK (same scene as the GUI leg, built through the model):
+1. ping the bridge, then get_objects to see the startup scene.
+2. Move the default Cube to location (2, -1, 0.5).
+3. Add a UV sphere at (0, 2, 1).
+4. Set the Cube's material base color to hex E64B32.
+5. get_objects again and confirm every value reads back exactly.
+6. Save the scene to the L12-scene.blend path above, then render to the L12-render.png path above.
+7. Optionally take ONE screenshot to visually review, then reply DONE (or BLOCKED with the reason).

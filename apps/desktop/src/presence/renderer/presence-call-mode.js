@@ -82,6 +82,8 @@
         return t;
       };
     const clearTimer = typeof options.clearTimer === 'function' ? options.clearTimer : (t) => clearTimeout(t);
+    const isBusy = typeof options.isBusy === 'function' ? options.isBusy : () => false;
+    const BUSY_RETRY_MS = 250;
 
     let config = normalizeConfig(options.config);
     let state = STATES.IDLE;
@@ -127,6 +129,14 @@
       return handle;
     }
 
+    function scheduleWhenIdle(fn) {
+      schedule(() => {
+        if (!active) return;
+        if (isBusy()) { scheduleWhenIdle(fn); return; }
+        fn();
+      }, BUSY_RETRY_MS);
+    }
+
     function setState(next, reason) {
       state = next;
       transitions.push({ state: next, reason: reason || null, at: now() });
@@ -139,6 +149,7 @@
       const remaining = Math.max(0, config.callIdlePromptSec * 1000 - elapsed);
       schedule(() => {
         if (!active) return;
+        if (isBusy()) { scheduleWhenIdle(beginIdleConfirmation); return; }
         beginIdleConfirmation();
       }, remaining);
     }
@@ -150,8 +161,17 @@
       const remaining = Math.max(0, config.callIdleReplySec * 1000 - elapsed);
       schedule(() => {
         if (!active) return;
+        if (isBusy()) { scheduleWhenIdle(beginIdleReminder); return; }
         beginIdleReminder();
       }, remaining);
+    }
+
+    function scheduleIdleEnd() {
+      schedule(() => {
+        if (!active) return;
+        if (isBusy()) { scheduleWhenIdle(() => { if (active) requestEnd('idle-timeout'); }); return; }
+        requestEnd('idle-timeout');
+      }, config.callIdleReminderSec * 1000);
     }
 
     function beginIdleConfirmation() {
@@ -176,16 +196,14 @@
       phase = 'awaiting-reminder';
       phaseStartedAt = now();
       try { options.onIdleReminder?.(IDLE_REMINDER_TEXT); } catch {}
-      schedule(() => {
-        if (!active) return;
-        requestEnd('idle-timeout');
-      }, config.callIdleReminderSec * 1000);
+      scheduleIdleEnd();
     }
 
     function enterListening(reason) {
       clearTimers();
+      const retry = reason === 'capture-open' && (phase === 'verifying' || phase === 'idle-wait');
       phase = 'idle-wait';
-      lastActivityAt = now();
+      if (!retry) lastActivityAt = now();
       if (state === STATES.LISTENING) {
         scheduleIdlePrompt();
         return emit(reason);
@@ -207,6 +225,11 @@
       if (!active) return snapshot();
       lastActivityAt = now();
       if (state === STATES.LISTENING) scheduleIdlePrompt();
+      else if (state === STATES.CONFIRMING) {
+        phaseStartedAt = now();
+        if (phase === 'awaiting-reminder') { clearTimers(); scheduleIdleEnd(); }
+        else { phase = 'awaiting-reply'; scheduleReplyTimer(); }
+      }
       return emit(reason);
     }
 
@@ -215,11 +238,11 @@
       return enterListening(reason);
     }
 
-    function markTurnStart() {
+    function markTurnStart(pendingSpeaker = false) {
       if (!active) return snapshot();
       clearTimers();
-      phase = 'thinking';
-      lastActivityAt = now();
+      phase = pendingSpeaker ? 'verifying' : 'thinking';
+      if (!pendingSpeaker) lastActivityAt = now();
       if (state === STATES.THINKING) return emit('turn-start');
       return setState(STATES.THINKING, 'turn-start');
     }
@@ -305,10 +328,8 @@
         if (phase === 'idle-wait') scheduleIdlePrompt();
         else if (phase === 'awaiting-reply') scheduleReplyTimer();
         else if (phase === 'awaiting-reminder') {
-          const elapsed = phaseStartedAt == null ? 0 : Math.max(0, now() - phaseStartedAt);
-          const remaining = Math.max(0, config.callIdleReminderSec * 1000 - elapsed);
           clearTimers();
-          schedule(() => { if (active) requestEnd('idle-timeout'); }, remaining);
+          scheduleIdleEnd();
         }
       }
       return { ...config };

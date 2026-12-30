@@ -66,9 +66,33 @@
       "id": "projects",
       "kapan": "project baru, review, ACC",
       "organ": "meja kerja"
+    },
+    {
+      "fungsi": "inang hidup: discovery jendela, proses, file, app terpasang, startup, jaringan; kontrol app pihak ketiga lewat UIA/Win32/CDP, prosedur, worker, autostart, health",
+      "id": "simbion",
+      "kapan": "operasi host: kendalikan jendela/aplikasi, proses, file, browser, layar, startup, jaringan, cek kesehatan inang",
+      "organ": "inang dan tangan"
     }
   ],
   "layer2_cards": {
+    "simbion": {
+      "batas": "selalu aktif; observasi tanpa kartu, aksi berkesan butuh grant owner atau auto-grant setelah 3 sukses",
+      "cara": [
+        "cek organ: damar_control action simbion.health",
+        "peta permukaan: simbion.cap atau simbion.graph op=nodes",
+        "aksi host: simbion.act target/verb/args, mulai dry_run true lalu live",
+        "baca receipt.verified; jangan ulangi aksi yang belum terbukti",
+        "browser: simbion.browser op=targets/eval/navigate"
+      ],
+      "data": [
+        "host graph",
+        "grant",
+        "receipt sa-",
+        "prosedur",
+        "worker"
+      ],
+      "gagal": "verb asing atau grant belum ada berhenti sebelum dispatch; laporkan error, jangan menebak"
+    },
     "cli": {
       "batas": "perubahan lokal dulu, commit lokal, GitHub dikurasi",
       "cara": [

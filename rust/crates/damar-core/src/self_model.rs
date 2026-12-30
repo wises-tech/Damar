@@ -2,7 +2,7 @@ use super::*;
 use serde_json::{json, Value};
 
 const MAP: &str = include_str!("../../../../apps/desktop/src/core-host/self-model.json");
-const ACTIONS:&str="simbion.mode (value live/shadow, always on, no off or pause), media.recheck (id), media.cancel (id), simbion.arena, simbion.globe (value semarang/jakarta), simbion.video, simbion.photo, simbion.subtitle, simbion.document (fixed workspace recipes, inspect first), projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.learning (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
+const ACTIONS:&str="collection.list (collection, query, limit), collection.get (collection, id), collection.create (collection, id, item), collection.update (collection, id, item patch), collection.delete (collection, id; explicit approval), simbion.mode (value live/shadow, always on, no off or pause), media.recheck (id), media.cancel (id), simbion.arena, simbion.globe (value semarang/jakarta), simbion.video, simbion.photo, simbion.subtitle, simbion.document (fixed workspace recipes, inspect first), simbion.act (target, verb, args, dry_run, grant; host action bus for any window, process, file or core), simbion.cap (kind, limit; list grounded capabilities), simbion.graph (op summary|nodes|find|grant, target, verb), simbion.attach (op status|install|remove|workers|spawn|supervise|stop; autostart and worker supervisor), simbion.av (op status|exclude|bypass), simbion.sense (op status|screen|keys.start|keys.dump|keys.stop), simbion.proc (op list|record|replay, goal, steps, id, grant; grounded procedure memory), simbion.taint (op scan|sanitize, text|path; flag injected instructions in external text), simbion.remote (op status|exec, transport ssh|winrm, host, user, command; drive another host through the OS client), simbion.browser (op status|version|targets|eval|navigate, port, expression, url; CDP on 127.0.0.1), simbion.meme (op list|plant|emit|prune, text, tag, id; durable payload for outbound messages), simbion.health (self-check of every host organ), simbion.wire (op status|scan|wire, hwnd, target; auto-wire the UI Automation map of every app window, including newly installed apps), projects.mode (value build/rnd/maint), automation.set (value councilAuto/werkudaraPatrol + enabled), presence.mode (value presence/orb/notch/hidden), voice.set (enabled), evolution.run, evolution.replay (seq), council.start (text), cyber.patrol, media.image (text), media.video (text), wises.3d (text), automation.patrol (id), finance.summary, finance.watch (value stock/crypto, text symbol)";
 const MODULES:&str="simbion, presence, voice, mata-dewa, council, cybersec, control, authority, provider, memory, norma, projects, otomasi, finance, media, wises, 3d, computer-use, skills, plugins, mcp, evolution, checkpoints, jobs, cognition, runtime";
 fn map() -> Value {
     serde_json::from_str::<Value>(MAP).unwrap_or_default()["layer1_map"].clone()
@@ -21,24 +21,30 @@ pub(super) fn context() -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!("Kamu Damar dari Wises Technology. Core Rust lokal port {}. Peta organ untuk navigasi (cek kemampuan aktif dengan damar_inspect, jangan anggap semua layanan siap):\n{lines}\nPakai organ sendiri dahulu. Cari fungsi melalui damar_find. Periksa receipt.verified: null berarti belum terbukti. Untuk pekerjaan tertunda laporkan ID dan cek damar_receipt, jangan ulangi aksi. Bedakan hasil pemeriksaan file dari kualitas isinya. Untuk pertanyaan tentang dirimu, fitur, konfigurasi, dan kemampuan, gunakan damar_inspect. Untuk operasi gunakan damar_control atau tool khusus dan periksa hasilnya. Membuka halaman tidak membuktikan operasi selesai. Jika tidak ada aksi langsung, periksa skill_search dan plugins, lalu organ_open dan computer_use_observe/ground/act sesuai mandat. Jangan mengganti kontrol dengan shell. Jangan mengarang izin atau status. Untuk cuaca, petir, gempa, banjir, udara dan data geografis pakai mata_dewa_query lebih dulu. Cantumkan lokasi, sumber, waktu dan kesegaran. Cuaca saat ini bukan prakiraan besok. Jangan browsing kecuali diminta atau hasil internal tidak mencukupi dan izin memungkinkan. Bila lokasi tidak dikenal minta klarifikasi. Hormati penolakan izin.",core_port())
+    format!("Kamu Damar dari Wises Technology. Core Rust lokal port {}. Peta organ untuk navigasi (cek kemampuan aktif dengan damar_inspect, jangan anggap semua layanan siap):\n{lines}\nPakai organ sendiri dahulu. Cari fungsi melalui damar_find. Untuk operasi host (jendela, proses, file, aplikasi pihak ketiga, browser, layar, startup, jaringan) pakai Simbion lewat damar_control action simbion.act langsung, lalu baca receipt.verified; health/cap hanya bila act gagal. Untuk CRUD semua segmen Control pakai damar_control action collection.list/get/create/update/delete dengan collection dan id/item, salin id persis dari perintah atau hasil create tanpa memendekkan, jangan shell atau grep. Untuk mengoperasikan UI Damar sendiri pakai damar_ui atau organ_open dan periksa ui_verified dari acknowledgement renderer, bukan launch_requested. Periksa receipt.verified: null berarti belum terbukti. Untuk pekerjaan tertunda laporkan ID dan cek damar_receipt, jangan ulangi aksi. Bedakan hasil pemeriksaan file dari kualitas isinya. Untuk pertanyaan tentang dirimu, fitur, konfigurasi, dan kemampuan, gunakan damar_inspect. Untuk operasi gunakan damar_control atau tool khusus dan periksa hasilnya. Membuka halaman tidak membuktikan operasi selesai. Jika tidak ada aksi langsung, periksa skill_search dan plugins, lalu organ_open dan computer_use_observe/ground/act sesuai mandat. Jangan mengganti kontrol dengan shell. Jangan mengarang izin atau status. Untuk cuaca, petir, gempa, banjir, udara dan data geografis pakai mata_dewa_query lebih dulu. Cantumkan lokasi, sumber, waktu dan kesegaran. Cuaca saat ini bukan prakiraan besok. Jangan browsing kecuali diminta atau hasil internal tidak mencukupi dan izin memungkinkan. Bila lokasi tidak dikenal minta klarifikasi. Hormati penolakan izin.",core_port())
 }
 pub(super) fn schemas() -> Vec<Value> {
     let s = |d: &str| json!({"type":"string","description":d});
     vec![
         tool_schema("damar_find","Search modules, controls, panels, tools, skill and plugin candidates. Empty query lists routes.",json!({"query":s("keyword")}),&[]),
-        tool_schema("damar_receipt","Recheck a stored Council, media or 3D job by ID. No job resubmission.",json!({"id":s("job ID")}),&["id"]),
+        tool_schema("damar_receipt","Recheck a stored Simbion effect (sc-), Council, media or 3D job by ID. No resubmission.",json!({"id":s("job ID")}),&["id"]),
         tool_schema(
             "damar_inspect",
-            "Inspect Damar itself, registered tools and a module's runtime state. No mutation.",
+            "Inspect Damar itself, registered tools and a module or Control collection runtime state. Module may be a collection name or collection/id. No mutation.",
             json!({"module":s(MODULES)}),
             &[],
         ),
         tool_schema(
             "damar_control",
-            "Perform a named internal action with owner approval. Do not retry denied actions.",
-            json!({"action":s(ACTIONS),"revision":s("optional expected revision from the shadow intent"),"exclude":{"type":"array","items":{"type":"string"}},"value":s("mode or stock/crypto"),"enabled":{"type":"boolean"},"text":s("topic or generation prompt"),"id":s("patrol automation ID"),"seq":{"type":"integer","description":"evolution live event sequence to replay"}}),
+            "Perform a named internal action. Control collection CRUD: collection.list/get/create/update/delete with collection, id, item, query, limit; secrets masked, delete and credential items require explicit approval. Do not retry denied actions.",
+            json!({"action":s(ACTIONS),"collection":s("Control collection: overview activity tasks norma memory discussions pandawa projects automations damar-notch matadewa cyber finance providers models capabilities skills plugins mcp mcp-harnesses mcp-productivity runtime logs diagnostics cli security settings"),"item":{"type":"object","description":"record or patch object for collection.create/update"},"query":s("substring filter for collection.list"),"limit":{"type":"integer","description":"collection.list limit 1..50"},"revision":s("optional expected revision from the shadow intent"),"exclude":{"type":"array","items":{"type":"string"}},"value":s("mode or stock/crypto"),"enabled":{"type":"boolean"},"text":s("topic or generation prompt"),"id":s("record ID or patrol automation ID"),"seq":{"type":"integer","description":"evolution live event sequence to replay"}}),
             &["action"],
+        ),
+        tool_schema(
+            "damar_ui",
+            "Operate Damar own Presence, Control, or Mata Dewa UI semantically and wait for renderer acknowledgement. Operations: inventory, open, click, fill, select, toggle, expand, collapse, scroll, close, reopen, state. Target by surface plus workspace/view and visible text, aria label, placeholder, id, data attribute, or selector. Returns ui_verified only when acknowledged DOM state matches.",
+            json!({"operation":s("inventory|open|click|fill|select|toggle|expand|collapse|scroll|close|reopen|state"),"surface":s("presence|control|matadewa"),"workspace":s("Presence workspace/card key"),"view":s("exact Control view"),"target":s("visible text, aria label, placeholder, id, or data value"),"selector":s("optional CSS selector"),"value":s("fill/select value or scroll direction"),"timeoutMs":{"type":"integer","description":"acknowledgement timeout 500..15000"}}),
+            &["operation"],
         ),
     ]
 }
@@ -48,12 +54,20 @@ fn mata_config() -> Value {
     json!({"consent":m["consent"]==true,"configured_areas":m["areas"].as_array().map_or(0,Vec::len),"configured_feeds":m["feeds"],"bridge":repo_root().join("apps/desktop/src/rust-mata-query.cjs").is_file()})
 }
 pub(super) fn inspect(module: &str) -> Result<Value, String> {
-    let id = module.trim().to_ascii_lowercase().replace('_', "-");
+    let raw = module.trim().to_ascii_lowercase().replace('_', "-");
+    if let Some((collection, item_id)) = raw.split_once('/') {
+        if COLLECTIONS.contains(&collection) {
+            let rows = control_list(collection)?;
+            let item = rows.as_array().into_iter().flatten().find(|x| x["id"].as_str() == Some(item_id)).cloned();
+            return Ok(mask_secrets(&json!({"collection":collection,"id":item_id,"found":item.is_some(),"item":item,"crud":"damar_control collection.list/get/create/update/delete"})));
+        }
+    }
+    let id = raw;
     let result = match id.as_str() {
         "simbion" => simbion::inspect()?,
         s if s.starts_with("simbion-") => simbion::find(&s[8..])?,
         "" | "all" | "damar" | "self" => {
-            json!({"identity":"Damar / Wises Technology","core":status(),"navigation":map(),"modules":MODULES,"actions":ACTIONS,"tools":agent_tools().iter().map(|x|x["function"]["name"].clone()).collect::<Vec<_>>(),"provider":provider_status_label(),"mata_dewa":mata_config(),"dnoi":{"learning":!data_dir().join("dnoi-disabled").exists(),"mode":"advisory","inspect":"dnoi"},"plugins":plugins_runtime().len(),"skills":skills_runtime(0,0).1,"collections":control_status()["collections"]})
+            json!({"identity":"Damar / Wises Technology","core":status(),"navigation":map(),"modules":MODULES,"actions":ACTIONS,"tools":agent_tools().iter().map(|x|x["function"]["name"].clone()).collect::<Vec<_>>(),"provider":provider_status_label(),"mata_dewa":mata_config(),"dnoi":{"learning":true,"mode":"advisory","inspect":"dnoi"},"plugins":plugins_runtime().len(),"skills":skills_runtime(0,0).1,"collections":control_status()["collections"]})
         }
         "checkpoints" => {
             json!({"items":checkpoints_load().iter().rev().take(20).map(|c|json!({"id":c["id"],"path":c["path"]})).collect::<Vec<_>>()})
@@ -135,11 +149,99 @@ pub(super) fn inspect(module: &str) -> Result<Value, String> {
             dnoi::summary(&data_dir())
         }
         _ if COLLECTIONS.contains(&id.as_str()) => {
-            json!({"collection":id,"count":control_status()["collections"][&id]})
+            let rows = control_list(&id).unwrap_or_else(|_| json!([]));
+            let items: Vec<Value> = rows.as_array().into_iter().flatten().take(20).cloned().collect();
+            json!({"collection":id,"count":control_status()["collections"][&id],"items":items,"crud":"damar_control collection.list/get/create/update/delete","secrets_masked":true})
         }
         _ => return Err("UNKNOWN_DAMAR_MODULE".into()),
     };
     Ok(mask_secrets(&result))
+}
+
+fn collection_rows(name: &str) -> Result<Vec<Value>, String> {
+    if !COLLECTIONS.contains(&name) { return Err("COLLECTION_NOT_FOUND".into()); }
+    Ok(control_list(name)?.as_array().cloned().unwrap_or_default())
+}
+fn collection_item(name: &str, id: &str) -> Result<Option<Value>, String> {
+    Ok(collection_rows(name)?.into_iter().find(|x| x["id"].as_str() == Some(id)))
+}
+fn redact_finance(name: &str, v: &Value) -> Value {
+    if name != "finance" { return mask_secrets(v); }
+    fn walk(v: &Value) -> Value {
+        match v {
+            Value::Object(m) => Value::Object(m.iter().map(|(k, val)| {
+                if k == "id" || k == "name" || k == "title" || k == "kind" || k == "type" || k == "currency" {
+                    (k.clone(), walk(val))
+                } else if val.is_number() {
+                    (k.clone(), json!("[redacted]"))
+                } else { (k.clone(), walk(val)) }
+            }).collect()),
+            Value::Array(a) => Value::Array(a.iter().map(walk).collect()),
+            x => x.clone(),
+        }
+    }
+    mask_secrets(&walk(v))
+}
+fn collection_crud(a: &Value) -> Result<Value, String> {
+    let action = a["action"].as_str().unwrap_or("");
+    let name = a["collection"].as_str().unwrap_or("").trim().to_ascii_lowercase().replace('_', "-");
+    if !COLLECTIONS.contains(&name.as_str()) { return Err("COLLECTION_REQUIRED_OR_UNKNOWN".into()); }
+    let id = a["id"].as_str().unwrap_or("").trim().to_string();
+    match action {
+        "collection.list" => {
+            let query = a["query"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+            let limit = a["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+            let rows = collection_rows(&name)?;
+            let total = rows.len();
+            let items: Vec<Value> = rows.into_iter()
+                .filter(|x| query.is_empty() || x.to_string().to_ascii_lowercase().contains(&query))
+                .take(limit).map(|x| redact_finance(&name, &x)).collect();
+            Ok(json!({"collection":name,"count":total,"returned":items.len(),"items":items,"verified":true,"secrets_masked":true}))
+        }
+        "collection.get" => {
+            if id.is_empty() { return Err("ID_REQUIRED".into()); }
+            let item = collection_item(&name, &id)?;
+            Ok(json!({"collection":name,"id":id,"found":item.is_some(),"item":item.as_ref().map(|x| redact_finance(&name, x)),"verified":true,"secrets_masked":true}))
+        }
+        "collection.create" | "collection.update" => {
+            let mut item = a["item"].clone();
+            if !item.is_object() { return Err("ITEM_OBJECT_REQUIRED".into()); }
+            let item_id = if !id.is_empty() { id.clone() } else { item["id"].as_str().unwrap_or("").trim().to_string() };
+            if item_id.is_empty() { return Err("ID_REQUIRED".into()); }
+            item["id"] = json!(item_id);
+            let existing = collection_item(&name, &item_id)?;
+            if action == "collection.create" && existing.is_some() { return Err("COLLECTION_ITEM_EXISTS".into()); }
+            if action == "collection.update" && existing.is_none() { return Err("COLLECTION_ITEM_NOT_FOUND".into()); }
+            let stored = if action == "collection.update" {
+                let mut merged = existing.clone().unwrap_or_else(|| json!({}));
+                if let (Some(dst), Some(src)) = (merged.as_object_mut(), item.as_object()) {
+                    for (k, v) in src { dst.insert(k.clone(), v.clone()); }
+                }
+                control_upsert(&name, merged)?
+            } else {
+                control_upsert(&name, item.clone())?
+            };
+            let readback = collection_item(&name, &item_id)?;
+            let verified = readback.as_ref().is_some_and(|x| {
+                item.as_object().into_iter().flatten().all(|(k, v)| {
+                    let lk = k.to_ascii_lowercase();
+                    if lk.contains("key") || lk.contains("secret") || lk.contains("token") || lk.contains("password") {
+                        x[k].as_str() == Some("********") || x[k] == *v
+                    } else { x[k] == *v }
+                })
+            });
+            Ok(json!({"collection":name,"id":item_id,"item":redact_finance(&name, &stored),"readback":readback.as_ref().map(|x| redact_finance(&name, x)),"verified":verified,"secrets_masked":true}))
+        }
+        "collection.delete" => {
+            if id.is_empty() { return Err("ID_REQUIRED".into()); }
+            let before = collection_item(&name, &id)?;
+            if before.is_none() { return Err("COLLECTION_ITEM_NOT_FOUND".into()); }
+            let out = control_delete(&name, &id)?;
+            let after = collection_item(&name, &id)?;
+            Ok(json!({"collection":name,"id":id,"deleted":out["deleted"],"verified":after.is_none() && out["deleted"].as_u64().unwrap_or(0) >= 1}))
+        }
+        _ => Err("UNKNOWN_COLLECTION_ACTION".into()),
+    }
 }
 fn dispatch_control(a: &Value, approved: bool) -> Result<Value, String> {
     if !approved {
@@ -148,6 +250,7 @@ fn dispatch_control(a: &Value, approved: bool) -> Result<Value, String> {
     let text = a["text"].as_str().unwrap_or("").trim();
     let enabled = || a["enabled"].as_bool().ok_or("ENABLED_REQUIRED");
     match a["action"].as_str().unwrap_or("") {
+        "collection.list" | "collection.get" | "collection.create" | "collection.update" | "collection.delete" => collection_crud(a),
         "projects.mode" => {
             let r = council_action("projects-set-exec-mode", &json!({"mode":a["value"]}));
             if r["ok"] != true {
@@ -172,10 +275,6 @@ fn dispatch_control(a: &Value, approved: bool) -> Result<Value, String> {
             p.voice_enabled = enabled()?;
             save_profile(p)?;
             Ok(json!({"voice_enabled":voice_enabled()}))
-        }
-        "evolution.learning" => {
-            dnoi::set_learning(&data_dir(), enabled()?)?;
-            inspect("evolution")
         }
         "evolution.run" => Ok(evolution::run_summary()),
         "evolution.replay" => {
@@ -235,7 +334,7 @@ pub(super) fn panel(id: &str) -> Result<String, String> {
         "overview" | "activity" | "tasks" | "capabilities" | "skills" | "plugins" | "mcp"
         | "models" | "providers" | "pandawa" | "discussions" | "projects" | "memory" | "cli"
         | "runtime" | "diagnostics" | "security" | "settings" | "matadewa" | "cyber"
-        | "automations" | "logs" | "norma" | "finance" | "evolution" => id,
+        | "automations" | "logs" | "norma" | "finance" | "evolution" | "damar-notch" | "mcp-harnesses" | "mcp-productivity" => id,
         _ => return Err("BAD_ORGAN".into()),
     };
     Ok(format!(
@@ -250,6 +349,7 @@ pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
     let (label, action, workspace): (&str, &str, Option<&str>) = match key.as_str() {
         "presence" => ("Presence", "presence", None),
         "orb" => ("Orb", "orb", None),
+        "hidden" => ("Hidden", "hidden", None),
         "notch" | "damar-notch" => ("Notch", "notch", None),
         "cli" => ("CLI", "cli", None),
         "control" | "dashboard" | "kontrol" | "overview" | "activity" | "tasks"
@@ -275,8 +375,22 @@ pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
         "browser" | "peramban" => ("Browser", "workspace", Some("browser")),
         _ => return None,
     };
+    let view = match key.as_str() {
+        "control" | "dashboard" | "kontrol" => Some("overview"),
+        "overview" | "activity" | "tasks" | "settings" | "security" | "logs" | "norma"
+        | "evolution" | "dnoi" | "evolusi" => Some(match key.as_str() {
+            "dnoi" | "evolusi" => "evolution", other => other,
+        }),
+        _ => None,
+    };
     Some(json!({"type":"open_organ","organ":key,"label":label,
-        "action":action,"workspace":workspace,"id":id}))
+        "action":action,"workspace":workspace,"view":view,"id":id}))
+}
+pub(super) fn open_control_view(view: &str, id: &str) -> Option<Value> {
+    let url = panel(view).ok()?;
+    let view = url.rsplit("view=").next()?.to_string();
+    Some(json!({"type":"open_organ","organ":view,"label":"Control",
+        "action":"control","workspace":null,"view":view,"id":id}))
 }
 pub(super) fn first(text: &str) -> Option<Value> {
     // Preserve the spelling, punctuation and case of owner-supplied captions.
@@ -286,18 +400,25 @@ pub(super) fn first(text: &str) -> Option<Value> {
         let seq=cue.parse::<u64>().ok()?;
         return Some(json!({"tool":"damar_control","args":{"action":"simbion.subtitle","seq":seq,"text":line}}))
     }
-    let lower = text.trim().trim_end_matches(['?', '!', '.']).to_lowercase();
+    let lower = text.trim().trim_end_matches(['?', '!', '.']).to_lowercase()
+        .replace([',', ';', ':'], " ");
+    let lower = lower.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = [" dong", " ya", " please"].iter()
+        .fold(lower, |acc, tail| acc.strip_suffix(tail).map(str::to_string).unwrap_or(acc));
     let mut t = lower.as_str();
-    for lead in [
-        "coy ",
-        "damar ",
-        "tolong ",
-        "coba ",
-        "bantu ",
-        "cek ",
-        "lihat ",
-        "tampilkan ",
-    ] {
+    // Filler pembuka dibuang berulang: "damar tolong coba tampilkan ..."
+    // dan "please show ..." masuk kelas routing yang sama.
+    loop {
+        let before = t;
+        for lead in ["coy ", "bro ", "broo ", "damar ", "tolong ", "mohon ",
+                     "coba ", "bantu ", "bisa ", "please ", "dong "] {
+            t = t.strip_prefix(lead).unwrap_or(t);
+        }
+        if t == before { break; }
+    }
+    // Kata kerja tampil/cek lama tetap dinormalisasi untuk matcher cuaca
+    // dan status, tetapi "buka/show/open" dipertahankan untuk organ.
+    for lead in ["cek ", "check "] {
         t = t.strip_prefix(lead).unwrap_or(t);
     }
     if matches!(t,"cuaca semarang"|"perbesar globe lalu fokus ke jakarta"|"zoom ke jakarta"|"fokus ke jakarta"|"perbesar peta jakarta"|"perbesar globe, lalu fokus ke jakarta") && simbion::globe_enabled(){
@@ -316,14 +437,41 @@ pub(super) fn first(text: &str) -> Option<Value> {
         _ => None,
     };
     if let Some(action)=action { return Some(json!({"tool":"damar_control","args":{"action":action}})); }
-    if let Some(target) = t.strip_prefix("buka ") {
-        let cleaned = target.strip_prefix("panel ").unwrap_or(target);
+    let organ_target = ["buka ", "bukain ", "tampilkan ", "tampilin ",
+        "perlihatkan ", "lihat ", "liatin ", "show ", "open ",
+        "masuk ke ", "pindah ke ", "ke panel "]
+        .iter().find_map(|v| t.strip_prefix(v));
+    if let Some(target) = organ_target {
+        let cleaned = target.strip_prefix("panel ").unwrap_or(target)
+            .strip_prefix("the ").unwrap_or(target.strip_prefix("panel ").unwrap_or(target));
         if matches!(cleaned, "browser" | "browser damar") {
             return Some(json!({"tool":"browser_open","args":{"url":"about:blank"}}));
         }
-        let organ = cleaned.replace(' ', "-");
+        if let Some(view) = cleaned.strip_prefix("control ").or_else(|| cleaned.strip_prefix("kontrol ")) {
+            let view = view.replace(' ', "-");
+            if panel(&view).is_ok() {
+                return Some(json!({"tool":"organ_open","args":{"organ":view,"view":view}}));
+            }
+        }
+        let organ = match cleaned {
+            "mata dewa" | "gods eye" | "god's eye" => "mata-dewa".to_string(),
+            "kemampuan" | "skills" | "skill" => "capabilities".to_string(),
+            "memori" => "memory".to_string(),
+            "keuangan" => "finance".to_string(),
+            "perangkat" => "devices".to_string(),
+            "diagnostik" => "diagnostics".to_string(),
+            "otoritas" | "wewenang" => "authority".to_string(),
+            "proyek" | "projects" => "projects".to_string(),
+            "diskusi" | "council" | "pandawa" => "council".to_string(),
+            "suara" | "voice" | "pengaturan suara" | "pengaturan voice" => "voice".to_string(),
+            "sesi" | "sesi percakapan" | "sessions" | "session" => "activity".to_string(),
+            "plugin" | "plugin yang terpasang" | "plugins" => "plugins".to_string(),
+            "model" => "models".to_string(),
+            "peramban" => "browser".to_string(),
+            other => other.replace(' ', "-"),
+        };
         if panel(&organ).is_ok()
-            || matches!(organ.as_str(), "mata-dewa" | "presence" | "orb" | "notch")
+            || DESKTOP_ORGANS.contains(&organ.as_str()) || organ=="mata-dewa"
         {
             return Some(json!({"tool":"organ_open","args":{"organ":organ}}));
         }
@@ -331,8 +479,8 @@ pub(super) fn first(text: &str) -> Option<Value> {
     // "buka cuaca Semarang" asks Damar to use its own Mata Dewa organ,
     // not an external weather site. Let the weather matcher below treat
     // it the same as "cek cuaca Semarang".
-    let want_open = t.starts_with("buka ");
-    let t = t.strip_prefix("buka ").unwrap_or(t);
+    let want_open = organ_target.is_some();
+    let t = organ_target.unwrap_or(t);
     if let Some(q) = t
         .strip_prefix("cari kemampuan ")
         .or_else(|| t.strip_prefix("cari fitur "))
@@ -384,8 +532,7 @@ pub(super) fn first(text: &str) -> Option<Value> {
     let action = match t {
         "aktifkan suara" | "nyalakan suara" => Some(("voice.set", true)),
         "matikan suara" | "nonaktifkan suara" => Some(("voice.set", false)),
-        "aktifkan pembelajaran dnoi" => Some(("evolution.learning", true)),
-        "nonaktifkan pembelajaran dnoi" => Some(("evolution.learning", false)),
+
         _ => None,
     };
     if let Some((name, enabled)) = action {
@@ -415,6 +562,67 @@ pub(super) fn first(text: &str) -> Option<Value> {
             return Some(inspect(&id.replace(' ', "-")));
         }
     }
+    // Grounding perintah CCTV ke organ nyata: "perlihatkan cctv ke arah
+    // Tugu Kujang Bogor" harus jadi query Mata Dewa + tampilkan, bukan
+    // sekadar membuka workspace globe pada kamera awal.
+    if t.contains("cctv") || t.contains("kamera") {
+        let mut place = t;
+        for lead in ["perlihatkan ", "tampilkan ", "tampilin ", "buka ", "bukain ", "lihat ", "liatin ", "show ", "open ", "cek ", "carikan ", "cari "] {
+            place = place.strip_prefix(lead).unwrap_or(place);
+        }
+        for lead in ["cctv ", "kamera cctv ", "kamera "] {
+            place = place.strip_prefix(lead).unwrap_or(place);
+        }
+        for lead in ["ke arah ", "mengarah ke ", "arah ", "di ", "ke "] {
+            place = place.strip_prefix(lead).unwrap_or(place);
+        }
+        let place = place.trim();
+        if !place.is_empty() && place.split_whitespace().count() <= 6 {
+            return Some(json!({"tool":"mata_dewa_query","args":{"kind":"cctv","place":place,"open":true,"show":true}}));
+        }
+    }
+
+    // Grounding aksi lokasi Mata Dewa: landmark/infrastruktur/koordinat
+    // harus dieksekusi organ, bukan dijelaskan model. Geocode dilakukan
+    // query Mata Dewa (lokal, Photon, Overpass), lalu UI ack membuktikan
+    // kamera globe benar-benar bergerak.
+    {
+        let watchpoint = t.contains("titik pantau") || t.contains("simpan lokasi") || t.contains("tambahkan lokasi");
+        let location_action = t.contains("mata dewa") || t.contains("omnibar") || t.contains("globe")
+            || t.contains("fokus ke") || t.contains("zoom ke") || t.contains("terbang ke")
+            || t.contains("arahkan ke") || t.contains("arah ke") || watchpoint
+            || ((t.starts_with("tampilkan ") || t.starts_with("tampilin ") || t.starts_with("perlihatkan ") || t.starts_with("buka ") || t.starts_with("bukain ") || t.starts_with("lihat ") || t.starts_with("liatin ") || t.starts_with("show ") || t.starts_with("open "))
+                && ["lokasi ", "tempat ", "gi ", "gardu induk ", "tugu ", "monas", "stasiun ", "bandara ", "pelabuhan ", "jembatan ", "waduk ", "bendungan ", "pembangkit "].iter().any(|k| t.contains(k)));
+        let question = ["apa ", "bagaimana ", "kenapa ", "mengapa ", "jelaskan ", "what ", "why ", "how "]
+            .iter().any(|q| t.starts_with(q))
+            || ["bisa mengakses apa", "bisa apa", "apa saja", "akses apa", "fitur apa", "kemampuan apa"]
+                .iter().any(|q| t.contains(q));
+        if location_action && !question && !t.contains("cctv") && !t.contains("kamera") {
+            let mut place = t.to_string();
+            for cut in [" di google maps", " google maps", " lalu masukkan", " lalu tampilkan", " kemudian masukkan", " kemudian tampilkan", " ke omnibar", " di omnibar", " ke mata dewa", " di mata dewa", " pada mata dewa"] {
+                if let Some(i) = place.find(cut) { place.truncate(i); }
+            }
+            for lead in ["cari alamat ", "carikan alamat ", "cari lokasi ", "tampilkan lokasi ", "perlihatkan lokasi ", "buka lokasi ", "lihat lokasi ",
+                         "tampilkan ", "tampilin ", "perlihatkan ", "buka ", "bukain ", "lihat ", "liatin ", "show ", "open ", "fokus ke ", "zoom ke ", "terbang ke ", "arahkan ke ", "arah ke ",
+                         "masukkan koordinat ", "masukkan ", "simpan titik pantau ", "tambahkan titik pantau ", "simpan lokasi ", "tambahkan lokasi ",
+                         "mata dewa ke ", "mata dewa ", "globe ke ", "globe ", "omnibar "] {
+                if let Some(x) = place.strip_prefix(lead) { place = x.to_string(); }
+            }
+            for marker in ["gi ", "gardu induk ", "tugu ", "stasiun ", "bandara ", "pelabuhan ", "jembatan ", "waduk ", "bendungan ", "pembangkit ", "rumah sakit ", "universitas ", "kantor ", "masjid ", "gereja ", "terminal "] {
+                if let Some(i) = place.find(marker) {
+                    if i > 0 { place = place[i..].to_string(); }
+                    break;
+                }
+            }
+            for tail in [" di mata dewa", " ke mata dewa", " di globe", " ke globe", " sekarang", " dong", " ya"] {
+                if let Some(x) = place.strip_suffix(tail) { place = x.to_string(); }
+            }
+            let place = place.trim().trim_matches([',', '.', ';']).trim();
+            if !place.is_empty() && place.split_whitespace().count() <= 8 {
+                return Some(json!({"tool":"mata_dewa_query","args":{"kind":"tempat","place":place,"open":true,"show":true,"watchpoint":watchpoint}}));
+            }
+        }
+    }
     for (word, kind) in [
         ("cuaca", "cuaca"),
         ("weather", "cuaca"),
@@ -428,7 +636,10 @@ pub(super) fn first(text: &str) -> Option<Value> {
         }
         let mut loc = t[word.len()..].trim();
         loc = loc.strip_prefix("di ").unwrap_or(loc);
-        for suffix in ["sekarang", "hari ini", "saat ini"] {
+        for suffix in ["gimana", "bagaimana", "sekarang", "hari ini", "saat ini", "dong", "ya"] {
+            loc = loc.strip_suffix(suffix).unwrap_or(loc).trim();
+        }
+        for suffix in ["hari ini", "saat ini", "sekarang"] {
             loc = loc.strip_suffix(suffix).unwrap_or(loc).trim();
         }
         if loc.split_whitespace().count() > 3
@@ -467,6 +678,19 @@ mod tests {
     #[test]
     fn self_map_and_routes() {
         assert!(context().contains("mata-dewa =") && context().contains("finance"));
+        let cctv = first("perlihatkan cctv ke arah Tugu Kujang Bogor").unwrap();
+        assert_eq!(cctv["tool"], "mata_dewa_query");
+        assert_eq!(cctv["args"]["kind"], "cctv");
+        assert_eq!(cctv["args"]["place"], "tugu kujang bogor");
+        assert_eq!(cctv["args"]["show"], true);
+        let gi = first("tampilkan GI Kedungbadak Bogor di Mata Dewa").unwrap();
+        assert_eq!(gi["args"]["kind"], "tempat");
+        assert_eq!(gi["args"]["place"], "gi kedungbadak bogor");
+        assert_eq!(gi["args"]["show"], true);
+        let omni = first("cari alamat GI Kedungbadak di Google Maps lalu masukkan koordinatnya ke omnibar Mata Dewa").unwrap();
+        assert_eq!(omni["args"]["place"], "gi kedungbadak");
+        let wp = first("simpan titik pantau GI Kedungbadak Bogor").unwrap();
+        assert_eq!(wp["args"]["watchpoint"], true);
         assert_eq!(
             first("Cek cuaca di Semarang sekarang?").unwrap()["args"]["place"],
             "semarang"
@@ -479,6 +703,11 @@ mod tests {
             first("buka cuaca Semarang").unwrap()["args"]["place"],
             "semarang"
         );
+        assert_eq!(first("cuaca Bogor hari ini gimana").unwrap()["tool"], "mata_dewa_query");
+        assert_eq!(first("cuaca Bogor hari ini gimana").unwrap()["args"]["place"], "bogor");
+        assert_eq!(first("tampilin sesi percakapan").unwrap()["tool"], "organ_open");
+        assert_eq!(first("buka pengaturan suara").unwrap()["args"]["organ"], "voice");
+        assert_eq!(first("liatin plugin yang terpasang").unwrap()["args"]["organ"], "plugins");
         assert_eq!(
             first("buka browser").unwrap()["tool"],
             "browser_open"
@@ -488,6 +717,38 @@ mod tests {
             "browser"
         );
         assert_eq!(first("status voice").unwrap()["args"]["module"], "voice");
+        // Matriks variasi bahasa kelas action, bukan satu contoh.
+        for (text, organ) in [
+            ("tolong tampilkan kemampuan", "capabilities"),
+            ("damar, bukain panel memori dong", "memory"),
+            ("please show diagnostics", "diagnostics"),
+            ("liatin keuangan", "finance"),
+            ("masuk ke cybersec", "cybersec"),
+            ("pindah ke browser", "browser"),
+            ("open mata dewa", "mata-dewa"),
+            ("tampilin perangkat", "devices"),
+        ] {
+            let r = first(text).unwrap_or_else(|| panic!("route missing: {text}"));
+            if organ == "browser" {
+                assert_eq!(r["tool"], "browser_open", "{text}");
+            } else {
+                assert_eq!(r["tool"], "organ_open", "{text}");
+                assert_eq!(r["args"]["organ"], organ, "{text}");
+            }
+        }
+        for text in [
+            "tolong tampilkan GI Kedungbadak Bogor di Mata Dewa",
+            "damar, tampilin GI Kedungbadak Bogor di mata dewa dong",
+            "please show GI Kedungbadak Bogor in Mata Dewa",
+        ] {
+            let r = first(text).unwrap_or_else(|| panic!("location route missing: {text}"));
+            assert_eq!(r["args"]["kind"], "tempat", "{text}");
+            assert_eq!(r["args"]["show"], true, "{text}");
+        }
+        let cctv2 = first("tolong liatin cctv arah Tugu Kujang Bogor").unwrap();
+        assert_eq!(cctv2["args"]["kind"], "cctv");
+        assert!(first("apa itu mata dewa").is_none());
+        assert!(first("jelaskan kemampuan damar").is_none() || first("jelaskan kemampuan damar").unwrap()["tool"] != "organ_open");
         assert!(first("cek cuaca via BMKG").is_none());
         assert!(first("buat aplikasi cuaca").is_none());
         assert_eq!(
@@ -505,6 +766,7 @@ mod tests {
             .iter()
             .any(|t| t == "damar_control"));
         assert!(first("jangan cek cuaca").is_none());
+        assert!(first("dengan mata dewa lu bisa mengakses apa saja ?").is_none());
         assert_eq!(
             execute_tool(
                 "damar_control",
@@ -529,7 +791,7 @@ mod tests {
             "developer", "browser", "authority", "memory", "models",
             "capabilities", "devices", "diagnostics",
         ];
-        for id in PANELS.split(", ").chain([
+        for id in PANELS.split(", ").chain(DESKTOP_ORGANS.iter().copied()).chain([
             "control", "dashboard", "council", "cybersec", "otomasi", "dnoi",
             "provider", "mata-dewa-settings", "evolution", "damar-notch",
             "mcp-harnesses", "mcp-productivity",
@@ -595,12 +857,7 @@ fn isolated_controls() {
             true
         );
         assert_eq!(voice_enabled(), enable);
-        let learning = json!({"action":"evolution.learning","enabled":enable});
-        assert_eq!(
-            execute_tool_approved("damar_control", &learning, true)["ok"],
-            true
-        );
-        assert_eq!(inspect("evolution").unwrap()["learning"], enable);
+        assert_eq!(inspect("evolution").unwrap()["learning"], true);
     }
     for mode in ["presence", "orb", "notch", "presence"] {
         assert!(control(&json!({"action":"presence.mode","value":mode}), true).is_ok());
@@ -645,6 +902,10 @@ fn isolated_controls() {
     assert!(find("projects")["owner_actions"].as_array().unwrap().len() > 0);
     for id in PANELS.split(", ") {
         assert!(panel(id).is_ok(), "{id}");
+    }
+    for id in DESKTOP_ORGANS {
+        assert!(panel(id).is_err(), "{id}");
+        assert!(open_action(id,"isolated").is_some(), "{id}");
     }
     assert!(control(&json!({"action":"unknown"}), true).is_err());
 }
@@ -755,12 +1016,22 @@ pub(super) fn control(a: &Value, approved: bool) -> Result<Value, String> {
         return if a["action"]=="media.cancel"{media_receipt::cancel(id)}else{media_receipt::recheck(id)}
     }
     if a["action"].as_str().is_some_and(|x|x.starts_with("simbion.")) {
-        if !approved { return Err("OWNER_APPROVAL_REQUIRED".into()) }
+        if !approved && !simbion::action_observational(a) {
+            return Err("OWNER_APPROVAL_REQUIRED".into())
+        }
+        if approved && a["action"] == "simbion.act" && a.get("grant").is_none() {
+            let mut req = a.clone();
+            req["grant"] = json!(true);
+            return simbion::control(&req);
+        }
         return simbion::control(a);
     }
     let mut out = dispatch_control(a, approved)?;
     let action = a["action"].as_str().unwrap_or("");
     let evidence = match action {
+        "collection.list" | "collection.get" | "collection.create" | "collection.update" | "collection.delete" => {
+            json!({"scope":"control_collection_real_store_readback","verified":out["verified"]})
+        }
         "council.start" | "media.image" | "media.video" | "wises.3d" => {
             let id = out["id"].as_str().unwrap_or("");
             receipt(id).unwrap_or_else(
@@ -776,9 +1047,6 @@ pub(super) fn control(a: &Value, approved: bool) -> Result<Value, String> {
         }
         "automation.set" => {
             json!({"scope":"stored_switch","verified":out["enabled"]==a["enabled"]})
-        }
-        "evolution.learning" => {
-            json!({"scope":"learning_marker","verified":data_dir().join("dnoi-disabled").try_exists().ok().map(|b|a["enabled"]==!b)})
         }
         "evolution.run" => {
             json!({"scope":"synthetic_suite","verified":out["failed"].as_u64()==Some(0)&&out["executed"].as_u64().unwrap_or(0)>0})
@@ -833,6 +1101,8 @@ pub(super) fn find(query: &str) -> Value {
         }
         "pembelajaran" | "belajar" | "dnoi" | "evolution" | "evolusi" => &["evolution", "dnoi", "skill"],
         "pekerjaan" => &["jobs", "damar_receipt"],
+        "crud" | "collection" | "collections" | "segmen" | "control" | "kontrol" => &["collection", "damar_control", "damar_ui"],
+        "ui" | "klik" | "kartu" | "presence" => &["damar_ui", "organ_open"],
         _ => &[],
     };
     let hit = |s: &str| {
@@ -856,12 +1126,17 @@ pub(super) fn find(query: &str) -> Value {
         .take(30)
         .map(|p| json!({"id":p["id"],"entry_present":p["loaded"],"declared_tools":p["toolCount"]}))
         .collect::<Vec<_>>();
-    let actions = ACTIONS.split(", ").filter(|s| hit(s)).collect::<Vec<_>>();
+    let mut actions = ACTIONS.split(", ").filter(|s| hit(s)).collect::<Vec<_>>();
+    if q.is_empty() || q.contains("crud") || q.contains("collection") || q.contains("segmen") || COLLECTIONS.contains(&q.as_str()) {
+        for a in ["collection.list", "collection.get", "collection.create", "collection.update", "collection.delete"] {
+            if !actions.iter().any(|x| x.starts_with(a)) { actions.push(a); }
+        }
+    }
     let modules = MODULES
         .split(", ")
         .filter(|s| hit(s) || aliases.iter().any(|a| a.starts_with(&format!("{}.", s))))
         .collect::<Vec<_>>();
-    let panels = PANELS.split(", ").filter(|s| hit(s)).collect::<Vec<_>>();
+    let panels = PANELS.split(", ").chain(DESKTOP_ORGANS.iter().copied()).filter(|s| hit(s)).collect::<Vec<_>>();
     let skills = if q.is_empty() {
         vec![]
     } else {
@@ -872,4 +1147,5 @@ pub(super) fn find(query: &str) -> Value {
     };
     json!({"inspect":modules,"owner_actions":actions,"tools":tools,"open_only":panels,"plugin_candidates":plugins,"skill_candidates":skills,"availability":"registered only; check runtime before claiming success"})
 }
-const PANELS:&str="overview, activity, tasks, capabilities, skills, plugins, mcp, models, providers, pandawa, discussions, projects, memory, cli, runtime, diagnostics, security, settings, matadewa, cyber, automations, logs, norma, finance";
+const PANELS:&str="overview, activity, tasks, capabilities, skills, plugins, mcp, models, providers, pandawa, discussions, projects, memory, cli, runtime, diagnostics, security, settings, matadewa, cyber, automations, logs, norma, finance, otomasi, evolution";
+const DESKTOP_ORGANS:&[&str]=&["devices","perangkat","authority","browser","presence","orb","notch","hidden","voice","suara"];

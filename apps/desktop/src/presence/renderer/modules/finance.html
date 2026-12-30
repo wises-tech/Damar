@@ -245,10 +245,11 @@
   .pf-chip button{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0;font:inherit}
   .pf-chip button:hover{color:var(--champagne)}
   /* Scrollbars: native hidden, thin indicator only hover/scroll */
-  .side,.content,.table-wrap,.cal,#sideNav{scrollbar-width:auto;-ms-overflow-style:none}
+  .side,.content,.table-wrap,.cal,#sideNav{scrollbar-width:thin;scrollbar-color:rgba(212,175,55,.45) rgba(8,8,11,.55)}
   .side::-webkit-scrollbar,.content::-webkit-scrollbar,.table-wrap::-webkit-scrollbar,.cal::-webkit-scrollbar,#sideNav::-webkit-scrollbar{width:4px;height:4px}
   .side::-webkit-scrollbar-track,.content::-webkit-scrollbar-track,.table-wrap::-webkit-scrollbar-track,.cal::-webkit-scrollbar-track,#sideNav::-webkit-scrollbar-track{background:transparent}
-  .side::-webkit-scrollbar-thumb,.content::-webkit-scrollbar-thumb,.table-wrap::-webkit-scrollbar-thumb,.cal::-webkit-scrollbar-thumb,#sideNav::-webkit-scrollbar-thumb{background:transparent;border-radius:4px}
+  .side::-webkit-scrollbar-thumb,.content::-webkit-scrollbar-thumb,.table-wrap::-webkit-scrollbar-thumb,.cal::-webkit-scrollbar-thumb,#sideNav::-webkit-scrollbar-thumb{background:rgba(212,175,55,.45);border-radius:4px}
+.side::-webkit-scrollbar-button,.content::-webkit-scrollbar-button,.table-wrap::-webkit-scrollbar-button,.cal::-webkit-scrollbar-button,#sideNav::-webkit-scrollbar-button{display:none;width:0;height:0}
   .side.is-hovering::-webkit-scrollbar-thumb,.content.is-hovering::-webkit-scrollbar-thumb,.table-wrap.is-hovering::-webkit-scrollbar-thumb,.cal.is-hovering::-webkit-scrollbar-thumb,#sideNav.is-hovering::-webkit-scrollbar-thumb,
   .side.is-scrolling::-webkit-scrollbar-thumb,.content.is-scrolling::-webkit-scrollbar-thumb,.table-wrap.is-scrolling::-webkit-scrollbar-thumb,.cal.is-scrolling::-webkit-scrollbar-thumb,#sideNav.is-scrolling::-webkit-scrollbar-thumb{background:var(--scroll-thumb)}
   .card,.hero,.pf-stat,.pf-card,.quote-card,.topbar,.main,.content{min-width:0;max-width:100%}

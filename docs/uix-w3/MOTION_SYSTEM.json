@@ -1,0 +1,21 @@
+{
+  "schema_version":"uix-w3.motion.v1",
+  "intensity_levels":{"AMBIENT":"barely perceptible presence","SUBTLE":"short state transition","STANDARD":"normal feedback","ATTENTION":"persistent but calm request","CRITICAL":"policy-permitted security escalation"},
+  "profiles":[
+    {"motion_profile":"presence_breathing","semantic_use":"DORMANT/IDLE availability","intensity":"AMBIENT","truth_constraint":"does not imply cognition","reduced_motion":"static halo/shape and text"},
+    {"motion_profile":"listening_response","semantic_use":"LISTENING","intensity":"SUBTLE","truth_constraint":"only with listening signal","reduced_motion":"static listening icon and live text"},
+    {"motion_profile":"thinking_indeterminate","semantic_use":"THINKING","intensity":"SUBTLE","truth_constraint":"indeterminate; never a fake progress bar","reduced_motion":"Processing label and elapsed/unknown text"},
+    {"motion_profile":"acting_indeterminate_or_real_progress","semantic_use":"ACTING","intensity":"STANDARD","truth_constraint":"determinate motion only from real progress; otherwise indeterminate","reduced_motion":"step/status updates without animation"},
+    {"motion_profile":"verification","semantic_use":"VERIFYING","intensity":"SUBTLE","truth_constraint":"no success cue before result","reduced_motion":"Verifying label and result placeholder"},
+    {"motion_profile":"success_completion","semantic_use":"COMPLETED","intensity":"STANDARD","truth_constraint":"only after required verification permits completion","reduced_motion":"static verified/completed marker"},
+    {"motion_profile":"attention_request","semantic_use":"ATTENTION/WAITING_FOR_USER","intensity":"ATTENTION","truth_constraint":"persistent cue matches acknowledgement policy","reduced_motion":"persistent border/icon/live region"},
+    {"motion_profile":"approval_request","semantic_use":"WAITING_FOR_AUTHORITY","intensity":"ATTENTION","truth_constraint":"never implies approval","reduced_motion":"persistent approval card with expiry"},
+    {"motion_profile":"security_escalation","semantic_use":"SECURITY_ALERT","intensity":"CRITICAL","truth_constraint":"severity/evidence sourced; no panic loop","reduced_motion":"persistent severity label, icon, and optional policy audio"},
+    {"motion_profile":"degraded_static_or_subtle","semantic_use":"DEGRADED","intensity":"SUBTLE","truth_constraint":"shows limitation, not activity","reduced_motion":"static degraded badge and cause"},
+    {"motion_profile":"offline_static","semantic_use":"OFFLINE/UNKNOWN","intensity":"AMBIENT","truth_constraint":"never looks like loading","reduced_motion":"static offline/unknown label"},
+    {"motion_profile":"surface_handoff","semantic_use":"surface transition","intensity":"SUBTLE","truth_constraint":"transition passes canonical IDs and reloads truth","reduced_motion":"instant transition with handoff summary"},
+    {"motion_profile":"data_update","semantic_use":"new snapshot/revision","intensity":"SUBTLE","truth_constraint":"only on actual read-model update","reduced_motion":"updated timestamp/revision marker"}
+  ],
+  "latency_contract":{"receipt":"immediate acknowledged receipt cue","short_processing":"indeterminate processing after source says processing","long_running":"mission identity plus waiting/active state and last verified state","streaming":"show received chunks as received, never final until complete","network_delay":"show waiting/network cause after bounded threshold","provider_fallback":"show degraded/routing evidence and resolved provider when available","authority_wait":"approval state with expiry, not loading","verification_wait":"verifying state without success","offline":"offline/unknown with last-known timestamp"},
+  "reduced_motion_global":"preserve semantic state, labels, focus, live regions, and progress evidence; remove decorative movement"
+}

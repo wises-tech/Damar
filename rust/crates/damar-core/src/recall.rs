@@ -7,8 +7,11 @@ pub(crate) fn owner_channel(channel: &str) -> bool {
         "presence" | "console" | "cli" | "notch" | "desktop" | "chat" | "voice" | "main"
     )
 }
-pub(crate) fn request(dir: &Path, req: Value) -> Result<Value, String> {
-    let mut child = cmd_new(std::env::var("DAMAR_PYTHON").unwrap_or_else(|_| "python".into()))
+fn python_program() -> String {
+    std::env::var("DAMAR_PYTHON").unwrap_or_else(|_| "python".into())
+}
+fn request_once(dir: &Path, line: &str) -> Result<Value, String> {
+    let mut child = cmd_new(python_program())
         .arg("-I")
         .arg("-X")
         .arg("utf8")
@@ -21,13 +24,102 @@ pub(crate) fn request(dir: &Path, req: Value) -> Result<Value, String> {
         .spawn()
         .map_err(|_| "MEMORY_RUNTIME_UNAVAILABLE")?;
     let mut stdin = child.stdin.take().ok_or("MEMORY_PIPE")?;
-    let sent = stdin.write_all(req.to_string().as_bytes());
+    let sent = stdin.write_all(line.as_bytes());
     drop(stdin);
     let output = child.wait_with_output().map_err(|_| "MEMORY_READ_FAILED")?;
     if !output.status.success() || sent.is_err() {
         return Err("MEMORY_UNAVAILABLE".into());
     }
     serde_json::from_slice(&output.stdout).map_err(|_| "MEMORY_INVALID".into())
+}
+struct RecallWorker {
+    dir: PathBuf,
+    program: String,
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+}
+impl Drop for RecallWorker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+fn recall_worker() -> &'static Mutex<Option<RecallWorker>> {
+    static W: OnceLock<Mutex<Option<RecallWorker>>> = OnceLock::new();
+    W.get_or_init(|| Mutex::new(None))
+}
+fn worker_start(dir: &Path, program: &str) -> Option<RecallWorker> {
+    let mut child = cmd_new(program)
+        .arg("-I")
+        .arg("-X")
+        .arg("utf8")
+        .arg("-c")
+        .arg(include_str!("recall.py"))
+        .arg(dir)
+        .arg("--serve")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take()?;
+    let stdout = std::io::BufReader::new(child.stdout.take()?);
+    Some(RecallWorker { dir: dir.to_path_buf(), program: program.to_string(), child, stdin, stdout })
+}
+fn worker_usable(worker: &mut Option<RecallWorker>, dir: &Path, program: &str) -> bool {
+    worker.as_mut().is_some_and(|w| w.dir == dir
+        && w.program == program
+        && matches!(w.child.try_wait(), Ok(None)))
+}
+fn worker_request(dir: &Path, line: &str) -> Option<String> {
+    let program = python_program();
+    let mut guard = recall_worker().lock().unwrap_or_else(|e| e.into_inner());
+    if !worker_usable(&mut guard, dir, &program) {
+        *guard = None;
+        *guard = worker_start(dir, &program);
+    }
+    let worker = guard.as_mut()?;
+    let raw = worker_exchange(worker, line);
+    if raw.is_none() {
+        *guard = None;
+    }
+    raw
+}
+fn worker_exchange(worker: &mut RecallWorker, line: &str) -> Option<String> {
+    let ok = worker.stdin.write_all(line.as_bytes())
+        .and_then(|_| worker.stdin.write_all(b"\n"))
+        .and_then(|_| worker.stdin.flush())
+        .is_ok();
+    if !ok { return None; }
+    let mut raw = String::new();
+    match worker.stdout.read_line(&mut raw) {
+        Ok(n) if n > 0 => Some(raw),
+        _ => None,
+    }
+}
+pub(crate) fn warm() -> bool {
+    let dir = data_dir();
+    let program = python_program();
+    let mut guard = recall_worker().lock().unwrap_or_else(|e| e.into_inner());
+    if !worker_usable(&mut guard, &dir, &program) {
+        *guard = None;
+        *guard = worker_start(&dir, &program);
+    }
+    let ready = guard.as_mut()
+        .and_then(|worker| worker_exchange(worker, "{\"op\":\"status\"}"))
+        .is_some();
+    if !ready { *guard = None; }
+    ready
+}
+pub(crate) fn request(dir: &Path, req: Value) -> Result<Value, String> {
+    let line = req.to_string();
+    if let Some(raw) = worker_request(dir, &line) {
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            return Ok(v);
+        }
+    }
+    request_once(dir, &line)
 }
 pub(crate) fn command(text: &str) -> Option<Value> {
     let lower = text.to_ascii_lowercase();
@@ -238,4 +330,38 @@ fn memory_restart() {
             .contains("langitbiru"));
         assert!(!owner_channel("mcp") && !owner_channel("automation"));
     }
+}
+#[cfg(test)]
+#[test]
+fn serve_mode_answers_multiple_requests_in_one_process() {
+    let dir = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+    fs::create_dir(&dir).unwrap();
+    let mut child = cmd_new(python_program())
+        .arg("-I")
+        .arg("-X")
+        .arg("utf8")
+        .arg("-c")
+        .arg(include_str!("recall.py"))
+        .arg(&dir)
+        .arg("--serve")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let first = json!({"op":"save","text":"sinarungu biru","kind":"semantic"}).to_string();
+    let second = json!({"op":"recall","text":"sinarungu"}).to_string();
+    stdin.write_all(format!("{first}\n{second}\n").as_bytes()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]["id"].as_str().unwrap().starts_with('m'));
+    assert!(lines[1]["hits"].as_array().unwrap().iter().any(|h| h["text"] == "sinarungu biru"));
+    fs::remove_dir_all(dir).unwrap();
 }

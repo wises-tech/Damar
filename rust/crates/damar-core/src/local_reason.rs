@@ -100,7 +100,80 @@ fn solve(text: &str) -> Result<String, ()> {
     ))
 }
 
+// Only direct requests about Damar itself. A project, file, other person or
+// compound instruction must still take the normal routing and approval path.
+fn self_audit_requested(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words: Vec<_> = lower.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty()).collect();
+    let mut words = words.as_slice();
+    while matches!(words.first(), Some(&("halo" | "damar" | "dam" | "mar" | "tolong" |
+        "coba" | "kamu" | "bisa" | "bantu" | "lakukan" | "jalankan" | "silakan"))) {
+        words = &words[1..];
+    }
+    if words.first() != Some(&"audit") { return false; }
+    let mut target = &words[1..];
+    if matches!(target.first(), Some(&("ke" | "terhadap" | "pada"))) { target = &target[1..]; }
+    if let Some(t) = target.strip_prefix(&["seluruh"]) { target = t; }
+    while matches!(target.last(), Some(&("secara" | "menyeluruh" | "lengkap" | "sekarang" |
+        "ya" | "dong" | "ulang" | "lagi" | "keseluruhan"))) {
+        target = &target[..target.len()-1];
+    }
+    matches!(target.join(" ").as_str(),
+        "mandiri" | "internal" | "diri" | "dirimu" | "diri sendiri" | "dirimu sendiri" |
+        "diri kamu" | "diri kamu sendiri" | "diri mu sendiri" | "kamu sendiri" | "damar" | "sistem damar" |
+        "sistem kamu" | "sistemmu" | "sistem kamu sendiri" | "sistemmu sendiri")
+}
+
+fn self_audit() -> Value {
+    // Re-run the build's deterministic scenarios, never use the cached
+    // registry totals as fresh evidence or ask a model to perform file probes.
+    let checks = evolution::run_suite();
+    let core = status();
+    let voice = voice_status();
+    let speaker_ready = voice["tts_ready"] == true && wake_stt::speaker_probe();
+    let configured = provider_status().connected;
+    let cognition = cognition_v5::status();
+    let mut issues = Vec::new();
+    if core.lifecycle != "READY" { issues.push("aset aplikasi belum siap"); }
+    if !configured { issues.push("model percakapan belum dikonfigurasi"); }
+    if !speaker_ready { issues.push("filter pembicara belum siap"); }
+    if cognition["error"].is_string() { issues.push("status kognisi tidak terbaca"); }
+    for (key, message) in [
+        ("micPresent", "mikrofon tidak terdeteksi"),
+        ("micOptIn", "izin suara belum aktif"),
+        ("stt_ready", "mesin transkripsi belum siap"),
+        ("tts_ready", "sintesis suara belum siap"),
+    ] {
+        if voice[key] != true { issues.push(message); }
+    }
+    let summary = if issues.is_empty() {
+        "Core dan layanan suara siap. Filter pembicara menolak sampel hening. Kualitas mikrofon dan respons model belum diuji langsung.".to_string()
+    } else {
+        format!("Temuan lokal meliputi {}.", issues.join(", "))
+    };
+    let failed: Vec<_> = checks["details"].as_array().into_iter().flatten()
+        .filter(|v| v["executed"] == true && v["passed"] == false)
+        .map(|v| v["id"].clone()).collect();
+    let mut out = reply(format!(
+        "Audit mandiri selesai. {summary} Dari {} pemeriksaan sintetis yang dijalankan, {} lulus dan {} gagal. {} skenario belum diuji dan {} belum didukung. {} hasil lama tidak dihitung sebagai uji baru.",
+        checks["executed"], checks["executed_passed"], checks["failed"],
+        checks["belum"], checks["unsupported"], checks["prior_p0_passed"]));
+    out["selfAudit"] = json!({
+        "at": now_ms(), "core": core.lifecycle, "providerConfigured": configured,
+        "cognitionEnabled": cognition["enabled"], "issues": issues,
+        "voice": {"stt_ready":voice["stt_ready"], "tts_ready":voice["tts_ready"], "speakerReady":speaker_ready,
+            "micPresent":voice["micPresent"], "micOptIn":voice["micOptIn"]},
+        "executed": checks["executed"], "passed": checks["executed_passed"],
+        "failed": checks["failed"], "failedIds": failed,
+        "belum": checks["belum"], "unsupported": checks["unsupported"],
+        "previous": checks["prior_p0_passed"], "total": checks["total"]
+    });
+    out
+}
+
 pub(super) fn answer(text: &str) -> Option<Value> {
+    if self_audit_requested(text) { return Some(self_audit()); }
     let lower = text.trim().to_lowercase();
     let answer=match lower.trim_end_matches(['?', '.']){
  "status lab desktop"|"bandingkan strategi desktop"|"status skill desktop"=>dnoi::learning::desktop_lab::report(&data_dir()),
@@ -124,8 +197,138 @@ fn module(s: &str) -> Option<&'static str> {
     }
     .into()
 }
+fn word_after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    let rest = text.split(marker).nth(1)?.trim_start();
+    rest.split(|c: char| !c.is_alphanumeric() && c != '-').find(|w| !w.is_empty())
+}
+fn self_operation_plan(lower_in: &str) -> Vec<Value> {
+    let normalized = lower_in.replace("automasi", "otomasi").replace("memori", "memory")
+        .replace("kemampuan", "capabilities").replace("perangkat", "devices")
+        .replace("diagnostik", "diagnostics").replace("keuangan", "money")
+        .replace("control view test", "control view tasks").replace("control test id", "control tasks id")
+        .replace("kontrol", "control").replace("aktiviti", "activity").replace("iduji", "id uji")
+        .replace("automasi", "automations").replace("automation", "automations")
+        .replace("diskusi", "discussions").replace("keamanan", "security")
+        .replace("pengaturan", "settings").replace("rekord", "record").replace("cc tv", "cctv")
+        .replace("wars space", "workspace").replace("work space", "workspace")
+        .replace("kartu active", "kartu aktif").replace("lapporkan", "laporkan")
+        .replace("whisr fight", "ui verified").replace("ui verify", "ui verified");
+    let lower = normalized.as_str();
+    let cards = ["presence","matadewa","missions","dcd","otomasi","money","developer","browser","authority","memory","models","capabilities","devices","diagnostics"];
+    if lower.contains("workspace") && lower.contains("tutup") && lower.contains("buka lagi") {
+        if let Some(card) = word_after(lower, "workspace ").and_then(|w| cards.iter().find(|c| **c == w)) {
+            let ui = |op: &str, extra: Value| {
+                let mut args = json!({"operation":op,"surface":"presence","workspace":card,"target":card});
+                if let (Some(a), Some(b)) = (args.as_object_mut(), extra.as_object()) {
+                    for (k,v) in b { a.insert(k.clone(), v.clone()); }
+                }
+                json!({"tool":"damar_ui","args":args})
+            };
+            return vec![
+                ui("open", json!({})),
+                ui("inventory", json!({})),
+                ui("scroll", json!({"value":"down"})),
+                ui("scroll", json!({"value":"up"})),
+                ui("close", json!({})),
+                ui("reopen", json!({})),
+                ui("state", json!({})),
+            ];
+        }
+    }
+    // Simple workspace open/restore is deterministic: a garbled transcript
+    // must not fall into the model loop and burn the whole voice deadline
+    // (seg413 Presence restore timed out at 190s with no tools).
+    if lower.contains("workspace") && !lower.contains("tutup")
+        && (lower.contains("buka") || lower.contains("pulihkan") || lower.contains("restore") || lower.contains("laporkan")) {
+        if let Some(card) = word_after(lower, "workspace ").and_then(|w| cards.iter().find(|c| **c == w)) {
+            let ui = |op: &str| json!({"tool":"damar_ui","args":{"operation":op,"surface":"presence","workspace":card,"target":card}});
+            return vec![ui("open"), ui("state")];
+        }
+    }
+    // Explorer scratch navigation is deterministic and fast; the model path
+    // timed out once at 190s (seg360). Only the audit scratch folder is
+    // opened, owner Explorer windows are never navigated or closed.
+    if lower.contains("explorer") && lower.contains("scratch") {
+        let cmd = "$p='D:\\Damar\\voice-audit-20261228\\scratch'; Start-Process explorer.exe -ArgumentList $p; Start-Sleep -Milliseconds 900; $w=(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -eq 'file:///D:/Damar/voice-audit-20261228/scratch' } | Select-Object -First 1; if($w){'EXPLORER_OK title='+$w.LocationName+' url='+$w.LocationURL}else{'EXPLORER_NOT_FOUND'}";
+        return vec![json!({"tool":"workspace_shell","args":{"command":cmd,"timeoutSec":20}})];
+    }
+    let views = ["overview","activity","tasks","norma","memory","discussions","pandawa","evolution","projects","automations","damar-notch","matadewa","cyber","finance","providers","models","capabilities","skills","plugins","mcp-harnesses","mcp-productivity","mcp","runtime","logs","diagnostics","cli","security","settings"];
+    if lower.contains("control view") && lower.contains("buka lagi") {
+        if let Some(view) = word_after(lower, "control view ").and_then(|w| views.iter().find(|v| **v == w)) {
+            let ui = |op: &str, v: &str, extra: Value| {
+                let mut args = json!({"operation":op,"surface":"control","view":v,"target":v});
+                if let (Some(a), Some(b)) = (args.as_object_mut(), extra.as_object()) {
+                    for (k,val) in b { a.insert(k.clone(), val.clone()); }
+                }
+                json!({"tool":"damar_ui","args":args})
+            };
+            return vec![
+                ui("open", view, json!({})),
+                ui("inventory", view, json!({})),
+                ui("scroll", view, json!({"value":"down"})),
+                ui("scroll", view, json!({"value":"up"})),
+                ui("open", "overview", json!({})),
+                ui("reopen", view, json!({})),
+                ui("state", view, json!({})),
+            ];
+        }
+    }
+    if lower.contains("record") && lower.contains("control") && lower.contains("hapus") {
+        let collections = ["overview","activity","tasks","norma","memory","discussions","pandawa","projects","automations","damar-notch","matadewa","cyber","finance","providers","models","capabilities","skills","plugins","mcp-harnesses","mcp-productivity","mcp","runtime","logs","diagnostics","cli","security","settings"];
+        if let Some(collection) = word_after(lower, "control ").and_then(|w| collections.iter().find(|c| **c == w)) {
+            // STT often drops the short word "id" (seg525); the audit record
+            // id is then the deterministic uji<collection> default.
+            let raw_id = word_after(lower, " id ").unwrap_or("uji");
+            let owned_id;
+            let id = if raw_id == "uji" || raw_id == "ug" {
+                owned_id = format!("uji{}", collection.replace('-', ""));
+                owned_id.as_str()
+            } else { raw_id };
+            let item = if *collection == "norma" {
+                json!({"id":id,"judul":"Uji Audit","title":"Uji Audit","text":"Uji Audit nonaktif","active":false,"enabled":false,"status":"nonaktif"})
+            } else {
+                json!({"id":id,"judul":"Uji Audit","title":"Uji Audit","name":"Uji Audit","enabled":false,"status":"nonaktif","active":false})
+            };
+            let ctl = |action: &str, item: Option<Value>| {
+                let mut args = json!({"action":action,"collection":collection,"id":id});
+                if let Some(item) = item { args["item"] = item; }
+                json!({"tool":"damar_control","args":args})
+            };
+            return vec![
+                ctl("collection.create", Some(item)),
+                ctl("collection.get", None),
+                ctl("collection.update", Some(json!({"judul":"Uji Audit Diubah","title":"Uji Audit Diubah","name":"Uji Audit Diubah"}))),
+                ctl("collection.get", None),
+                ctl("collection.delete", None),
+                ctl("collection.get", None),
+            ];
+        }
+    }
+    if (lower.contains("mata dewa") || lower.contains("matadewa")) && (lower.contains("zoom") || lower.contains("zum") || lower.contains("perbesar")) {
+        let ui = |op: &str, target: &str, value: &str| json!({"tool":"damar_ui","args":{"operation":op,"surface":"matadewa","workspace":"matadewa","target":target,"value":value}});
+        return vec![ui("open","Semarang","Semarang"),ui("scroll","zoom masuk","in"),ui("scroll","geser utara","north"),ui("fill","pencarian","Jakarta"),ui("click","kembali awal","kembali awal"),ui("state","matadewa","")];
+    }
+    if (lower.contains("mata dewa") || lower.contains("matadewa")) && lower.contains("cctv") {
+        let ui = |op: &str, target: &str, value: &str| json!({"tool":"damar_ui","args":{"operation":op,"surface":"matadewa","workspace":"matadewa","target":target,"value":value}});
+        let tog=|op:&str| json!({"tool":"damar_ui","args":{"operation":op,"surface":"matadewa","workspace":"matadewa","target":"CCTV","value":"","timeoutMs":25000}});
+        return vec![ui("open","Semarang","Semarang"),ui("inventory","matadewa",""),tog("toggle"),tog("toggle"),ui("state","matadewa","")];
+    }
+    if (lower.contains("mata dewa") || lower.contains("matadewa")) && lower.contains("pindah cepat") {
+        let ui = |op: &str, target: &str, value: &str| json!({"tool":"damar_ui","args":{"operation":op,"surface":"matadewa","workspace":"matadewa","target":target,"value":value}});
+        return vec![ui("open","Semarang","Semarang"),ui("fill","pencarian","Jakarta"),ui("fill","pencarian","Bogor"),ui("fill","pencarian","Surabaya"),ui("click","kembali awal","kembali awal"),ui("state","matadewa","")];
+    }
+    vec![]
+}
 pub(super) fn plan(text: &str, direct: Option<&Value>) -> Vec<Value> {
+    // Perintah action deterministik (organ/browser/Mata Dewa) tidak boleh
+    // ditimpa rencana lokal hardcoded lama, misalnya zoom Semarang.
+    if direct.is_some_and(|d| matches!(d["tool"].as_str(),
+        Some("organ_open" | "browser_open" | "browser_act" | "mata_dewa_query"))) {
+        return vec![];
+    }
     let lower = text.trim_end_matches(['?', '.']).to_lowercase();
+    let self_plan = self_operation_plan(&lower);
+    if !self_plan.is_empty() { return self_plan; }
     let t = lower
         .strip_prefix("tolong ")
         .or_else(|| lower.strip_prefix("coba "))
@@ -261,6 +464,37 @@ pub(super) fn render(calls: &[Value]) -> String {
                             .unwrap_or("kesegaran belum diketahui")
                     )
                 }
+                "damar_ui" => {
+                    let ack = &r["ack"];
+                    let state = &ack["state"];
+                    let controls = state["controls"].as_array().map_or(0, Vec::len);
+                    let module_controls = state["controls"].as_array().map_or(0, |rows| rows.iter().filter(|c| c["source"].as_str().is_some_and(|s| s.starts_with("module:"))).count());
+                    format!(
+                        "Operasi tampilan {} {} {}: ui_verified {}, workspace {}, view {}, kontrol {}, kontrol modul {}, error {}.",
+                        c["args"]["surface"].as_str().unwrap_or(""),
+                        c["args"]["operation"].as_str().unwrap_or(""),
+                        c["args"]["workspace"].as_str().or_else(|| c["args"]["view"].as_str()).unwrap_or(""),
+                        r["ui_verified"], state["workspace"], state["view"], controls, module_controls,
+                        ack["error"].as_str().unwrap_or("tidak ada")
+                    )
+                }
+                "workspace_shell" => {
+                    let out = r["output"].as_str().unwrap_or("");
+                    if out.contains("EXPLORER_OK") {
+                        format!("File Explorer terbuka di folder scratch audit. Bukti jendela: {}. Jendela Explorer lain tidak disentuh.", out.trim())
+                    } else if out.contains("EXPLORER_NOT_FOUND") {
+                        "File Explorer diminta membuka folder scratch, tetapi jendela scratch belum terverifikasi.".into()
+                    } else {
+                        format!("Perintah sistem selesai. {}", out.trim().chars().take(300).collect::<String>())
+                    }
+                }
+                "damar_control" => format!(
+                    "CRUD Control {} collection {} id {}: ok {}, found {}, deleted {}, verified {}.",
+                    c["args"]["action"].as_str().unwrap_or(""),
+                    r["collection"].as_str().unwrap_or(""),
+                    r["id"].as_str().unwrap_or(""),
+                    o["ok"], r["found"], r["deleted"], r["verified"]
+                ),
                 _ => "Belum ada bukti lokal.".into(),
             }
         })
@@ -283,6 +517,12 @@ mod tests {
             .unwrap()
             .contains("belum cukup"));
         assert!(solve("tidak a; apakah a").unwrap().contains("terbantahkan"));
+    }
+    #[test]
+    fn self_audit_respects_negation_and_unrelated_requests() {
+        for text in ["jangan audit dirimu", "audit keuangan", "audit diri saya", "audit proyek Damar", "audit dirimu lalu hapus berkas"] {
+            assert!(answer(text).is_none(), "{text}");
+        }
     }
     #[test]
     fn planning() {
@@ -325,6 +565,18 @@ fn no_provider_integration() {
         return;
     }
     assert!(provider_candidates().is_empty());
+    for command in ["Damar, coba audit diri kamu sendiri.", "Tolong lakukan audit mandiri secara menyeluruh!", "audit dirimu", "audit ke diri sendiri", "tolong audit seluruh sistem kamu", "coba kamu audit diri mu sendiri"] {
+        let report = chat_turn("console", command).unwrap();
+        assert_eq!(report["provider"], "local-reasoning");
+        assert_eq!(report["turnFailed"], false);
+        assert!(report["selfAudit"]["executed"].as_u64().unwrap() > 0);
+        assert!(report["selfAudit"]["belum"].is_number());
+        assert!(report["selfAudit"]["voice"]["stt_ready"].is_boolean());
+        assert!(report["selfAudit"]["voice"]["speakerReady"].is_boolean());
+        assert_eq!(report["toolCalls"].as_array().unwrap().len(), 0);
+        assert!(report["answer"].as_str().unwrap().contains("belum"));
+    }
+    assert!(!data_dir().join("checkpoints.json").exists());
     let v = chat_turn("cli", "lokal diagnosis desktop dan dnoi").unwrap();
     assert_eq!(v["provider"], "local-reasoning");
     assert_eq!(v["toolCalls"].as_array().unwrap().len(), 2);

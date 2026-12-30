@@ -1,8 +1,8 @@
 'use strict';
 // Mata Dewa place query helpers: resolve an Indonesian place name (or raw
 // coordinates) to a point, then the Core module loads the real feed for
-// that point. Pure and offline: no geocoding service is contacted, so a
-// name outside the built-in list fails honestly instead of guessing.
+// that point. Local exact places first; specific landmarks and
+// infrastructure fall through to OpenStreetMap Photon and Overpass.
 const CITIES = [
   ['Jakarta', -6.2088, 106.8456], ['Bogor', -6.5971, 106.8060], ['Depok', -6.4025, 106.7942],
   ['Tangerang', -6.1783, 106.6319], ['Bekasi', -6.2383, 106.9756], ['Bandung', -6.9175, 107.6191],
@@ -45,6 +45,14 @@ const CITIES = [
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/\b(kota|kabupaten|kab|di|ke|dari|sekitar|wilayah|daerah)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 const CITY_MAP = new Map(CITIES.map(([name, lat, lon]) => [norm(name), { name, lat, lon }]));
+// Named landmarks whose exact point matters more than the city centroid.
+// Coordinates are the official public camera point in the Mata Dewa pack.
+const LANDMARKS = [
+  ['Tugu Kujang Bogor', -6.60145, 106.80514],
+  ['Tugu Kujang', -6.60145, 106.80514],
+  ['Lawang Salapan Bogor', -6.60145, 106.80514],
+];
+for (const [name, lat, lon] of LANDMARKS) CITY_MAP.set(norm(name), { name, lat, lon });
 const ALIASES = { jogja: 'yogyakarta', jogjakarta: 'yogyakarta', jkt: 'jakarta', sby: 'surabaya', smg: 'semarang',
   bdg: 'bandung', mdn: 'medan', mks: 'makassar', dps: 'denpasar', bgr: 'bogor', 'palangkaraya': 'palangka raya',
   'bandar lampung': 'bandar lampung', lampung: 'bandar lampung', aceh: 'banda aceh', solo: 'solo' };
@@ -68,6 +76,95 @@ function resolvePlace(input = {}) {
   for (const [k, v] of CITY_MAP) if (words.includes(' ' + k + ' ') && (!best || k.length > best.k.length)) best = { k, v };
   if (best) return { ...best.v, via: 'daftar kota Indonesia' };
   return null;
+}
+
+function placeVariants(raw) {
+  const base = String(raw || '').trim().replace(/\s+/g, ' ');
+  const out = [];
+  const add = v => { const x = String(v || '').trim().replace(/\s+/g, ' '); if (x && !out.some(y => norm(y) === norm(x))) out.push(x); };
+  add(base);
+  add(base.replace(/\bGI\b/gi, 'Gardu Induk'));
+  add(base.replace(/\bGardu Induk\b/gi, 'GI'));
+  add(base.replace(/Kedungbadak/gi, 'Kedung Badak'));
+  add(base.replace(/Kedung Badak/gi, 'Kedungbadak'));
+  add(base.replace(/\bGI\b/gi, 'Gardu Induk').replace(/Kedungbadak/gi, 'Kedung Badak'));
+  for (const v of [...out]) {
+    const city = resolvePlace({ place: v });
+    if (city && norm(v) !== norm(city.name)) add(v.replace(new RegExp('\\b' + city.name + '\\b', 'ig'), ''));
+  }
+  return out.slice(0, 8);
+}
+function specificPlace(raw) {
+  const hit = resolvePlace({ place: raw });
+  if (!hit) return true;
+  if (hit.via === 'koordinat') return false;
+  return norm(raw) !== norm(hit.name) && norm(raw).split(' ').length > norm(hit.name).split(' ').length;
+}
+function scorePlace(query, name, extra = '') {
+  const q = norm(query), n = norm(name), all = norm(name + ' ' + extra);
+  if (!q || !n) return -1;
+  let score = 0;
+  if (n === q) score += 100;
+  else if (n.includes(q) || q.includes(n)) score += 70;
+  const qt = q.split(' ').filter(w => w.length > 2 && !['gardu','induk','bogor','indonesia'].includes(w));
+  for (const w of qt) if (all.split(' ').includes(w)) score += 18;
+  if (/gardu induk|substation/.test(all)) score += 25;
+  if (/power|substation|transmission/.test(all)) score += 20;
+  return score;
+}
+async function fetchJson(url, options = {}, timeoutMs = 9000) {
+  const r = await globalThis.fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs),
+    headers: { 'user-agent': 'Damar-Mata-Dewa/1.0', accept: 'application/json', ...(options.headers || {}) } });
+  if (!r.ok) throw new Error('HTTP_' + r.status);
+  return r.json();
+}
+async function resolvePlaceOnline(input = {}) {
+  const raw = String(input.place || input.query || input.text || '').trim();
+  const local = resolvePlace(input);
+  if (!raw || !specificPlace(raw)) return local;
+  const variants = placeVariants(raw);
+  const cityHint = local && local.via !== 'koordinat' ? local : null;
+  const candidates = [];
+  // Photon is fast for named POI. Require a real name match in Indonesia;
+  // a nearby hospital/school sharing the district is not the requested GI.
+  for (const v of variants.slice(0, 4)) {
+    try {
+      const data = await fetchJson('https://photon.komoot.io/api/?limit=8&q=' + encodeURIComponent(v), {}, 7000);
+      for (const f of data.features || []) {
+        const p = f.properties || {}, c = f.geometry?.coordinates || [];
+        if (p.countrycode !== 'ID' || !p.name || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
+        const score = scorePlace(v, p.name, [p.osm_key, p.osm_value, p.city, p.district, p.locality].join(' '));
+        if (score >= 55) candidates.push({ name: p.name, lat: c[1], lon: c[0], via: 'OpenStreetMap Photon', score,
+          sourceUrl: p.osm_type && p.osm_id ? `https://www.openstreetmap.org/${p.osm_type === 'W' ? 'way' : p.osm_type === 'R' ? 'relation' : 'node'}/${p.osm_id}` : null });
+      }
+    } catch {}
+    if (candidates.some(c => c.score >= 100)) break;
+  }
+  // Overpass finds named infrastructure that Photon/Nominatim miss, for
+  // example Gardu Induk Kedung Badak as an OSM power substation way.
+  const searchNames = [...new Set(variants.map(v => v.replace(/\bGI\b/gi, 'Gardu Induk')
+    .replace(/\b(Bogor|Jakarta|Bandung|Semarang|Surabaya|Indonesia)\b/gi, '').trim()).filter(Boolean))].slice(0, 3);
+  for (const name of searchNames) {
+    const safe = name.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (safe.length < 4) continue;
+    const q = `[out:json][timeout:20];(node(-11,95,6,141)[name~"${safe}",i];way(-11,95,6,141)[name~"${safe}",i];relation(-11,95,6,141)[name~"${safe}",i];);out center tags 30;`;
+    try {
+      const data = await fetchJson('https://overpass-api.de/api/interpreter', { method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) }, 22000);
+      for (const e of data.elements || []) {
+        const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon, nm = e.tags?.name;
+        if (!nm || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        let score = scorePlace(name, nm, Object.values(e.tags || {}).join(' '));
+        if (cityHint) score -= Math.min(40, haversineKm(cityHint.lat, cityHint.lon, lat, lon) / 4);
+        if (score >= 55) candidates.push({ name: nm, lat, lon, via: 'OpenStreetMap Overpass', score,
+          sourceUrl: `https://www.openstreetmap.org/${e.type}/${e.id}` });
+      }
+    } catch {}
+    if (candidates.some(c => c.score >= 120)) break;
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  if (candidates[0]) return candidates[0];
+  return local;
 }
 
 function haversineKm(lat1, lon1, lat2, lon2) {
@@ -151,4 +248,4 @@ const LAYERS = Object.freeze([
   { id: 'damar-watch', label: 'Titik Pantau', shape: 'point', endpoint: null, status: 'live-or-stale', keywords: ['titik pantau', 'watch'] },
 ]);
 
-module.exports = { CITIES, resolvePlace, haversineKm, normalizeKind, KIND_FEEDS, KIND_LABEL, KIND_ALIASES, LAYERS, normalizeStoredKey, norm };
+module.exports = { CITIES, resolvePlace, resolvePlaceOnline, placeVariants, haversineKm, normalizeKind, KIND_FEEDS, KIND_LABEL, KIND_ALIASES, LAYERS, normalizeStoredKey, norm };

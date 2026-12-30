@@ -1,0 +1,8 @@
+{
+  "schema_version":"uix-w3.dcd-visual.v1",
+  "entities":["signal","detection","incident","analysis","simulation","response_proposal","evidence","timeline","affected_entity","severity","status"],
+  "severity":["INFORMATIONAL","SUSPICIOUS","CONFIRMED","URGENT","CRITICAL"],
+  "severity_rules":["severity is distinct from generic error","red is not used for every security event","source evidence and uncertainty are visible","detection != authority","incident != authorized response","response proposal requires normal authority path"],
+  "surface_character":{"idle_presence":"bounded attention summary and safe handoff","web_dashboard":"incident timeline, evidence, affected entities, analysis and proposal inspection","cli":"forensic readable/machine-readable evidence"},
+  "classification":"CURRENT_PARTIAL"
+}

@@ -160,21 +160,13 @@ body {
 }
 
 /* Scrollbar: hidden at rest, thin indicator only while hover or scrolling */
-::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 4px;
-}
-.is-scrolling::-webkit-scrollbar-thumb,
-.is-hovering::-webkit-scrollbar-thumb {
-  background: rgba(212, 175, 55, 0.42);
-}
+* { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.45) rgba(8,8,11,.55); }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: rgba(8,8,11,.55); }
+::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover, .is-hovering::-webkit-scrollbar-thumb, .is-scrolling::-webkit-scrollbar-thumb { background: rgba(229,193,88,.75); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* Keyboard Focus Accessibility */
 :focus-visible {
@@ -2874,3 +2866,8 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--gold-brig
   .overview-home .signal-value { font-size:20px; }
   .overview-home .panel-header, .health-line { align-items:flex-start; flex-wrap:wrap; }
 }
+
+.log-scroll { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.35) transparent; }
+.log-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.log-scroll::-webkit-scrollbar-thumb { background: rgba(212,175,55,.35); border-radius: 4px; }
+.log-scroll::-webkit-scrollbar-track { background: transparent; }

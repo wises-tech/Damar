@@ -1,8 +1,11 @@
-//! Narrow, always-on local capabilities. The chat Authority remains the sole approver.
-//! No background scan, public listener or replay of an uncertain side effect.
+//! Always-on local capabilities. The chat Authority remains the sole approver.
+//! Owner order 2026-12-30: Simbion is a living host. Read-only discovery
+//! runs every second over the owner's own windows, processes, file roots
+//! and organs (host.rs), audited and revocable; it never changes the
+//! system without a command and never replays an uncertain side effect.
 use super::{
     authority_mode, cmd_new, cognition_v5, data_dir, dnoi, hex_bytes, now_ms, random_bytes,
-    workspace_root,
+    run_cmd_stdin, workspace_root,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -15,12 +18,32 @@ use std::{
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
+mod affordance;
 mod arena;
+mod attach;
+mod av;
+mod browser;
+mod bus;
 mod camera;
+#[path = "continual/mod.rs"]
+pub(crate) mod continual;
 pub(super) mod cli;
 mod editor;
 mod graph;
+mod hostgraph;
+pub(super) mod host;
+mod meme;
+mod proc;
+mod remote;
 mod rhythm;
+mod sense;
+mod taint;
+mod wire;
+mod workers;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod v2_tests;
 type Result<T> = std::result::Result<T, String>;
 const ROOTS: [&str; 5] = ["indra", "saraf", "otot", "ingatan", "biner"];
 const APPS: [&str; 6] = ["arena", "video", "photo", "subtitle", "document", "globe"];
@@ -41,19 +64,85 @@ static BIRTH: OnceLock<(String, Instant)> = OnceLock::new();
 fn life() -> &'static (String, Instant) {
     BIRTH.get_or_init(|| (hex_bytes(&random_bytes(16)), Instant::now()))
 }
+fn load_session() -> Session {
+    let mut s = Session {
+        mode: "live".into(),
+        ..Default::default()
+    };
+    if let Ok(bytes) = fs::read(store().join("session.json")) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            s.epoch = v["epoch"].as_u64().unwrap_or(0);
+            if let Some(mode) = v["mode"].as_str() {
+                s.mode = mode.to_string();
+            }
+            s.revision = v["revision"].clone();
+        }
+    }
+    s
+}
+fn save_session(s: &Session) -> Result<()> {
+    let dir = store();
+    fs::create_dir_all(&dir).map_err(|_| "STORE")?;
+    crate::atomic_write(
+        &dir.join("session.json"),
+        json!({"epoch": s.epoch, "mode": s.mode, "revision": s.revision})
+            .to_string()
+            .as_bytes(),
+    )
+}
 fn state() -> Result<std::sync::MutexGuard<'static, Session>> {
     SESSION
-        .get_or_init(|| {
-            Mutex::new(Session {
-                mode: "live".into(),
-                ..Default::default()
-            })
-        })
+        .get_or_init(|| Mutex::new(load_session()))
         .lock()
         .map_err(|_| "SESSION_FAULT".into())
 }
+/// Read-only Simbion control actions: no owner card is needed in any
+/// authority mode because they never change host state.
+pub(crate) fn action_observational(a: &Value) -> bool {
+    let action = a["action"].as_str().unwrap_or("");
+    let op = a["op"].as_str().unwrap_or("status");
+    match action {
+        "simbion.health" | "simbion.cap" | "simbion.graph" | "simbion.taint" => true,
+        "simbion.sense" => matches!(op, "status" | "keys.dump"),
+        "simbion.proc" => op == "list",
+        "simbion.browser" => matches!(op, "status" | "version" | "targets" | "list"),
+        "simbion.attach" => matches!(op, "status" | "workers"),
+        "simbion.av" => op == "status",
+        "simbion.meme" => matches!(op, "list" | "emit"),
+        "simbion.remote" => op == "status",
+        "simbion.wire" => op == "status",
+        "simbion.act" => a["dry_run"].as_bool() == Some(true),
+        _ => false,
+    }
+}
+
 fn hash(data: &[u8]) -> String {
     hex_bytes(&Sha256::digest(data))
+}
+
+/// Run one bounded PowerShell worker script from a real file (not -Command):
+/// `-Command` re-quoting through the Windows argument parser drops embedded
+/// quotes, so the script is materialised under the data dir and run with
+/// `-File`. Returns the last stdout text.
+pub(crate) fn ps_run(name: &str, script: &str, input: &[u8], timeout: Duration) -> Result<String> {
+    let dir = data_dir().join("simbion-v2").join("ps");
+    fs::create_dir_all(&dir).map_err(|_| "PS_DIR")?;
+    let path = dir.join(name);
+    fs::write(&path, script).map_err(|_| "PS_WRITE")?;
+    let mut cmd = cmd_new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &path.to_string_lossy(),
+    ]);
+    let mut payload = input.to_vec();
+    if !payload.is_empty() && !payload.ends_with(b"\n") {
+        payload.push(b'\n');
+    }
+    run_cmd_stdin(cmd, &payload, timeout)
 }
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let m = path.symlink_metadata().map_err(|_| "UNAVAILABLE")?;
@@ -123,6 +212,40 @@ fn allowed(s: &Session, _app: &str) -> bool {
     // Exclusions no longer disable roots or apps.
     s.mode == "live" || s.mode == "shadow"
 }
+fn locate_bin(name: &str) -> Option<PathBuf> {
+    let direct = Path::new(name);
+    if direct.is_file() {
+        return Some(direct.to_path_buf());
+    }
+    let base = direct
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(name)
+        .to_string();
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let cand = dir.join(&base);
+            if cand.is_file() {
+                return Some(cand);
+            }
+            #[cfg(windows)]
+            for ext in ["exe", "cmd", "bat", "com"] {
+                let cand = dir.join(format!("{base}.{ext}"));
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let cand = Path::new("/usr/bin").join(&base);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
 fn dependencies(app: &str) -> Result<Value> {
     if app == "globe" {
         return Ok(
@@ -132,10 +255,7 @@ fn dependencies(app: &str) -> Result<Value> {
     let (_, bins, method) = describe(app)?;
     let mut versions = BTreeMap::new();
     for name in bins {
-        let path = Path::new("/usr/bin").join(name);
-        if !cfg!(target_os = "linux") {
-            return Err("UNSUPPORTED_PLATFORM".into());
-        }
+        let path = locate_bin(name).ok_or("MISSING_APP")?;
         let m = path.metadata().map_err(|_| "MISSING_APP")?;
         if !m.is_file() {
             return Err("MISSING_APP".into());
@@ -202,9 +322,46 @@ pub(super) fn inspect() -> Result<Value> {
         json!({"schema":1,"process_session":life().0,"epoch":s.epoch,"mode":"live",
         "always_on":true,"roots":ROOTS,"excluded":[],"folder":SOURCE,"capabilities":caps,
         "map":{"nodes":nodes,"edges":edges},"history":s.recent,
-        "scope":"private workspace, historical observations only","screen_capture":false}),
+        "scope":"owner PC, live host discovery plus grounded control","screen_capture":true,
+        "host":host::snapshot(),"graph":hostgraph::summary(),"sense":sense::status_value(),
+        "attach":attach::status()}),
     )
 }
+/// Make Simbion usable in any state: ensure the store exists, the durable
+/// graph opens, autostart is registered and discovery is enabled. Called
+/// once when the core boots; every step is best-effort and reported.
+pub(crate) fn bootstrap() -> Value {
+    let mut steps = serde_json::Map::new();
+    steps.insert("store".into(), json!(fs::create_dir_all(store()).is_ok()));
+    let graph = hostgraph::summary();
+    steps.insert("graph".into(), json!(graph["available"] == true));
+    let auto = attach::status();
+    if auto["installed"] == true {
+        steps.insert("autostart".into(), json!("present"));
+    } else {
+        let ok = attach::install().map(|v| v["installed"] == true).unwrap_or(false);
+        steps.insert("autostart".into(), json!(ok));
+    }
+    let _ = host::set_enabled(true);
+    steps.insert("discovery".into(), json!(true));
+    json!(steps)
+}
+
+/// `simbion.health`: one read-only view of every host organ.
+pub(crate) fn self_check() -> Value {
+    let session = state().ok();
+    json!({
+        "always_on": true,
+        "mode": session.as_ref().map(|s| s.mode.clone()).unwrap_or_else(|| "live".into()),
+        "epoch": session.as_ref().map(|s| s.epoch).unwrap_or(0),
+        "graph": hostgraph::summary(),
+        "attach": attach::status(),
+        "workers": workers::list(),
+        "sense": sense::status_value(),
+        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health"],
+    })
+}
+
 fn policy_record() -> Result<Value> {
     let path = store().join("restrictions.json");
     if !path.try_exists().map_err(|_| "POLICY_STATE")? {
@@ -256,6 +413,7 @@ fn configure(a: &Value) -> Result<Value> {
     s.recent.clear();
     let sequence = s.seq;
     s.cursor.snapshot(sequence);
+    save_session(&s)?;
     Ok(
         json!({"mode":mode,"epoch":s.epoch,"excluded":s.excluded,"receipt":{"verified":true,"scope":"session_policy"}}),
     )
@@ -433,6 +591,22 @@ pub(super) fn control(a: &Value) -> Result<Value> {
     if action == "simbion.mode" {
         return configure(a);
     }
+    match action {
+        "simbion.act" => return bus::act(a),
+        "simbion.cap" => return affordance::list(a),
+        "simbion.graph" => return hostgraph::query(a),
+        "simbion.attach" => return attach::control(a),
+        "simbion.av" => return av::control(a),
+        "simbion.sense" => return sense::control(a),
+        "simbion.proc" => return proc::control(a),
+        "simbion.taint" => return taint::control(a),
+        "simbion.remote" => return remote::control(a),
+        "simbion.browser" => return browser::control(a),
+        "simbion.meme" => return meme::control(a),
+        "simbion.wire" => return wire::control(a),
+        "simbion.health" => return Ok(self_check()),
+        _ => {}
+    }
     let app = action.strip_prefix("simbion.").ok_or("INVALID_ACTION")?;
     let s = state()?.clone();
     if !allowed(&s, app) {
@@ -521,16 +695,16 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         if prior["revision"].is_string() && prior["revision"] != before["revision"] {
             return Err("TASK_CONFLICT".into());
         }
+        drop(lock);
+        continual::recover(&id);
         return Ok(json!({"id":id,"receipt":prior,"dispatched":false}));
     }
     let attempt = hex_bytes(&random_bytes(12));
-    create(
-        &slot.join("intent.json"),
-        json!({"schema":1,"session":life().0,"id":id,"attempt":attempt,"epoch":s.epoch,
-        "target":before,"at_ms":now_ms(),"state":"PLANNED","ttl_ms":120000,"retry":false})
-        .to_string()
-        .as_bytes(),
-    )?;
+    let mut planned = json!({"schema":1,"session":life().0,"id":id,"attempt":attempt,"epoch":s.epoch,
+        "target":before,"at_ms":now_ms(),"state":"PLANNED","ttl_ms":120000,"retry":false});
+    continual::tag(&mut planned);
+    create(&slot.join("intent.json"), planned.to_string().as_bytes())?;
+    continual::pending(&planned);
     intent.check()?;
     create(&slot.join("dispatched"), &[])?;
     let result = intent.effect().and_then(|p| intent.check().map(|_| p));
@@ -564,6 +738,8 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         "simbion",
         r["verified"].as_bool(),
     );
+    drop(lock);
+    continual::observe(&planned, &r, &belief);
     Ok(json!({"id":id,"receipt":r,"dispatched":true,"dnoi":belief}))
 }
 
@@ -572,8 +748,14 @@ pub(super) fn globe_enabled() -> bool {
 }
 pub(super) fn owner_request(path: &str, a: &Value) -> Result<Value> {
     match path {
+        "/api/r9/simbion/continual" => continual::control(a),
         "/api/r9/simbion/camera" => camera::relay(a),
         "/api/r9/simbion/settings" => configure(a),
+        "/api/r9/simbion/host" => Ok(match a["op"].as_str() {
+            Some("off") => host::set_enabled(false),
+            Some("on") => host::set_enabled(true),
+            _ => host::snapshot(),
+        }),
         _ => Err("UNKNOWN_SIMBION_REQUEST".into()),
     }
 }

@@ -151,7 +151,7 @@ class VisionController {
 
             const fs = require("node:fs");
             const path = require("node:path");
-            const pathPolicy = require("../../core/safety/pathPolicy");
+            const pathPolicy = require("../core/safety/pathPolicy");
 
             const target = path.resolve(String(req.query.path ?? ""));
 

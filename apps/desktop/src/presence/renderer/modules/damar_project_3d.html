@@ -144,9 +144,12 @@
     @keyframes flashOut { 0% { opacity: 0.65; } 100% { opacity: 0; } }
     .impact-flash { animation: flashOut 0.58s ease-out forwards; }
 
-    ::-webkit-scrollbar { width: 4px; height: 4px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(245, 158, 11, 0.32); }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(8,8,11,.55); }
+    ::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 4px; }
+    ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    * { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.45) rgba(8,8,11,.55); }
   </style>
 </head>
 <body class="select-none">
@@ -372,7 +375,7 @@
     <div class="w-full max-w-2xl slash-panel p-6 space-y-4 max-h-[88vh] overflow-y-auto">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-ember-500/25">
         <div>
-          <span class="text-[10px] font-mono uppercase tracking-[0.22em] text-ember-300">SUMBER ASLI · /api/r9/mcp/workers</span>
+          <span class="text-[10px] font-mono uppercase tracking-[0.22em] text-ember-300">SUMBER ASLI DARI CORE</span>
           <h3 class="font-serif text-xl text-ember-50 mt-0.5">Stasiun Worker MCP &amp; Status Delegasi Asli</h3>
         </div>
         <button data-close-modal="modal-mcp" type="button" class="p-1.5 text-ember-200/75 hover:text-ember-50"><i data-lucide="x" class="w-4 h-4"></i></button>

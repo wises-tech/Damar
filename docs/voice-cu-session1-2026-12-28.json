@@ -1,0 +1,392 @@
+{
+  "session": 1,
+  "syntheticAudio": true,
+  "binarySha256": "51FA336E8733F764BAD7F4ABADDB4EC402B103824CDF56A05AB1A8833109C629",
+  "release": {
+    "adFixture": {
+      "clicked": 1,
+      "ms": 6.899999976158142,
+      "ok": true
+    },
+    "browser": {
+      "action": null,
+      "answer": "Membuka browser.",
+      "elapsedMs": 0,
+      "error": null,
+      "ui": {
+        "action": "workspace",
+        "expiresAt": 1798396104735,
+        "id": "voice-1798396096735",
+        "organ": "browser",
+        "type": "open_organ",
+        "workspace": "browser"
+      }
+    },
+    "expired": "VOICE_STALE",
+    "greeting": {
+      "action": null,
+      "answer": "Ya, saya dengar.",
+      "elapsedMs": 0,
+      "error": null,
+      "ui": null
+    },
+    "page": {
+      "height": 7188,
+      "hidden": false,
+      "host": "www.youtube.com",
+      "links": 8,
+      "path": "/results",
+      "ready": "complete",
+      "results": 4,
+      "title": "10 seconds black screen no sound - YouTube"
+    },
+    "pid": 23284,
+    "play": {
+      "action": {
+        "ad": false,
+        "ok": true,
+        "time": 0.075628
+      },
+      "answer": "Video mulai diputar.",
+      "elapsedMs": 2338,
+      "error": null,
+      "ui": null
+    },
+    "renderer": {
+      "brief": "Ada tiga hasil di YouTube.",
+      "empty": "EMPTY_TRANSCRIPT",
+      "interrupt": true,
+      "slap": true,
+      "transient": false
+    },
+    "scroll": {
+      "action": {
+        "after": 552,
+        "before": 0,
+        "elapsedMs": 73,
+        "ok": true
+      },
+      "answer": "Halaman digulir.",
+      "elapsedMs": 73,
+      "error": null,
+      "ui": null
+    },
+    "search": {
+      "action": {
+        "elapsedMs": 313,
+        "navigationStarted": true,
+        "ok": true
+      },
+      "answer": "Pencarian YouTube dimulai.",
+      "elapsedMs": 313,
+      "error": null,
+      "ui": null
+    },
+    "skip": {
+      "action": {
+        "code": "NO_SKIP_BUTTON",
+        "elapsedMs": 38,
+        "ok": false
+      },
+      "answer": "Tombol lewati iklan belum tersedia.",
+      "elapsedMs": 38,
+      "error": null,
+      "ui": null
+    },
+    "visible": false,
+    "wake": [
+      {
+        "decision": {
+          "directed": true,
+          "english": true,
+          "englishText": "Dam."
+        },
+        "i": 0,
+        "score": -0.5944315791130066,
+        "speaker": "ok",
+        "text": "Dam."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 1,
+        "score": -0.28250932693481445,
+        "speaker": "ok",
+        "text": "Damar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 2,
+        "score": -0.240504652261734,
+        "speaker": "ok",
+        "text": "Halo Damar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 3,
+        "score": -0.5293140411376953,
+        "speaker": "ok",
+        "text": "Mar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 4,
+        "score": -0.6664478778839111,
+        "speaker": "ok",
+        "text": "Halo Dam."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 5,
+        "score": -0.08522065728902817,
+        "speaker": "ok",
+        "text": "Kamar"
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 6,
+        "score": -0.09397438913583755,
+        "speaker": "ok",
+        "text": "Damar tadi kesini."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 7,
+        "score": -0.06068992614746094,
+        "speaker": "ok",
+        "text": "Kita makan apa malam ini."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 8,
+        "score": -0.1749831885099411,
+        "speaker": "ok",
+        "text": "Mermakan dulu."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 9,
+        "score": -0.23904383182525635,
+        "speaker": "ok",
+        "text": "Damar Buka Browser."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 10,
+        "score": -0.2930890917778015,
+        "speaker": "ok",
+        "text": "Skip iklan."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 11,
+        "score": -0.0631243959069252,
+        "speaker": "ok",
+        "text": "Damar tolong audit diri kamu sendiri."
+      }
+    ],
+    "workspaceFixture": {
+      "retained": true,
+      "spoken": "Halaman digulir.",
+      "workspace": "matadewa"
+    }
+  },
+  "installed": {
+    "adFixture": {
+      "clicked": 1,
+      "ms": 3.800000011920929,
+      "ok": true
+    },
+    "browser": {
+      "action": null,
+      "answer": "Membuka browser.",
+      "elapsedMs": 0,
+      "error": null,
+      "ui": {
+        "action": "workspace",
+        "expiresAt": 1798396154318,
+        "id": "voice-1798396146318",
+        "organ": "browser",
+        "type": "open_organ",
+        "workspace": "browser"
+      }
+    },
+    "expired": "VOICE_STALE",
+    "greeting": {
+      "action": null,
+      "answer": "Ya, saya dengar.",
+      "elapsedMs": 0,
+      "error": null,
+      "ui": null
+    },
+    "pid": 10360,
+    "renderer": {
+      "brief": "Ada tiga hasil di YouTube.",
+      "empty": "EMPTY_TRANSCRIPT",
+      "interrupt": true,
+      "slap": true,
+      "transient": false
+    },
+    "visible": false,
+    "wake": [
+      {
+        "decision": {
+          "directed": true,
+          "english": true,
+          "englishText": "Dam."
+        },
+        "i": 0,
+        "score": -0.5944315791130066,
+        "speaker": "ok",
+        "text": "Dam."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 1,
+        "score": -0.28250932693481445,
+        "speaker": "ok",
+        "text": "Damar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 2,
+        "score": -0.240504652261734,
+        "speaker": "ok",
+        "text": "Halo Damar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 3,
+        "score": -0.5293140411376953,
+        "speaker": "ok",
+        "text": "Mar."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 4,
+        "score": -0.6664478778839111,
+        "speaker": "ok",
+        "text": "Halo Dam."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 5,
+        "score": -0.08522065728902817,
+        "speaker": "ok",
+        "text": "Kamar"
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 6,
+        "score": -0.09397438913583755,
+        "speaker": "ok",
+        "text": "Damar tadi kesini."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 7,
+        "score": -0.06068992614746094,
+        "speaker": "ok",
+        "text": "Kita makan apa malam ini."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 8,
+        "score": -0.1749831885099411,
+        "speaker": "ok",
+        "text": "Mermakan dulu."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 9,
+        "score": -0.23904383182525635,
+        "speaker": "ok",
+        "text": "Damar Buka Browser."
+      },
+      {
+        "decision": {
+          "directed": false,
+          "english": false
+        },
+        "i": 10,
+        "score": -0.2930890917778015,
+        "speaker": "ok",
+        "text": "Skip iklan."
+      },
+      {
+        "decision": {
+          "directed": true,
+          "english": false
+        },
+        "i": 11,
+        "score": -0.0631243959069252,
+        "speaker": "ok",
+        "text": "Damar tolong audit diri kamu sendiri."
+      }
+    ],
+    "workspaceFixture": {
+      "retained": true,
+      "spoken": "Ya, saya dengar.",
+      "workspace": "matadewa"
+    }
+  }
+}

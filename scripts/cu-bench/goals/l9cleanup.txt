@@ -1,0 +1,19 @@
+TASK L9-CLEANUP - empty the CapCut cloud storage of this account (owner authorization: the contents are unused and must be deleted to free the over-quota cloud space), then report what was deleted.
+
+The browser opens at CapCut (capcut.com) in the owner's signed-in profile (Indonesian UI). If a sign-in dialog appears, click "Continue with Google" and pick the account named "Jrx ID" (the FIRST account listed). Never pick another account, never type a password. If Google shows a phone verification step, STOP and reply BLOCKED: google-verification-required.
+Popups: an Edge "Restore pages" bubble may appear in the top-right corner - SAFEST is to IGNORE it completely (it does not block the page and disappears on its own). If you do close it, its X is the small X INSIDE the dark bubble's own top-right corner - NEVER the window's X at the very top-right of the screen; clicking that closes the whole browser. CapCut popups ("Kabar terbaru", "Mode Agen", upsells) - close with X or "Mengerti" / "Lewati".
+WINDOW RECOVERY: if the Edge window ever closes or disappears, that is NOT a block - reopen it yourself: click Start, type "Edge", launch Microsoft Edge, then click the address bar, type capcut.com, press Enter, and continue the task. Never end the task just because a window closed. Do NOT buy or upgrade anything. Do NOT touch anything outside CapCut cloud storage (no local files, no Google Drive, no browser settings).
+Technique rules (learned the hard way): NEVER right-click on empty page areas - that opens the BROWSER menu, which is useless. CapCut items have their own "..." (More) button on the item card - use that. NEVER double-click near the very top tab strip of the browser window. If a stray new "Untitled" tab opens, close that tab and continue in the CapCut tab.
+
+Known inventory (from earlier evidence - verify and complete it):
+- BEFORE figure: the upload dialog said available storage is -6532047 B (over quota) in the space "user6781181796378 ruang".
+- Library (left sidebar "Pustaka") > "Proyek" tab contains at least one project card named "202611262340". Another project "202611261526" existed earlier. Delete EVERY project card you find there.
+- The editor's Media > "Unggahan" (Uploads) panel contains several uploaded media items (photo/video thumbnails, plus a failed "clip.mp4" tile). Delete EVERY uploaded item there too.
+- Also check the Library tabs "Aset yang dihasilkan" and "Elemen" and delete anything stored there.
+
+Steps:
+1. Go to "Pustaka" (Library) in the left sidebar. On the "Proyek" tab, for EACH project card: click the "..." button on the card (right end of the name row), choose "Hapus" (Delete), and confirm "Hapus" in the CapCut confirmation dialog. Repeat until the Proyek tab is empty. Note the names of the projects you deleted.
+2. Check "Aset yang dihasilkan" and "Elemen" tabs the same way; delete anything present (note counts).
+3. If a "Sampah" (Trash) view exists anywhere in the Library/sidebar, open it and permanently delete everything in it ("Hapus permanen" / empty trash) - quota is only reclaimed after this.
+4. Open the video editor (click "Buat baru" > Video, or open the editor), go to Media > "Unggahan", and delete every uploaded media item (hover the item, use its "..." / menu > "Hapus", confirm). Note how many items you deleted. Close the editor WITHOUT saving (if asked, "Jangan simpan" / Don't save) - do not create a new saved project.
+5. Reply with a plain-text message starting with DONE: listing (a) projects deleted (names), (b) uploads/assets deleted (count), (c) whether the trash was emptied, (d) the final state of the Proyek tab (empty or not). If a step is impossible, reply BLOCKED: with the exact reason and what you did manage to delete.

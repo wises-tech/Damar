@@ -88,7 +88,7 @@ class CommandEngine{
    if(action==='core'){
     if(!this.client)throw Error('EXPLICIT_PRIVATE_SESSION_REQUIRED');
     if(parsed.op==='status'){
-     const r=await this.client.r9('/api/r9/lifecycle',{signal});if(!r.ok||r.body?.success!==true||typeof r.body.data?.state?.state!=='string')throw Error('UNRECOGNIZED_CORE_LIFECYCLE_READBACK');
+     const r=await this.client.r9('/api/r9/lifecycle',{signal});if(!r.ok||!(typeof r.body?.data?.state==='string'||typeof r.body?.data?.state?.state==='string'))throw Error('UNRECOGNIZED_CORE_LIFECYCLE_READBACK');
      return {state:'CORE_LIFECYCLE',...r.body.data};
     }
     if(!await confirmOwner({action:'core restart',change:'gracefully restart Core',scope:'same isolated Core session',risk:'Active work is preserved; restart is refused while jobs, turns, permissions, or Pandawa runs are outstanding'}))throw Error('OWNER_CONFIRMATION_CANCELLED');

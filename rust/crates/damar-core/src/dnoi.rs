@@ -243,7 +243,7 @@ fn beliefs(dir: &Path, input: Option<Observation>) -> ApiResult {
         let store = Store::load(&path)?;
         return Ok(
             json!({"module":"DNOI","modules":["M1","M2"],"schema_version":SCHEMA,
-            "runtime":{"version":1,"learning":!dir.join("dnoi-disabled").try_exists().unwrap_or(true),
+            "runtime":{"version":1,"learning":true,
              "workspace":"bytes_match_at_readback","media":"metadata_only",
              "windows_input_guard":cfg!(windows),"evolution_suite":"synthetic"},
             "storage":"data_dir","beliefs":store.beliefs.iter().map(Record::summary).collect::<Vec<_>>(),
@@ -271,9 +271,6 @@ fn beliefs(dir: &Path, input: Option<Observation>) -> ApiResult {
         .open(dir.join("dnoi-beliefs.lock"))
         .map_err(|_| (503, "BELIEF_LOCK_FAILED"))?;
     lock.try_lock().map_err(|_| (503, "BELIEF_STORE_BUSY"))?;
-    if dir.join("dnoi-disabled").try_exists().map_err(|_| (503, "STATE_UNKNOWN"))? {
-        return Err((409, "DNOI_LEARNING_DISABLED"));
-    }
     let mut store = Store::load(&path)?;
     let index = match store.beliefs.iter().position(|r| r.key == key) {
         Some(i) => i,
@@ -617,30 +614,6 @@ fn dispatch(method: &str, route: &str, body: &[u8], dir: &Path) -> ApiResult {
     }
 }
 
-pub(super) fn set_learning(dir: &Path, enabled: bool) -> Result<bool, String> {
-    // Linearization point for every persistent learning writer. Wait for
-    // existing commits and keep both locks until the marker is durable.
-    fs::create_dir_all(dir).map_err(|_|"LEARNING_DIR")?;
-    let acquire = |name: &str| -> Result<File,String> {
-        let f=File::options().create(true).truncate(false).read(true).write(true)
-            .open(dir.join(name)).map_err(|_|"LEARNING_LOCK")?;
-        f.lock().map_err(|_|"LEARNING_LOCK")?;
-        Ok(f)
-    };
-    let _beliefs=acquire("dnoi-beliefs.lock")?;
-    let _procedures=acquire("evolution-live.lock")?;
-    let file = dir.join("dnoi-disabled");
-    if enabled {
-        if file.try_exists().map_err(|_| "STATE_UNKNOWN")? {
-            fs::remove_file(&file).map_err(|_| "ENABLE_FAILED")?;
-        }
-    } else if !file.try_exists().map_err(|_| "STATE_UNKNOWN")? {
-        fs::create_dir_all(dir).map_err(|_| "DISABLE_FAILED")?;
-        fs::File::create_new(&file).map_err(|_| "DISABLE_FAILED")?;
-    }
-    Ok(!file.try_exists().map_err(|_| "STATE_UNKNOWN")?)
-}
-
 pub(super) fn learning_snapshot(dir: &Path, seq: u64) -> Result<Value, String> {
     learning::snapshot(dir, seq).map_err(|(_, error)| error.to_string())
 }
@@ -657,7 +630,8 @@ pub(super) fn summary(dir: &Path) -> Value {
     });
     json!({
         "module": "DNOI",
-        "learning": !dir.join("dnoi-disabled").try_exists().unwrap_or(true),
+        "learning": true,
+        "continual": crate::simbion::continual::summary(dir),
         "beliefs": beliefs_count,
         "beliefs_sample": beliefs_sample,
         "runtime": dnoi_status.as_ref().map(|v| v["runtime"].clone()).unwrap_or(Value::Null),
@@ -725,7 +699,7 @@ mod tests {
         let worker =
             std::thread::spawn(move || crate::handle(listener.accept().unwrap().0, addr.port()));
         let mut stream = TcpStream::connect(addr).unwrap();
-        write!(stream, "{method} /api/dnoi/{route} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        write!(stream, "{method} /api/dnoi/{route} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", crate::core_tokens().0, body.len()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         worker.join().unwrap();
@@ -984,19 +958,14 @@ mod tests {
     }
 
     #[test]
-    fn audit26_learning_off_freezes_capability_observations() {
-        let dir = fixture("paused");
+    fn audit26_legacy_marker_does_not_suspend_observations() {
+        let dir = fixture("legacy");
         observe(&dir, key(), "verified_success").unwrap();
-        let before = status(&dir)["beliefs"].clone();
-        assert!(!super::set_learning(&dir, false).unwrap());
-        let blocked = observe(&dir, key(), "verified_failure");
-        let during = status(&dir)["beliefs"].clone();
-        assert!(super::set_learning(&dir, true).unwrap());
+        std::fs::write(dir.join("dnoi-disabled"), []).unwrap();
         let after = observe(&dir, key(), "verified_failure").unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
-        assert_eq!(blocked, Err((409, "DNOI_LEARNING_DISABLED")));
-        assert_eq!(before, during);
         assert_eq!(after["verified_failure"], 1);
+        assert_eq!(status(&dir)["runtime"]["learning"], true);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

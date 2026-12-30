@@ -56,7 +56,7 @@
       var i = pair.indexOf('='); if (i < 0) return;
       var k = pair.slice(0, i), v = decodeURIComponent(pair.slice(i + 1));
       if ((k === 'owner' || k === 'console') && /^[A-Za-z0-9._~+\/=-]{16,4096}$/.test(v)) out[k] = v;
-      if (k === 'view' && /^[a-z]{2,20}$/.test(v)) out.view = v;
+      if (k === 'view' && /^[a-z][a-z-]{1,30}$/.test(v)) out.view = v;
     });
     return out;
   }
@@ -539,6 +539,7 @@
   // ==========================================================================
   // 2. STATE
   // ==========================================================================
+  var sessionFilter = { q: '', status: 'all' };
   var state = {
     activeView: 'overview', sidebarCollapsed: false, mobileDrawerOpen: false, capabilityFilter: 'Tools',
     core: {}, models: {}, loaded: false, endpoint: '', usage: {}, checkpoints: {}, memory: null, memoryEntries: null, memoryQuery: '', memorySearch: '', settings: null, diagnostics: null, kapabilitas: null,
@@ -585,7 +586,7 @@
   }
   function kv(label, value, mono) {
     return '<div style="display:flex;justify-content:space-between;gap:12px;"><span style="color:var(--text-muted);">' + escapeHtml(L(label)) + '</span><span style="' +
-      (mono ? 'font-family:var(--font-mono);color:var(--damar-gold-bright);' : 'color:var(--text-ivory);') + 'text-align:right;overflow-wrap:anywhere;">' + escapeHtml(value) + '</span></div>';
+      (mono ? 'font-family:var(--font-mono);color:var(--damar-gold-bright);' : 'color:var(--text-ivory);') + 'text-align:right;overflow-wrap:anywhere;">' + escapeHtml(value === null || value === undefined || value === '' ? '-' : value) + '</span></div>';
   }
   function kvList(rows) { return '<div style="display:flex;flex-direction:column;gap:10px;font-size:12px;">' + rows.join('') + '</div>'; }
   function fmtInt(v) {
@@ -1270,7 +1271,17 @@
       grafanaStatPanel({ span: 3, title: 'Total Pesan Percakapan', value: fmtInt(totalMsgs), subtitle: 'Akumulasi lintas sesi ledger', source: 'LEDGER' }) +
       grafanaStatPanel({ span: 3, title: 'Token Ledger Sesi', value: fmtInt(totalTokens), unit: 'tok', series: sSeries, subtitle: 'Dari tanda terima sesi Core', source: 'RECEIPTS' }) +
       '</div>';
-    var cards = ss.sessions.map(function (s) {
+    var filtered = ss.sessions.filter(function (s) {
+      var q = sessionFilter.q.toLowerCase();
+      var st = s.archived ? 'archived' : s.closed ? 'closed' : s.attached ? 'attached' : 'idle';
+      if (sessionFilter.status !== 'all' && st !== sessionFilter.status) return false;
+      return !q || (s.title + ' ' + s.sessionId + ' ' + (s.cwd || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">' +
+      '<input id="sessionSearch" class="input-field" placeholder="Cari sesi..." value="' + escapeHtml(sessionFilter.q) + '" style="min-width:220px;" />' +
+      '<select id="sessionStatus" class="input-field">' + ['all','attached','idle','closed','archived'].map(function (v) { return '<option value="' + v + '"' + (sessionFilter.status === v ? ' selected' : '') + '>' + ({all:'Semua status',attached:'Terhubung',idle:'Idle',closed:'Tertutup',archived:'Arsip'}[v]) + '</option>'; }).join('') + '</select>' +
+      btn('Tutup sesi mati', 'data-close-stale-sessions="1"') + '</div>';
+    var cards = filtered.map(function (s) {
       var stBadge = statusBadgeHtml(s.closed ? 'CLOSED' : s.attached ? 'ATTACHED' : 'IDLE') +
         (s.unresolvedOperations && s.unresolvedOperations.length ? ' ' + statusBadgeHtml('OUTCOME_UNKNOWN', s.unresolvedOperations.length + ' ' + L('unknown')) : '');
       return gridCard({
@@ -1285,10 +1296,15 @@
           ['Workspace', '<span style="font-family:var(--font-mono);font-size:11px;">' + escapeHtml(s.cwd || '-') + '</span>'],
           ['Updated', escapeHtml(when(s.updatedAt))]
         ],
-        footHtml: '<span style="flex:1;"></span>' + btn('Inspect', 'data-inspect-session="' + escapeHtml(s.sessionId) + '"', 'btn-primary')
+        footHtml: '<span style="flex:1;"></span>' + btn('Periksa', 'data-inspect-session="' + escapeHtml(s.sessionId) + '"', 'btn-primary') +
+          ' ' + btn('Lanjutkan', 'data-resume-session="' + escapeHtml(s.sessionId) + '"') +
+          (s.closed ? ' ' + btn('Buka lagi', 'data-resume-session="' + escapeHtml(s.sessionId) + '"') : ' ' + btn('Tutup', 'data-close-session="' + escapeHtml(s.sessionId) + '"')) +
+          ' ' + btn(s.archived ? 'Batal arsip' : 'Arsip', 'data-archive-session="' + escapeHtml(s.sessionId) + '" data-archived="' + (s.archived ? '1' : '0') + '"') +
+          ' ' + btn('Ganti nama', 'data-rename-session="' + escapeHtml(s.sessionId) + '"') +
+          ' ' + btn('Hapus', 'data-delete-session="' + escapeHtml(s.sessionId) + '"')
       });
     });
-    html += panel('Session Ledger', cardGrid(cards, 'No sessions yet. Sessions are created by the DAMAR CLI.'), { flush: true, subtitle: ss.sessions.length + ' ' + L('sessions') });
+    html += panel('Session Ledger', cardGrid(cards, 'No sessions yet. Sessions are created by the DAMAR CLI.'), { flush: true, subtitle: filtered.length + ' / ' + ss.sessions.length + ' ' + L('sessions') });
     return html;
   }
 
@@ -1606,9 +1622,9 @@
       if (kapP && kapP.ok) {
         var pItems = (kapP.data.plugins && kapP.data.plugins.items) || kapP.data.plugins || (kapP.data.pluginsRegistry && kapP.data.pluginsRegistry.items) || [];
         body = addBarP + cardGrid(pItems.map(function (x) {
-          var status = x.loaded ? statusBadgeHtml('ACTIVE', 'Dimuat') : (x.valid === false ? statusBadgeHtml('ERROR', 'Manifest tidak valid') : statusBadgeHtml('DISABLED', 'Tidak dimuat'));
+          var status = x.loadState === 'entry-present-not-executed' ? statusBadgeHtml('ACTIVE', 'Entry siap, jalan saat dipanggil') : x.loadState === 'entry-missing' ? statusBadgeHtml('ERROR', 'Entry tidak ditemukan') : x.enabled === false ? statusBadgeHtml('DISABLED', 'Nonaktif') : (x.valid === false ? statusBadgeHtml('ERROR', 'Manifest tidak valid') : statusBadgeHtml('DISABLED', 'Tidak dimuat'));
           var acts = x.source === 'user' && x.id
-            ? btn(x.loaded ? 'Nonaktifkan' : 'Aktifkan', 'data-kap-plugin-toggle="' + escapeHtml(x.id) + '" data-enabled="' + (x.loaded ? 'true' : 'false') + '"') + ' ' + btn('Hapus', 'data-kap-plugin-remove="' + escapeHtml(x.id) + '"', 'btn-danger')
+            ? btn(x.enabled !== false ? 'Nonaktifkan' : 'Aktifkan', 'data-kap-plugin-toggle="' + escapeHtml(x.id) + '" data-enabled="' + (x.enabled !== false ? 'true' : 'false') + '"') + ' ' + btn('Hapus', 'data-kap-plugin-remove="' + escapeHtml(x.id) + '"', 'btn-danger')
             : '<span style="font-size:11.5px;color:var(--text-muted);">' + escapeHtml(L('Bawaan Core')) + '</span>';
           return gridCard({
             title: x.name || x.id,
@@ -1694,9 +1710,9 @@
       var curOff = sr && sr.ok && sr.data ? sr.data.offset : 0;
       var curLim = sr && sr.ok && sr.data ? sr.data.limit : 100;
       var summaryLine = counts
-        ? '<span style="font-size:12px;color:var(--text-secondary);">Total <strong>' + fmtInt(totalCount) + '</strong> skill (Bawaan: ' + fmtInt(counts.builtin) + ' · Lokal: ' + fmtInt(counts.local) + ' · Profil/Workspace: ' + fmtInt(counts.owner) + ')</span>'
+        ? '<span style="font-size:12px;color:var(--text-secondary);">Total <strong>' + fmtInt(totalCount) + '</strong> skill (Disk apps/desktop/skills: ' + fmtInt(counts.disk != null ? counts.disk : counts.builtin) + ' · Lokal: ' + fmtInt(counts.local) + ' · Profil/Workspace: ' + fmtInt(counts.owner) + ')</span>'
         : '<span style="font-size:12px;color:var(--text-secondary);">Memuat indeks registry skill Core…</span>';
-      var filterBtns = [['all', 'Semua'], ['builtin', 'Bawaan'], ['local', 'Library Lokal'], ['owner', 'Profil']].map(function (pair) {
+      var filterBtns = [['all', 'Semua'], ['disk', 'Disk'], ['local', 'Library Lokal'], ['owner', 'Profil']].map(function (pair) {
         return '<button type="button" class="seg-tab' + (state.skillsSource === pair[0] ? ' active' : '') + '" data-skills-source="' + pair[0] + '">' + escapeHtml(pair[1]) + '</button>';
       }).join('');
       var toolbarS = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;">'
@@ -1720,7 +1736,7 @@
           (x.source === 'profile' ? ' ' + btn('Hapus', 'data-kap-skill-remove="' + escapeHtml(x.name) + '"', 'btn-danger') : '');
         return gridCard({
           title: x.name,
-          sub: 'Sumber: ' + (x.source || 'builtin'),
+          sub: 'Sumber: ' + (x.source || 'disk'),
           badge: statusBadgeHtml(x.enabled ? 'ACTIVE' : 'DISABLED'),
           bodyHtml: escapeHtml(String(x.description || '').slice(0, 180)),
           footHtml: '<span style="flex:1;"></span><div style="display:flex;gap:6px;flex-wrap:wrap;">' + acts + '</div>'
@@ -1740,7 +1756,7 @@
       var list = (m && m.ok ? (m.data.models || []) : (p.model ? [p.model] : [])).map(function (x) { return typeof x === 'string' ? x : (x && (x.model || x.id || x.name)) || ''; }).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; });
       var entryMap = {};
       if (m && m.ok && Array.isArray(m.data.entries)) {
-        m.data.entries.forEach(function (e) { if (e && e.id) entryMap[e.id] = e; });
+        m.data.entries.forEach(function (e) { if (e && (e.model || e.id)) entryMap[e.model || e.id] = e; });
       }
       var cards = [], hasActive = false;
       list.forEach(function (name) {
@@ -2584,6 +2600,7 @@
   // One human line per journal record (the route's structured projection); raw JSON stays as the fallback
   // for record shapes this formatter does not know.
   function logLine(e) {
+    if (e.message) return e.message;
     var r = e.row || {};
     var cut = function (s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
     if (e.file === 'agent-turn-history.jsonl') return (r.role === 'user' ? 'Pengguna: ' : r.role === 'assistant' ? 'Damar: ' : '') + cut(r.content, 260);
@@ -2596,12 +2613,14 @@
     }
     if (e.file === 'cli-sessions.jsonl') return cut(r.type || 'Sesi', 24) + (r.title ? ' · ' + cut(r.title, 80) : '') + (r.role && r.text ? ' · ' + cut(r.text, 160) : '');
     if (e.file === 'discussions.jsonl') return cut(r.type || 'Diskusi', 24) + (r.topic ? ' · ' + cut(r.topic, 160) : '');
-    return e.text;
+    return e.text || r.detail || r.message || '';
   }
 
   function logLevel(e) {
+    var lv = String(e.level || '').toUpperCase();
+    if (lv === 'ERROR' || lv === 'WARN' || lv === 'INFO') return lv;
     var r = e.row || {};
-    var tag = String(r.status || r.type || '').toUpperCase();
+    var tag = String((r.status || r.type || '') + ' ' + (e.message || '')).toUpperCase();
     if (/FAIL|ERROR|DENIED|SABOTAGE|CRITICAL|REJECT/.test(tag)) return 'ERROR';
     if (/WARN|PARTIAL|TIMEOUT|STALE|MISSING/.test(tag)) return 'WARN';
     return 'INFO';
@@ -2614,7 +2633,7 @@
     var entries = state.logs || [];
     var byFile = {};
     entries.forEach(function (e) {
-      var f = (e.file || 'log').replace('.jsonl', '');
+      var f = String(e.source || e.file || 'log').replace('.jsonl', '');
       byFile[f] = (byFile[f] || 0) + 1;
     });
     var curFilter = state.logFileFilter || 'all';
@@ -2622,9 +2641,9 @@
     var query = String(state.logQuery || '').toLowerCase();
     var fileKeys = Object.keys(byFile).sort();
     var filtered = entries.filter(function (e) {
-      if (curFilter !== 'all' && (e.file || '').replace('.jsonl', '') !== curFilter) return false;
+      if (curFilter !== 'all' && String(e.source || e.file || '').replace('.jsonl', '') !== curFilter) return false;
       if (curLevel !== 'all' && logLevel(e) !== curLevel) return false;
-      if (query && (logLine(e) + ' ' + (e.file || '')).toLowerCase().indexOf(query) < 0) return false;
+      if (query && (logLine(e) + ' ' + (e.source || e.file || '') + ' ' + logLevel(e)).toLowerCase().indexOf(query) < 0) return false;
       return true;
     });
 
@@ -2645,8 +2664,9 @@
 
     var rows = filtered.map(function (e, idx) {
       var lvl = logLevel(e);
-      var time = e.t ? new Date(e.t).toLocaleTimeString('id-ID') : '-';
-      var source = (e.file || 'log').replace('.jsonl', '');
+      var ts = Number(e.t || e.at || 0);
+      var time = ts ? new Date(ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-';
+      var source = String(e.source || e.file || 'log').replace('.jsonl', '');
       var msg = logLine(e);
       return '<tr style="border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.06));">' +
         '<td style="padding:4px 8px;white-space:nowrap;color:var(--text-muted);">' + escapeHtml(time) + '</td>' +
@@ -2656,13 +2676,14 @@
         '<td style="padding:4px 8px;white-space:nowrap;"><button type="button" class="btn btn-ghost" style="padding:2px 8px;font-size:11px;" data-log-copy="' + idx + '">Salin</button></td></tr>';
     }).join('');
     var emptyMsg = state.logsAt ? 'Belum ada catatan yang cocok pada sesi Core ini.' : 'Memuat log dari Core…';
-    var tableHtml = '<div style="overflow:auto;max-height:65vh;border:1px solid var(--border-subtle, rgba(255,255,255,0.08));border-radius:8px;background:rgba(0,0,0,0.25);">' +
+    var tableHtml = '<div class="log-scroll" style="overflow:auto;max-height:65vh;border:1px solid var(--border-subtle, rgba(255,255,255,0.08));border-radius:8px;background:rgba(0,0,0,0.25);">' +
       '<table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12px;line-height:1.45;">' +
       '<thead><tr style="position:sticky;top:0;background:var(--surface-raised, rgba(20,20,20,0.95));text-align:left;color:var(--text-muted);">' +
       '<th style="padding:6px 8px;">Waktu</th><th style="padding:6px 8px;">Level</th><th style="padding:6px 8px;">Sumber</th><th style="padding:6px 8px;">Pesan</th><th style="padding:6px 8px;"></th></tr></thead>' +
       '<tbody>' + (rows || '<tr><td colspan="5" style="padding:14px;color:var(--text-muted);">' + escapeHtml(emptyMsg) + '</td></tr>') + '</tbody></table></div>';
     state._logRows = filtered.map(function (e) {
-      return (e.t ? new Date(e.t).toLocaleTimeString('id-ID') : '-') + ' ' + logLevel(e) + ' ' + (e.file || 'log').replace('.jsonl', '') + ' ' + logLine(e);
+      var ts2 = Number(e.t || e.at || 0);
+      return (ts2 ? new Date(ts2).toLocaleString('id-ID') : '-') + ' ' + logLevel(e) + ' ' + String(e.source || e.file || 'log').replace('.jsonl', '') + ' ' + logLine(e);
     });
     return html + panel('Catatan Jurnal (' + filtered.length + ')', toolbar + sourceBar + tableHtml, { flush: true });
   }
@@ -2713,20 +2734,20 @@
     var html = pageHeader('DAMAR INTELLIGENCE • MEMORY & CONTINUITY', 'Memory & Continuity', 'Core memory statistics, Owner-approved project memory per workspace, and per-session undo/redo checkpoints.');
     if (ms) {
       html += '<div class="grafana-grid">' +
-        grafanaStatPanel({ span: 3, title: 'Memori Jangka Panjang', value: fmtInt(ms.memories.total), subtitle: fmtInt(ms.memories.pinned) + ' disematkan · ' + fmtInt(ms.memories.sensitive) + ' sensitif', source: 'MEMORY STORE' }) +
+        grafanaStatPanel({ span: 3, title: 'Memori Jangka Panjang (tabel memories)', value: fmtInt(ms.memories.total), subtitle: fmtInt(ms.memories.pinned) + ' disematkan · ' + fmtInt(ms.memories.sensitive) + ' sensitif · total termasuk sensitif', source: 'MEMORY.DB' }) +
         grafanaStatPanel({ span: 3, title: 'Entitas Pengetahuan', value: fmtInt(ms.entities.total), subtitle: 'Graf entitas tersimpan', source: 'ENTITIES' }) +
         grafanaStatPanel({ span: 3, title: 'Potongan Dokumen', value: fmtInt(ms.documents.chunks), subtitle: fmtInt(ms.documents.total) + ' dokumen terindeks', source: 'DOCUMENTS' }) +
         grafanaStatPanel({ span: 3, title: 'Vektor Embedding', value: fmtInt(ms.embeddings.vectors), tone: ms.embeddings.available ? 'ok' : 'warn', subtitle: ms.embeddings.available ? 'Endpoint embedding siap' : (ms.embeddings.lastError || 'Offline / indeks lokal'), source: 'VECTORS' }) +
         grafanaBarGaugePanel({
           span: 6,
-          title: 'Distribusi Memori menurut Jenis',
+          title: 'Distribusi Memori Non-Sensitif menurut Jenis',
           source: 'BY TYPE',
           rows: (ms.memories.byType || []).map(function (x) { return { label: x.type, value: Number(x.total || 0), displayValue: fmtInt(x.total || 0) }; }),
           emptyText: 'Belum ada klasifikasi jenis memori.'
         }) +
         grafanaBarGaugePanel({
           span: 6,
-          title: 'Distribusi Memori menurut Sumber',
+          title: 'Distribusi Memori Non-Sensitif menurut Sumber',
           source: 'BY SOURCE',
           rows: (ms.memories.bySource || []).map(function (x) { return { label: x.source, value: Number(x.total || 0), displayValue: fmtInt(x.total || 0) }; }),
           emptyText: 'Belum ada klasifikasi sumber memori.'
@@ -2771,7 +2792,7 @@
       + '<span style="flex:1;"></span>'
       + btn('Add memory…', 'data-memory-entry-add="1"', 'btn-primary')
       + '</div>' + entryList,
-      { subtitle: 'Core memory entries' });
+      { subtitle: 'Entri recall terpadu, himpunan berbeda dari tabel memories memory.db; tampil 200 terbaru' });
     var ss = LIVE.d('sessions');
     html += panel('Checkpoints (undo / redo)', ss ? table(['Session', 'State', 'Checkpoints', ''], ss.sessions.map(function (s) {
       var c = state.checkpoints[s.sessionId];
@@ -2841,8 +2862,8 @@
         title: 'Batas Restart Supervisor',
         value: lc ? Number(lc.state.attempt || 0) : null,
         max: lc ? Number(lc.restartLimit || 3) : null,
-        displayValue: lc ? (lc.state.attempt + ' / ' + lc.restartLimit) : '-',
-        subtitle: lc ? ('Jendela ' + lc.restartWindowSeconds + ' dtk') : readErr('lifecycle'),
+        displayValue: lc && lc.state ? ((lc.state.attempt ?? 0) + ' / ' + (lc.restartLimit ?? '-')) : '-',
+        subtitle: lc && lc.restartWindowSeconds ? ('Jendela ' + lc.restartWindowSeconds + ' dtk') : readErr('lifecycle'),
         source: 'SUPERVISOR'
       }) +
       '</div>';
@@ -2851,9 +2872,9 @@
     html += panel('Lifecycle', lc ? kvList([kv('State', lc.state.state), kv('Reason', lc.state.reason || '-'), kv('Updated', when(lc.state.updatedAt)), kv('Restart attempts', fmtInt(lc.state.attempt)),
       kv('Active turns', fmtInt(lc.outstanding.activeTurns)), kv('Pending permissions', fmtInt(lc.outstanding.pendingPermissions)), kv('Active Pandawa runs', fmtInt(lc.outstanding.activePandawaRuns)),
       kv('Queued Pandawa runs', fmtInt(lc.outstanding.queuedPandawaRuns)), kv('Active jobs', fmtInt(lc.outstanding.activeJobs)), kv('Job state available', L(lc.outstanding.jobStateAvailable ? 'yes' : 'no')),
-      kv('Restart limit', lc.restartLimit + ' per ' + lc.restartWindowSeconds + ' s')]) +
+      kv('Restart limit', (lc.restartLimit ?? '-') + ' per ' + (lc.restartWindowSeconds ?? '-') + ' s')]) +
       '<div style="display:flex;justify-content:flex-end;margin-top:12px;">' + btn('Restart Core…', 'data-lifecycle-restart="1"', 'btn-danger') + '</div>' : readState('lifecycle', 'lifecycle'), { span: 6, badge: lc ? statusBadgeHtml(lc.state.state) : '' });
-    html += panel('Host', cx ? kvList([kv('Host', cx.system.host), kv('CPU', cx.system.cpu + '%'), kv('Memory', cx.system.memory + '%'), kv('Core uptime', fmtInt(Math.round(cx.system.uptime)) + ' s'), kv('AI platform', cx.ai.platform), kv('Model', cx.ai.model || '-')]) : readState('context', 'context'), { span: 6 });
+    html += panel('Host', cx ? kvList([kv('Host', cx.system && cx.system.host), kv('CPU', cx.system && cx.system.cpu != null ? cx.system.cpu + '%' : '-'), kv('Memory', cx.system && cx.system.memory != null ? cx.system.memory + '%' : '-'), kv('Core uptime', cx.system && cx.system.uptime != null ? fmtInt(Math.round(cx.system.uptime)) + ' s' : '-'), kv('AI platform', cx.ai && cx.ai.platform || '-'), kv('Model', cx.ai && cx.ai.model || '-')]) : readState('context', 'context'), { span: 6 });
     var sbCards = sb ? cardGrid(Object.keys(sb).map(function (k) {
       var valText = Array.isArray(sb[k]) ? sb[k].join(' • ') : String(sb[k]);
       return gridCard({ title: k, bodyHtml: '<span style="font-family:var(--font-mono);font-size:11.5px;">' + escapeHtml(valText) + '</span>' });
@@ -3108,13 +3129,13 @@
     };
     var voiceProvSel = voiceProvSelect('vcProviderId', vx.providerId || '');
     var voiceModeSel = '<select class="select-field" id="vcMode" style="width:100%;">' +
-      [['local', 'Lokal (Supertonic TTS + Whisper STT)'], ['provider', 'Provider (OpenAI-compatible TTS/STT)'], ['auto', 'Otomatis (Provider dulu, fallback Lokal)']].map(function (pair) {
+      [['local', 'Gratis lokal (Supertonic 3 TTS + Whisper Indonesia STT) - bawaan'], ['provider', 'Provider berbayar pilihan user (streaming native, akun sendiri)'], ['auto', 'Otomatis (provider berbayar dulu, fallback gratis lokal)']].map(function (pair) {
         return '<option value="' + pair[0] + '"' + ((vx.mode || 'local') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
       }).join('') + '</select>';
     var vtts = vx.tts || {}, vstt = vx.stt || {};
     var svcModeSelect = function (id, cur) {
       return '<select class="select-field" id="' + id + '" style="width:100%;">' +
-        [['', 'Ikuti mode utama'], ['local', 'Lokal (Supertonic / Whisper)'], ['provider', 'Provider saja'], ['auto', 'Otomatis (provider dulu, fallback lokal)']].map(function (pair) {
+        [['', 'Ikuti mode utama'], ['local', 'Gratis lokal (Supertonic 3 / Whisper Indonesia)'], ['provider', 'Provider saja'], ['auto', 'Otomatis (provider berbayar dulu, fallback gratis lokal)']].map(function (pair) {
           return '<option value="' + pair[0] + '"' + ((cur || '') === pair[0] ? ' selected' : '') + '>' + escapeHtml(pair[1]) + '</option>';
         }).join('') + '</select>';
     };
@@ -3978,6 +3999,12 @@
           '<h3 style="font-size:12px;margin:14px 0 6px;color:var(--damar-accent);">' + escapeHtml(L('Conversation')) + ' (' + d.conversation.length + ')</h3>' + (d.conversation.length ? d.conversation.map(function (m) { return '<div style="font-size:12px;margin-bottom:8px;"><span class="badge badge-neutral">' + escapeHtml(m.role === 'user' ? L('User') : m.role === 'assistant' ? 'Damar' : m.role) + '</span> ' + (m.t ? '<span style="color:var(--text-muted);font-size:11px;">' + escapeHtml(new Date(m.t).toLocaleString('id-ID')) + '</span> ' : '') + '<span style="color:var(--text-secondary);white-space:pre-wrap;">' + escapeHtml(String(m.text).slice(0, 4000)) + '</span></div>'; }).join('') : '<div style="font-size:12px;color:var(--text-muted);">' + escapeHtml(L('No conversation recorded for this session.')) + '</div>'));
       });
     },
+    'data-resume-session': function (id) { core.post('/api/r9/sessions/' + id + '/resume', { client: state.control.client }).then(function (r) { showToast(r.ok ? 'Sesi dilanjutkan, percakapan Presence masuk ke sesi ini.' : describeFailure(r)); if (r.ok) { try { localStorage.setItem('damar.activeSession', id); } catch (e) {} core.get('/api/r9/sessions').then(function(r){ if(r.ok) state.core.sessions=r; renderAll(); }); } }); },
+    'data-close-session': function (id) { core.post('/api/r9/sessions/' + id + '/close', { client: state.control.client }).then(function (r) { showToast(r.ok ? 'Sesi ditutup.' : describeFailure(r)); core.get('/api/r9/sessions').then(function(r){ if(r.ok) state.core.sessions=r; renderAll(); }); }); },
+    'data-close-stale-sessions': function () { core.post('/api/r9/sessions/x/close-stale', { client: state.control.client }).then(function (r) { showToast(r.ok ? ('Sesi mati ditutup: ' + (r.data.closedStale || 0)) : describeFailure(r)); core.get('/api/r9/sessions').then(function(r){ if(r.ok) state.core.sessions=r; renderAll(); }); }); },
+    'data-archive-session': function (id, el) { var un = el && el.dataset.archived === '1'; core.post('/api/r9/sessions/' + id + (un ? '/unarchive' : '/archive'), { client: state.control.client }).then(function (r) { showToast(r.ok ? (un ? 'Arsip dibatalkan.' : 'Sesi diarsipkan.') : describeFailure(r)); core.get('/api/r9/sessions').then(function(r){ if(r.ok) state.core.sessions=r; renderAll(); }); }); },
+    'data-rename-session': function (id) { ownerAction('Ganti nama sesi', field('sessionTitle', 'Nama sesi', '<input type="text" class="input-field" id="sessionTitle" style="width:100%;" maxlength="80" />'), function () { return core.post('/api/r9/sessions/' + id + '/rename', { client: state.control.client, title: val('sessionTitle') }); }); },
+    'data-delete-session': function (id) { ownerAction('Hapus sesi', '<p style="font-size:12.5px;">Hapus sesi ini beserta riwayat percakapannya? Tindakan ini tidak bisa dibatalkan.</p>', function () { return core.post('/api/r9/sessions/' + id + '/delete', { client: state.control.client, confirm: true }); }); },
     'data-load-usage': function (id) { core.get('/api/r9/usage?cliSession=' + id).then(function (r) { state.usage[id] = r; renderAll(); }); },
     'data-lifecycle-restart': function () {
       ownerAction('Restart Core', '<p style="font-size:12.5px;">' + escapeHtml(L('Core restarts under its supervisor. The restart rotates this tab\'s session credential, so this tab stops working once Core is back: reopen DAMAR Control from Presence or the damar control command. Core refuses the restart while turns, permissions, runs or jobs are outstanding.')) + '</p>', function () {
@@ -4489,6 +4516,182 @@
     renderAll(); window.scrollTo({ top: 0, behavior: 'auto' });
     var main = document.getElementById('mainWorkspaceContent'); main.setAttribute('tabindex', '-1'); main.focus({ preventScroll: true });
   }
+
+  // Damar self-operation: Core queues a semantic UI action, this renderer
+  // executes it in the real Control DOM and acknowledges the exact view and
+  // control state. Launch/open alone is never treated as proof.
+  var __uiSeen = {}, __uiBusy = false;
+  function __uiSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function __uiVisible(el) {
+    if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+    var r = el.getBoundingClientRect(), st = window.getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+  }
+  function __uiLabel(el) {
+    var finance = state.activeView === 'finance';
+    var parts = finance ? [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder'), el.id]
+      : [el.innerText, el.textContent, el.getAttribute('aria-label'), el.getAttribute('title'),
+         el.getAttribute('placeholder'), el.id, el.getAttribute('name'),
+         el.dataset && el.dataset.navId, el.type !== 'password' ? el.value : ''];
+    return parts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+  }
+  function __uiInventory(limit) {
+    var out = [], els = document.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-nav-id],details>summary');
+    for (var i = 0; i < els.length && out.length < (limit || 80); i++) {
+      var el = els[i]; if (!__uiVisible(el)) continue;
+      out.push({ tag: el.tagName.toLowerCase(), type: el.type || null, label: __uiLabel(el), id: el.id || null,
+        ariaLabel: el.getAttribute('aria-label'), placeholder: el.getAttribute('placeholder'),
+        dataNavId: el.dataset && el.dataset.navId || null,
+        checked: typeof el.checked === 'boolean' ? el.checked : null,
+        ariaPressed: el.getAttribute('aria-pressed'), ariaExpanded: el.getAttribute('aria-expanded'),
+        value: el.type === 'password' || state.activeView === 'finance' ? '[redacted]' : (typeof el.value === 'string' ? el.value.slice(0, 120) : null) });
+    }
+    return out;
+  }
+  function __uiState(extra) {
+    var nav = document.querySelector('.nav-item.active');
+    var main = document.getElementById('mainWorkspaceContent');
+    var out = { surface: 'control', workspace: null, view: state.activeView,
+      navActive: nav && nav.getAttribute('data-nav-id') || null,
+      breadcrumb: (document.getElementById('breadcrumbTitle') || {}).textContent || null,
+      mainTextChars: main ? (main.innerText || '').length : 0,
+      credentialsPresent: Boolean(state.credentialsPresent) };
+    if (extra) for (var k in extra) out[k] = extra[k];
+    return out;
+  }
+  function __uiAck(action, ok, st, error) {
+    if (!action || !action.id || !core) return Promise.resolve(false);
+    return core.post('/api/ui/action-ack', { id: action.id, ok: Boolean(ok), final: true,
+      surface: 'control', state: st || __uiState(), error: error || null, at: Date.now() })
+      .then(function (r) { return Boolean(r && r.ok); }).catch(function () { return false; });
+  }
+  function __uiFind(target, selector) {
+    if (selector) {
+      try { var direct = document.querySelector(selector); if (direct && __uiVisible(direct)) return direct; } catch (e) {}
+      return null;
+    }
+    var want = String(target || '').trim().toLowerCase(); if (!want) return null;
+    var els = document.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-nav-id],details>summary,[aria-label],[placeholder]');
+    var best = null, bestScore = -1;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i]; if (!__uiVisible(el)) continue;
+      var label = __uiLabel(el).toLowerCase();
+      var exact = [el.id, el.dataset && el.dataset.navId, el.getAttribute('aria-label'), el.getAttribute('placeholder')]
+        .filter(Boolean).map(function (x) { return String(x).toLowerCase(); });
+      var score = exact.indexOf(want) >= 0 ? 100 : label === want ? 95 : label.indexOf(want) === 0 ? 80 : label.indexOf(want) >= 0 ? 60 : -1;
+      if (score > bestScore) { best = el; bestScore = score; }
+    }
+    return bestScore >= 0 ? best : null;
+  }
+  function __uiElState(el) {
+    if (!el) return null;
+    return { label: __uiLabel(el), tag: el.tagName.toLowerCase(), type: el.type || null, id: el.id || null,
+      checked: typeof el.checked === 'boolean' ? el.checked : null,
+      ariaPressed: el.getAttribute('aria-pressed'), ariaExpanded: el.getAttribute('aria-expanded'),
+      className: String(el.className || '').slice(0, 160),
+      value: el.type === 'password' || state.activeView === 'finance' ? '[redacted]' : (typeof el.value === 'string' ? el.value.slice(0, 160) : null),
+      text: state.activeView === 'finance' ? '' : String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 220) };
+  }
+  async function __uiNavigate(view) {
+    if (!view) return true;
+    var deadline = Date.now() + 6000;
+    while (!VIEWS[view] && Date.now() < deadline) await __uiSleep(150);
+    if (!VIEWS[view]) return false;
+    if (view === 'skills') state.capabilityFilter = 'Skills';
+    else if (view === 'plugins') state.capabilityFilter = 'Plugins';
+    else if (view === 'mcp') state.capabilityFilter = 'MCP';
+    navigateTo(view);
+    await __uiSleep(650);
+    return state.activeView === view && Boolean(document.querySelector('.nav-item.active[data-nav-id="' + view + '"]'));
+  }
+  async function executeDamarUi(action) {
+    if (!action || !action.id || __uiSeen[action.id]) return false;
+    var isControlOpen = action.type === 'open_organ' && action.action === 'control';
+    var isUi = action.type === 'damar_ui' && String(action.surface || 'control').toLowerCase() === 'control';
+    if (!isControlOpen && !isUi) return false;
+    __uiSeen[action.id] = true;
+    var operation = isControlOpen ? 'open' : String(action.operation || 'state').toLowerCase();
+    var view = action.view || (isControlOpen ? 'overview' : null);
+    try {
+      if (view && !(await __uiNavigate(view))) {
+        await __uiAck(action, false, __uiState({ operation: operation, requestedView: view, controls: __uiInventory(60) }), 'CONTROL_VIEW_NOT_READY');
+        return false;
+      }
+      if (operation === 'close') {
+        await __uiNavigate('overview');
+        var closed = state.activeView === 'overview';
+        await __uiAck(action, closed, __uiState({ operation: operation, controls: __uiInventory(40) }), closed ? null : 'CONTROL_CLOSE_UNVERIFIED');
+        return closed;
+      }
+      if (operation === 'open' || operation === 'reopen' || operation === 'inventory' || operation === 'state') {
+        var okOpen = !view || state.activeView === view;
+        await __uiAck(action, okOpen, __uiState({ operation: operation, controls: __uiInventory(80) }), okOpen ? null : 'CONTROL_VIEW_MISMATCH');
+        return okOpen;
+      }
+      if (operation === 'scroll') {
+        var beforeScroll = window.scrollY || document.documentElement.scrollTop || 0;
+        var dir = String(action.value || action.target || 'down').toLowerCase();
+        var amount = dir.indexOf('up') >= 0 || dir.indexOf('atas') >= 0 ? -600 : 600;
+        if (scroller) scroller.scrollBy({ top: amount, behavior: 'instant' }); else window.scrollBy(0, amount);
+        await __uiSleep(250);
+        var afterScroll = scroller ? scroller.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
+        await __uiAck(action, afterScroll !== beforeScroll,
+          __uiState({ operation: operation, before: { scrollTop: beforeScroll }, after: { scrollTop: afterScroll }, controls: __uiInventory(40) }),
+          afterScroll !== beforeScroll ? null : 'SCROLL_UNCHANGED');
+        return afterScroll !== beforeScroll;
+      }
+      var el = __uiFind(action.target, action.selector);
+      if (!el) {
+        await __uiAck(action, false, __uiState({ operation: operation, target: action.target || null, selector: action.selector || null, controls: __uiInventory(80) }), 'UI_TARGET_NOT_FOUND');
+        return false;
+      }
+      var before = __uiElState(el);
+      if (operation === 'fill' || operation === 'select') {
+        if (el.type === 'password') {
+          await __uiAck(action, false, __uiState({ operation: operation, before: before }), 'CREDENTIAL_FIELD_REFUSED');
+          return false;
+        }
+        var value = String(action.value == null ? '' : action.value);
+        if (el.tagName === 'SELECT') {
+          var opt = Array.prototype.slice.call(el.options || []).filter(function (o) {
+            return o.value === value || o.textContent.trim().toLowerCase() === value.toLowerCase();
+          })[0];
+          el.value = opt ? opt.value : value;
+        } else if (el.isContentEditable) el.textContent = value;
+        else el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        await __uiSleep(350);
+        var afterFill = __uiElState(el);
+        var okFill = el.isContentEditable ? el.textContent === value : String(el.value == null ? '' : el.value) === value;
+        await __uiAck(action, okFill, __uiState({ operation: operation, before: before, after: afterFill, controls: __uiInventory(40) }), okFill ? null : 'FILL_UNVERIFIED');
+        return okFill;
+      }
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' });
+      el.click();
+      await __uiSleep(500);
+      var afterEl = __uiFind(action.target, action.selector) || el;
+      var after = __uiElState(afterEl);
+      var ok = true;
+      if (operation === 'expand') ok = after.ariaExpanded === 'true' || before.ariaExpanded !== after.ariaExpanded || before.className !== after.className;
+      if (operation === 'collapse') ok = after.ariaExpanded === 'false' || before.ariaExpanded !== after.ariaExpanded || before.className !== after.className;
+      if (operation === 'toggle') ok = before.checked !== after.checked || before.ariaPressed !== after.ariaPressed || before.className !== after.className || before.text !== after.text;
+      await __uiAck(action, ok, __uiState({ operation: operation, before: before, after: after, controls: __uiInventory(60) }), ok ? null : 'UI_STATE_UNCHANGED');
+      return ok;
+    } catch (e) {
+      await __uiAck(action, false, __uiState({ operation: operation }), String(e && e.message || e));
+      return false;
+    }
+  }
+  async function __uiPoll() {
+    if (__uiBusy || !core || !state.credentialsPresent) return;
+    __uiBusy = true;
+    try {
+      var r = await core.get('/api/ui/action-pending');
+      var action = r && r.ok && r.data && r.data.action;
+      if (action && !__uiSeen[action.id]) await executeDamarUi(action);
+    } catch (e) {} finally { __uiBusy = false; }
+  }
   function updateMobileSidebarInert() {
     var sidebar = document.getElementById('appSidebar');
     if (window.matchMedia('(max-width: 1024px)').matches && !state.mobileDrawerOpen) { sidebar.setAttribute('inert', ''); sidebar.setAttribute('aria-hidden', 'true'); }
@@ -4651,6 +4854,7 @@
       });
     }
     tick();
+    __uiPoll(); setInterval(__uiPoll, 700);
     setInterval(heartbeat, 5000);
     setInterval(function () {
       if (!document.hidden && (batchPending || failures)) probe();
@@ -4675,7 +4879,7 @@
     grafanaStatPanel: grafanaStatPanel, grafanaGaugePanel: grafanaGaugePanel, grafanaTimeSeriesPanel: grafanaTimeSeriesPanel, grafanaBarGaugePanel: grafanaBarGaugePanel,
     kv: kv, kvList: kvList, mono: mono, btn: btn,
     get: function (route) { return core.get(route); }, post: function (route, body) { return core.post(route, body); }, refresh: function () { return refresh().then(renderAll); }, state: function () { return state; }, controlSession: function () { return controlSession(); } };
-  root.DamarControl = root.DamarControl || {}; root.DamarControl.registerView = registerView;
+  root.DamarControl = root.DamarControl || {}; root.DamarControl.registerView = registerView; root.DamarControl.executeUi = executeDamarUi; root.DamarControl.uiState = __uiState; root.DamarControl.uiInventory = __uiInventory;
 
   function setLanguage(l) { LANG = l === 'id' ? 'id' : 'en'; }
   var api = {

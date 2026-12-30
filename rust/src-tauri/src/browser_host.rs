@@ -4,6 +4,8 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::webview::PageLoadEvent;
+#[path = "voice_browser.rs"]
+mod voice_browser;
 
 const TABS_FILE: &str = "browser-tabs.json";
 const PROFILE_DIR: &str = "browser-profile/damar";
@@ -30,6 +32,10 @@ struct BrowserTab {
 struct BrowserPanel {
     webviews: HashMap<String, tauri::Webview<tauri::Wry>>,
     tabs: Vec<BrowserTab>,
+    /// Tabs (id/url/title) restored from browser-tabs.json at startup.
+    /// Per-tab back/forward history is NOT restored: WebViews are
+    /// recreated at the saved current URL.
+    restored_tabs: usize,
     active: usize,
     next_id: u64,
     takeover: bool,
@@ -37,7 +43,9 @@ struct BrowserPanel {
     rect: (f64, f64, f64, f64),
     rect_set: bool,
     visible: bool,
+    panel_closed: bool,
     surface_full: bool,
+    voice_override: bool,
     last_error: String,
 }
 
@@ -96,10 +104,12 @@ fn browser_lock() -> std::sync::MutexGuard<'static, BrowserPanel> {
     B.get_or_init(|| {
         let (tabs, active, next_id, muted) = load_tabs();
         BROWSER_MUTED.store(muted, Ordering::Release);
+        let restored_tabs = tabs.len();
         Mutex::new(BrowserPanel {
-            webviews: HashMap::new(), tabs, active: active.min(usize::MAX.saturating_sub(1)),
+            webviews: HashMap::new(), tabs, restored_tabs,
+            active: active.min(usize::MAX.saturating_sub(1)),
             next_id, takeover: false, muted, rect: (140.0, 150.0, 820.0, 520.0),
-            rect_set: false, visible: false, surface_full: true, last_error: String::new(),
+            rect_set: false, visible: false, panel_closed: false, surface_full: true, voice_override: false, last_error: String::new(),
         })
     }).lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -158,17 +168,32 @@ fn save_panel(p: &BrowserPanel) {
 }
 
 fn apply_geometry(p: &BrowserPanel) {
+    voice_browser::sync(p);
     let (x, y, w, h) = p.rect;
     let active_id = p.tabs.get(p.active).map(|t| t.id.as_str()).unwrap_or("");
     for (id, wv) in &p.webviews {
         let _ = wv.set_position(tauri::LogicalPosition::new(x, y));
         let _ = wv.set_size(tauri::LogicalSize::new(w.max(120.0), h.max(80.0)));
-        if p.visible && p.surface_full && p.rect_set && id == active_id {
+        if !p.panel_closed && p.visible && (p.surface_full || p.voice_override) && p.rect_set && id == active_id {
             let _ = wv.show();
         } else {
             let _ = wv.hide();
         }
     }
+}
+
+fn panel_visible(p: &BrowserPanel) -> bool {
+    !p.panel_closed && p.visible && (p.surface_full || p.voice_override) && p.rect_set
+}
+
+fn close_panel_metadata(p: &mut BrowserPanel) {
+    for tab in &p.tabs { live_clear(&tab.id); }
+    p.panel_closed = true;
+    p.active = if p.tabs.is_empty() { 0 } else { p.active.min(p.tabs.len() - 1) };
+    p.takeover = false;
+    p.visible = false;
+    p.voice_override = false;
+    p.last_error.clear();
 }
 
 fn state(p: &BrowserPanel) -> Value {
@@ -180,18 +205,29 @@ fn state(p: &BrowserPanel) -> Value {
     let title = active_live.map(|m| m.title.clone()).filter(|s| !s.is_empty())
         .or_else(|| active_tab.map(|t| t.title.clone())).unwrap_or_default();
     let open = active_tab.is_some_and(|t| p.webviews.contains_key(&t.id));
+    let shown = panel_visible(p);
+    let webview_state = if open { "live" } else if p.tabs.is_empty() { "none" } else { "released" };
+    let panel_state = if p.panel_closed { "closed" } else if p.tabs.is_empty() { "empty" } else if shown { "visible" } else { "hidden" };
     let tabs: Vec<Value> = p.tabs.iter().enumerate().map(|(i, t)| {
         let m = live_map.get(&t.id);
         json!({"id": t.id, "url": m.map(|v| v.url.as_str()).filter(|u| !u.is_empty()).unwrap_or(&t.url),
             "title": m.map(|v| v.title.as_str()).filter(|s| !s.is_empty()).unwrap_or(&t.title),
             "active": i == p.active, "loading": m.map(|v| v.loading).unwrap_or(false)})
     }).collect();
-    json!({"open": open, "liveViews": p.webviews.len(), "panelVisible": p.visible && p.surface_full && p.rect_set, "url": url, "title": title, "tabs": tabs, "active": p.active,
+    json!({"open": open, "liveViews": p.webviews.len(), "tabsCount": p.tabs.len(), "panelVisible": shown,
+        "panelClosed": p.panel_closed, "panelState": panel_state, "webviewState": webview_state,
+        "resumeAvailable": !p.tabs.is_empty(), "url": url, "title": title, "tabs": tabs, "active": p.active,
         "takeover": p.takeover, "remote": !p.takeover, "muted": p.muted, "identity": "Damar", "profile": "Damar",
         "profilePersistent": true, "profileIsolated": true,
         "session": if !open { "closed" } else if p.takeover { "owner-interactive" } else { "damar-remote" },
-        "history": "per-tab", "backgroundMedia": true, "selfTargetGuard": true,
-        "visible": p.visible && p.surface_full && p.rect_set, "rectSet": p.rect_set,
+        "history": "per-tab", "historyScope": "current-url-per-tab-live",
+        // Tab list + current URL per tab are restored from disk; the
+        // back/forward stack inside each WebView is not.
+        "tabsRestored": p.restored_tabs > 0, "restoredTabs": p.restored_tabs,
+        "historyRestored": false,
+        "historyRestoreLabel": "daftar tab dan URL aktif per tab dipulihkan dari disk; riwayat back/forward per tab tidak dipulihkan",
+        "backgroundMedia": true, "selfTargetGuard": true,
+        "visible": shown, "rectSet": p.rect_set,
         "lastError": p.last_error})
 }
 
@@ -436,10 +472,12 @@ return JSON.stringify({{ok:true,y:y,before:before,height:h,innerHeight:v,atTop:y
 }}catch(e){{return JSON.stringify({{ok:false,error:String(e&&e.message||e)}})}}}})()"#)
 }
 
-fn browser_js_media(action: &str, sel: &str) -> String {
+fn browser_js_media(action: &str, sel: &str) -> String { browser_js_media_value(action, sel, 0.0) }
+fn browser_js_media_value(action: &str, sel: &str, value: f64) -> String {
     let a = serde_json::to_string(action).unwrap_or_else(|_| "\"status\"".into());
     let s = serde_json::to_string(sel).unwrap_or_else(|_| "\"\"".into());
-    format!(r#"(()=>{{try{{const act={a},sel={s};
+    let v = if value.is_finite() { value } else { 0.0 };
+    format!(r#"(()=>{{try{{const act={a},sel={s},val={v};
 const raw=Array.from(document.querySelectorAll('video,audio'));const visible=raw.filter(m=>{{const r=m.getBoundingClientRect();return r.width>0||r.height>0}});const all=visible.length?visible:raw;
 let m=null;if(sel){{const box=document.querySelector(sel);if(box)m=box.matches&&box.matches('video,audio')?box:box.querySelector('video,audio')}}
 if(!m)m=all.find(x=>!x.paused&&!x.ended)||all[0]||null;
@@ -450,7 +488,13 @@ else if(act==='pause'){{m.pause();applied=true}}
 else if(act==='toggle'){{if(m.paused){{const p=m.play();if(p&&p.catch)p.catch(()=>{{}})}}else m.pause();applied=true}}
 else if(act==='mute'){{m.muted=true;applied=true}}
 else if(act==='unmute'){{m.muted=false;applied=true}}
-const snap={{src:(m.currentSrc||m.src||'').slice(0,240),paused:m.paused,ended:m.ended,muted:m.muted,currentTime:Number(m.currentTime||0),duration:Number.isFinite(m.duration)?Number(m.duration):0,readyState:Number(m.readyState||0),count:all.length}};
+else if(act==='seek'){{m.currentTime=Math.max(0,Math.min(Number.isFinite(m.duration)?m.duration:val,val));applied=true}}
+else if(act==='seek-forward'){{m.currentTime=Math.min(Number.isFinite(m.duration)?m.duration:m.currentTime+10,m.currentTime+(val||10));applied=true}}
+else if(act==='seek-back'){{m.currentTime=Math.max(0,m.currentTime-(val||10));applied=true}}
+else if(act==='volume'){{m.volume=Math.max(0,Math.min(1,val));if(m.volume>0)m.muted=false;applied=true}}
+else if(act==='volume-up'){{m.muted=false;m.volume=Math.min(1,m.volume+(val||0.2));applied=true}}
+else if(act==='volume-down'){{m.volume=Math.max(0,m.volume-(val||0.2));applied=true}}
+const snap={{src:(m.currentSrc||m.src||'').slice(0,240),paused:m.paused,ended:m.ended,muted:m.muted,volume:Number(m.volume||0),currentTime:Number(m.currentTime||0),duration:Number.isFinite(m.duration)?Number(m.duration):0,readyState:Number(m.readyState||0),count:all.length}};
 return JSON.stringify({{ok:true,action:act,applied:applied,media:snap,url:location.href,title:document.title||''}});
 }}catch(e){{return JSON.stringify({{ok:false,error:String(e&&e.message||e)}})}}}})()"#)
 }
@@ -543,11 +587,23 @@ fn media_snapshot(wv: &tauri::Webview<tauri::Wry>, sel: &str) -> Result<Value, S
     browser_eval_read_retry(wv, browser_js_media("status", sel), 5000, 3)
 }
 
+pub(super) fn probe_page() -> Value {
+    let p=browser_lock();
+    let Ok(wv)=active_wv(&p) else {return Value::Null};
+    browser_eval(wv,r#"(()=>({host:location.hostname,path:location.pathname,
+        ready:document.readyState,hidden:document.hidden,title:document.title.slice(0,90),
+        results:document.querySelectorAll('ytd-video-renderer').length,
+        links:document.querySelectorAll('a[href*="/watch?"]').length,
+        height:document.documentElement.scrollHeight}))()"#.into(),2000).unwrap_or(Value::Null)
+}
+
 pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
     let app = BROWSER_APP.get().cloned().ok_or_else(|| "BROWSER_HOST_UNAVAILABLE".to_string())?;
+    if op=="voice" {return voice_browser::run(&app,args)}
     let mut p = browser_lock();
+    damar_core::check_voice_deadline()?;
     sync_from_live(&mut p);
-    let mutating = matches!(op, "open" | "navigate" | "back" | "forward" | "reload" | "click" | "type" |
+    let mutating = matches!(op, "open" | "resume" | "navigate" | "back" | "forward" | "reload" | "click" | "type" |
         "press" | "scroll" | "media" | "wait" | "tab-new" | "tab-switch" | "tab-close" | "close");
     if p.takeover && mutating { return Err("BROWSER_OWNER_TAKEOVER".into()); }
     match op {
@@ -555,17 +611,14 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             p.rect = (args["x"].as_f64().unwrap_or(p.rect.0), args["y"].as_f64().unwrap_or(p.rect.1),
                 args["w"].as_f64().unwrap_or(p.rect.2), args["h"].as_f64().unwrap_or(p.rect.3));
             p.visible = args["visible"].as_bool().unwrap_or(p.visible);
+            if !p.visible { p.voice_override = false; }
             p.rect_set = args["rectSet"].as_bool().unwrap_or(true);
-            // Only a workspace teardown releases pages. Temporarily hidden tabs
-            // and user takeover retain the live DOM, form values and history.
+            // Hiding the panel keeps live WebViews and their DOM/history.
+            // Releasing WebViews is the separate explicit "close" operation.
             if !p.visible && !p.rect_set && !p.takeover {
                 save_panel(&p);
-                for (id, wv) in p.webviews.drain() {
-                    let _ = wv.close();
-                    live_clear(&id);
-                }
             }
-            if p.visible && p.surface_full && p.rect_set && !p.tabs.is_empty() {
+            if !p.panel_closed && p.visible && (p.surface_full || p.voice_override) && p.rect_set && !p.tabs.is_empty() {
                 let active = p.active;
                 if let Err(e) = ensure_webview(&app, &mut p, active) { p.last_error = e; }
             }
@@ -573,20 +626,30 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             Ok(state(&p))
         }
         "state" => Ok(state(&p)),
+        "resume" => {
+            if p.tabs.is_empty() { return Err("BROWSER_NO_TABS".into()); }
+            p.panel_closed = false;
+            p.last_error.clear();
+            let active = p.active;
+            ensure_webview(&app, &mut p, active)?;
+            apply_geometry(&p); save_panel(&p);
+            let mut st = state(&p);
+            st["resumed"] = json!(true);
+            Ok(st)
+        }
         "open" | "tab-new" => {
             let url = args["url"].as_str().unwrap_or("").to_string();
             if url.is_empty() { return Err("URL_REQUIRED".into()); }
             if browser_url_refused(&url) { return Err("BROWSER_SELF_TARGET_REFUSED".into()); }
             let new_tab = op == "tab-new" || args["newTab"].as_bool() == Some(true);
             if p.tabs.is_empty() {
+                p.panel_closed = false;
                 let id = format!("tab-{}", p.next_id); p.next_id += 1;
                 p.tabs.push(BrowserTab { id, url: url.clone(), title: String::new() });
                 p.active = 0;
                 ensure_webview(&app, &mut p, 0)?;
-            } else if url == "about:blank" && p.webviews.is_empty() && p.tabs.get(p.active).is_some_and(|t| t.url != "about:blank") {
-                let active = p.active;
-                ensure_webview(&app, &mut p, active)?;
             } else if new_tab {
+                p.panel_closed = false;
                 let id = format!("tab-{}", p.next_id); p.next_id += 1;
                 p.tabs.push(BrowserTab { id, url: url.clone(), title: String::new() });
                 p.active = p.tabs.len() - 1;
@@ -594,8 +657,10 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
                 ensure_webview(&app, &mut p, active)?;
             } else {
                 let active = p.active;
+                let same_url = p.tabs.get(active).is_some_and(|t| t.url == url);
+                p.panel_closed = false;
                 ensure_webview(&app, &mut p, active)?;
-                navigate_active(&mut p, &url)?;
+                if !same_url { navigate_active(&mut p, &url)?; }
             }
             p.last_error.clear();
             std::thread::sleep(Duration::from_millis(220));
@@ -705,10 +770,10 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             if first["ok"] == false { return Ok(first); }
             let mut applied = json!(false);
             if action != "status" && action != "verify" {
-                if !matches!(action.as_str(), "play" | "pause" | "toggle" | "mute" | "unmute") {
+                if !matches!(action.as_str(), "play" | "pause" | "toggle" | "mute" | "unmute" | "seek" | "seek-forward" | "seek-back" | "volume" | "volume-up" | "volume-down") {
                     return Err("MEDIA_ACTION_UNKNOWN".into());
                 }
-                let act = { let wv = p.webviews.get(&target_id).ok_or("BROWSER_NOT_OPEN")?; browser_eval(wv, browser_js_media(&action, sel), 5000)? };
+                let act = { let wv = p.webviews.get(&target_id).ok_or("BROWSER_NOT_OPEN")?; browser_eval(wv, browser_js_media_value(&action, sel, args["value"].as_f64().or_else(|| args["seconds"].as_f64()).or_else(|| args["volume"].as_f64()).unwrap_or(0.0)), 5000)? };
                 if act["ok"] == false { return Ok(act); }
                 if action == "mute" || action == "unmute" {
                     let muted = action == "mute";
@@ -735,6 +800,10 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
                 "toggle" => after_paused != before_paused,
                 "mute" => second["media"]["muted"].as_bool().unwrap_or(false),
                 "unmute" => !second["media"]["muted"].as_bool().unwrap_or(false),
+                "seek" | "seek-forward" | "seek-back" => (t1 - t0).abs() > 0.04 || t0 == 0.0,
+                "volume" => second["media"]["volume"].is_number(),
+                "volume-up" => second["media"]["volume"].as_f64().unwrap_or(0.0) > first["media"]["volume"].as_f64().unwrap_or(0.0) + 0.001,
+                "volume-down" => second["media"]["volume"].as_f64().unwrap_or(0.0) < first["media"]["volume"].as_f64().unwrap_or(0.0) - 0.001,
                 "verify" => !after_paused && delta > 0.04,
                 _ => true,
             };
@@ -783,7 +852,7 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
         "tab-switch" => {
             let idx = args["index"].as_u64().unwrap_or(0) as usize;
             if idx >= p.tabs.len() { return Err("TAB_NOT_FOUND".into()); }
-            ensure_webview(&app, &mut p, idx)?;
+            if !p.panel_closed { ensure_webview(&app, &mut p, idx)?; }
             p.active = idx;
             apply_geometry(&p); save_panel(&p);
             Ok(state(&p))
@@ -795,25 +864,28 @@ pub(super) fn host(op: &str, args: &Value) -> Result<Value, String> {
             if let Some(wv) = p.webviews.remove(&removed.id) { let _ = wv.close(); }
             live_clear(&removed.id);
             if p.tabs.is_empty() {
-                p.active = 0; p.takeover = false; p.visible = false;
+                p.active = 0; p.takeover = false; p.visible = false; p.voice_override = false;
             } else {
                 if p.active >= p.tabs.len() { p.active = p.tabs.len() - 1; }
                 else if idx < p.active { p.active -= 1; }
-                if p.visible { let active = p.active; ensure_webview(&app, &mut p, active)?; }
+                if p.visible && !p.panel_closed { let active = p.active; ensure_webview(&app, &mut p, active)?; }
             }
             apply_geometry(&p); save_panel(&p);
             Ok(state(&p))
         }
         "takeover" | "release" => {
             p.takeover = op == "takeover";
+            voice_browser::sync(&p);
             Ok(state(&p))
         }
         "close" => {
             for (_, wv) in p.webviews.drain() { let _ = wv.close(); }
-            for tab in p.tabs.drain(..) { live_clear(&tab.id); }
-            p.active = 0; p.takeover = false; p.visible = false; p.last_error.clear();
+            close_panel_metadata(&mut p);
+            voice_browser::sync(&p);
             save_panel(&p);
-            Ok(state(&p))
+            let mut st = state(&p);
+            st["closed"] = json!(true);
+            Ok(st)
         }
         _ => Err(format!("BROWSER_ACTION_UNKNOWN: {op}")),
     }
@@ -877,5 +949,36 @@ mod tests {
         assert!(s.contains("querySelectorAll('video,audio')"));
         assert!(s.contains("if(!m.paused)m.pause()"));
         assert!(s.contains("return 'paused'"));
+    }
+
+    #[test]
+    fn close_panel_keeps_tabs_and_marks_webviews_released() {
+        let tabs = vec![
+            BrowserTab { id: "tab-101".into(), url: "https://example.com/a".into(), title: "A".into() },
+            BrowserTab { id: "tab-102".into(), url: "https://example.com/b".into(), title: "B".into() },
+        ];
+        let mut p = BrowserPanel {
+            webviews: HashMap::new(), tabs, restored_tabs: 2, active: 1, next_id: 103, takeover: true, muted: false,
+            rect: (10.0, 20.0, 800.0, 500.0), rect_set: true, visible: true, panel_closed: false,
+            surface_full: true, voice_override: true, last_error: "old".into(),
+        };
+        let live = state(&p);
+        assert_eq!(live["panelState"], "visible");
+        assert_eq!(live["webviewState"], "released");
+        assert_eq!(live["liveViews"], 0);
+        close_panel_metadata(&mut p);
+        let closed = state(&p);
+        assert_eq!(p.tabs.len(), 2);
+        assert_eq!(p.active, 1);
+        assert_eq!(p.tabs[0].url, "https://example.com/a");
+        assert_eq!(p.tabs[1].title, "B");
+        assert_eq!(p.takeover, false);
+        assert_eq!(closed["panelClosed"], true);
+        assert_eq!(closed["panelState"], "closed");
+        assert_eq!(closed["panelVisible"], false);
+        assert_eq!(closed["webviewState"], "released");
+        assert_eq!(closed["tabsCount"], 2);
+        assert_eq!(closed["resumeAvailable"], true);
+        assert_eq!(closed["url"], "https://example.com/b");
     }
 }

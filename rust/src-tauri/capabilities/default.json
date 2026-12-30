@@ -8,6 +8,7 @@
     "allow-presence-message",
     "allow-notch-window",
     "allow-shell-sync-window-state",
+    "allow-shell-raise-presence",
     "allow-shell-set-ignore-mouse",
     "allow-shell-set-hit-regions",
     "allow-shell-set-focusable",

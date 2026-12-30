@@ -1,0 +1,18 @@
+{
+  "classification":"TEST_FIXTURE_ONLY",
+  "fixtures":[
+    {"id":"ambient-idle","state":"IDLE","source":{}},
+    {"id":"listening","state":"LISTENING","source":{"listening":true}},
+    {"id":"thinking","state":"THINKING","source":{"presence":"thinking"}},
+    {"id":"acting","state":"ACTING","source":{"mission":{"state":"RUNNING"}}},
+    {"id":"waiting-authority","state":"WAITING_FOR_AUTHORITY","source":{"approval":{"state":"PENDING"}}},
+    {"id":"verifying","state":"VERIFYING","source":{"verificationPending":true}},
+    {"id":"completed","state":"COMPLETED","source":{"mission":{"state":"COMPLETED"},"verificationRequired":true,"verificationResult":"PASS"}},
+    {"id":"degraded","state":"DEGRADED","source":{"degraded":true}},
+    {"id":"security-attention","state":"SECURITY_ALERT","source":{"securityAlert":true}},
+    {"id":"mission-running","state":"ACTING","source":{"mission":{"mission_id":"fixture-m1","title":"TEST_FIXTURE_ONLY mission","state":"RUNNING"}}},
+    {"id":"approval-required","state":"WAITING_FOR_AUTHORITY","source":{"approval":{"approval_id":"fixture-a1","state":"PENDING"}}},
+    {"id":"disconnected","state":"OFFLINE","source":{"offline":true}},
+    {"id":"sensitive-redacted","state":"WAITING_FOR_AUTHORITY","source":{"privacy_sensitivity":"SENSITIVE","approval":{"state":"PENDING","effect":"private fixture"}}}
+  ]
+}

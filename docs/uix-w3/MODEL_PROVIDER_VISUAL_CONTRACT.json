@@ -1,0 +1,12 @@
+{
+  "schema_version":"uix-w3.model-provider-visual.v1",
+  "separation":["provider_type != provider_instance","provider_instance != model","logical_alias != resolved_model","role_assignment != authority","health != availability != exposure"],
+  "provider_states":["HEALTHY","DEGRADED","RATE_LIMITED","QUOTA_EXHAUSTED","AUTH_FAILED","UNREACHABLE","DISABLED","UNKNOWN"],
+  "model_fields":["model_id","display_name","logical_aliases","role_assignments","availability","health","gateway_exposure","current_future_classification"],
+  "routing_evidence":["selected_logical_role","preferred_model","actual_resolved_model","provider_instance_id","fallback_event","quota_or_health_reason","routing_timestamp"],
+  "current_truth":{"llamacpp":"PARTIAL/configuration and model dependent","ollama":"CODE_EXISTS/not runtime-ready","provider_management_ui":"not implemented in W2","multi_instance_role_routing":"future product contract"},
+  "model_gateway":{"visual_character":"inference service boundary with exposed model/alias/key metadata, usage, quota, rate limit, network restriction, revocation","never_means":["action authority","mission orchestration","verification"]},
+  "agent_gateway":{"visual_character":"governed workflow/capability exposure with scopes, authority involvement, auditability, continuity","never_means":["simple model endpoint","independent orchestrator","authority owner"]},
+  "secret_rule":"show key metadata and Vault reference only; never secret values",
+  "fallback_rule":"show fallback as routing evidence and degraded context, not as authorization or guaranteed health"
+}

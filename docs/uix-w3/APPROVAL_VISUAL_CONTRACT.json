@@ -1,0 +1,10 @@
+{
+  "schema_version":"uix-w3.approval-visual.v1",
+  "record_identity":"approval_id is canonical; same approval semantics across every surface",
+  "required_fields":["requested_action","why","target","effect","risk_summary","scope","expires_at","reversible_or_compensation","verification_plan","decision","authority_result"],
+  "visual_states":["REQUESTED","WAITING_FOR_AUTHORITY","ALLOWED","DENIED","EXPIRED","CANCELLED","EXECUTING","VERIFICATION_PENDING","VERIFIED","UNCERTAIN_RESULT"],
+  "state_language":{"REQUESTED":"Damar requests permission","WAITING_FOR_AUTHORITY":"Waiting for approval","ALLOWED":"Authority allowed this action","DENIED":"Authority denied this action","EXPIRED":"Approval expired","CANCELLED":"Approval cancelled","EXECUTING":"Allowed action is executing","VERIFICATION_PENDING":"Action ran; result is being verified","VERIFIED":"Result verified","UNCERTAIN_RESULT":"Result is not confirmed"},
+  "controls":{"approve":"explicit positive authority decision","deny":"explicit negative authority decision","inspect":"open evidence and scope","cancel":"cancel pending/requested or supported compensation","modify_scope":"only when canonical contract supports it"},
+  "safety_rules":["never use generic success styling for ALLOWED","never hide target/effect/risk behind a hover","never default focus to approve for high-risk action","approval is not execution and execution is not verification","surface rendering cannot bypass canonical authority"],
+  "surfaces":{"idle_presence":"compact but complete risk/target/expiry with progressive inspect","web_dashboard":"full card/drawer with evidence and audit links","companion":"same semantics optimized for touch","voice":"speak action/target/risk/expiry and require safe confirmation; visual fallback","telegram":"policy-permitted structured summary; never omit authority semantics","cli":"machine-readable and human-readable record"}
+}

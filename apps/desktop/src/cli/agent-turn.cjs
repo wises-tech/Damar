@@ -12,9 +12,10 @@ function workspace() {
   return process.cwd();
 }
 async function runTurn({ client, clientId, rl, text, cwd, signal, tr }) {
-  const start = await client.r9('/api/r9/turns', { method: 'POST', role: 'owner', body: { cliSession: client.sessionId, client: clientId, text, cwd }, signal });
-  if (!start.ok || start.body?.success !== true || !/^turn-[a-f0-9-]{36}$/.test(start.body.data?.turnId || '')) throw Object.assign(Error(start.body?.error && /^[A-Z_]{1,60}$/.test(start.body.error) ? start.body.error : 'TURN_NOT_STARTED'), { reason: 'HTTP_' + start.status });
-  const turnId = start.body.data.turnId;
+  const start = await client.r9('/api/r9/turns', { method: 'POST', role: 'owner', body: { cliSession: client.sessionId, client: clientId, text, cwd, channel: 'cli' }, signal });
+  const startedId = start.body?.data?.turnId || start.body?.data?.id || '';
+  if (!start.ok || !/^(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})$/.test(startedId)) throw Object.assign(Error(start.body?.error && /^[A-Z_]{1,60}$/.test(start.body.error) ? start.body.error : 'TURN_NOT_STARTED'), { reason: 'HTTP_' + start.status });
+  const turnId = startedId;
   rl.plan = null; rl.interrupted = false; rl.doneAt = null;
   let response = null, thinking = null, cancelSent = false;
   const cancel = () => { if (cancelSent) return; cancelSent = true; client.r9(`/api/r9/turns/${turnId}/cancel`, { method: 'POST', role: 'owner', body: rl.exiting ? { reason: 'CLI_EXITED' } : {} }).catch(() => {}); };
@@ -89,7 +90,7 @@ async function runTurn({ client, clientId, rl, text, cwd, signal, tr }) {
     } else if (event.type === 'final') {
       close();
       // Recovered from Core's journal (the live stream was lost and Core restarted): show the answer once.
-      if (event.recovered && typeof event.text === 'string' && event.text && !rl.messages.some(m => m.kind === 'response' && m.text === event.text))
+      if (typeof event.text === 'string' && event.text && !rl.messages.some(m => m.kind === 'response' && m.text === event.text))
         add({ role: 'assistant', kind: 'response', text: event.text, streaming: false, pending: false });
     }
   };

@@ -59,9 +59,59 @@ const ADAPTERS: &[AdapterDef] = &[
         stt_path: "/v1/speech-to-text",
         auth_header: "xi-api-key",
         auth_scheme: "",
+        // Match the desktop REST adapter. Streaming uses elevenlabs-flash.
         default_tts_model: "eleven_multilingual_v2",
-        default_stt_model: "scribe_v1",
+        default_stt_model: "scribe_v2_realtime",
         default_voice: "21m00Tcm4TlvDq8ikWAM",
+    },
+    AdapterDef {
+        id: "soniox-stt", label: "Soniox STT realtime (berbayar)",
+        default_base_url: Some("https://stt-rt.soniox.com"),
+        tts_path: "", stt_path: "/transcribe-websocket",
+        auth_header: "authorization", auth_scheme: "Bearer",
+        default_tts_model: "", default_stt_model: "stt-rt-v4", default_voice: "",
+    },
+    AdapterDef {
+        id: "elevenlabs-scribe", label: "ElevenLabs Scribe v2 Realtime (berbayar)",
+        default_base_url: Some("https://api.elevenlabs.io"),
+        tts_path: "", stt_path: "/v1/speech-to-text/realtime",
+        auth_header: "xi-api-key", auth_scheme: "",
+        default_tts_model: "", default_stt_model: "scribe_v2_realtime", default_voice: "",
+    },
+    AdapterDef {
+        id: "deepgram-stt", label: "Deepgram Nova-3 (berbayar)",
+        default_base_url: Some("https://api.deepgram.com"),
+        tts_path: "", stt_path: "/v1/listen",
+        auth_header: "authorization", auth_scheme: "Token",
+        default_tts_model: "", default_stt_model: "nova-3", default_voice: "",
+    },
+    AdapterDef {
+        id: "cartesia-ink", label: "Cartesia Ink (berbayar)",
+        default_base_url: Some("https://api.cartesia.ai"),
+        tts_path: "", stt_path: "/stt/turns/websocket",
+        auth_header: "x-api-key", auth_scheme: "",
+        default_tts_model: "", default_stt_model: "ink-preview", default_voice: "",
+    },
+    AdapterDef {
+        id: "elevenlabs-flash", label: "ElevenLabs Flash v2.5 (berbayar)",
+        default_base_url: Some("https://api.elevenlabs.io"),
+        tts_path: "/v1/text-to-speech/{voice}/stream-input", stt_path: "",
+        auth_header: "xi-api-key", auth_scheme: "",
+        default_tts_model: "eleven_flash_v2_5", default_stt_model: "", default_voice: "",
+    },
+    AdapterDef {
+        id: "cartesia-sonic", label: "Cartesia Sonic 3.6 (berbayar)",
+        default_base_url: Some("https://api.cartesia.ai"),
+        tts_path: "/tts/websocket", stt_path: "",
+        auth_header: "x-api-key", auth_scheme: "",
+        default_tts_model: "sonic-3.6", default_stt_model: "", default_voice: "",
+    },
+    AdapterDef {
+        id: "fish-tts", label: "Fish Audio S3 Pro (berbayar)",
+        default_base_url: Some("https://api.fish.audio"),
+        tts_path: "/v1/tts/live", stt_path: "",
+        auth_header: "authorization", auth_scheme: "Bearer",
+        default_tts_model: "s3-pro", default_stt_model: "", default_voice: "",
     },
 ];
 fn adapter_ids() -> Vec<&'static str> {
@@ -174,6 +224,13 @@ pub(super) fn voice_field_valid(key: &str, v: &Value) -> bool {
         "tts" | "stt" => v
             .as_object()
             .is_some_and(|o| o.iter().all(|(k, val)| voice_service_field_valid(k, val))),
+        // GET /api/r9/settings injects both fields into the voice object:
+        // enabled is the microphone opt-in the Presence Voice card edits
+        // (apply_settings persists it to the profile), wake is read-only
+        // status the card echoes back and merge drops. Rejecting them made
+        // every save from that card fail VOICE_SETTINGS_INVALID.
+        "enabled" => v.is_boolean(),
+        "wake" => v.is_object(),
         _ => voice_field_valid_flat(key, v),
     }
 }
@@ -340,6 +397,18 @@ pub(super) fn merge_voice_settings(existing: Option<&Map<String, Value>>, input:
         }
         if !has_stt_key("mode") {
             next["stt"]["mode"] = v.clone();
+        }
+        // Auto means provider first with local fallback. A flat-only save
+        // (Presence Voice card) carries no fallback choice, so do not let a
+        // stale nested fallback=false from an earlier local save turn auto
+        // into provider-only. Explicit nested fallback (Control) still wins.
+        if v.as_str() == Some("auto") {
+            if !has_tts_key("fallback") {
+                next["tts"]["fallback"] = json!(true);
+            }
+            if !has_stt_key("fallback") {
+                next["stt"]["fallback"] = json!(true);
+            }
         }
     }
     if let Some(v) = flat_input.get("providerId") {
@@ -1237,6 +1306,23 @@ fn synthesize_via_provider_with(
     let eff_voice = provider_voice_for(&adapter_id, voice);
     let base = normalize_base_url(&adapter_id, &target.base_url);
     let secret = target.api_key.as_deref();
+    if super::voice_stream::is_stream_adapter(&adapter_id) {
+        let key = secret.unwrap_or("");
+        let (pcm, _meta) = super::voice_stream::synthesize_stream(
+            &adapter_id, key, text, &eff_model, &eff_voice, language, timeout,
+        ).map_err(|e| VoiceError::new("VOICE_PROVIDER_TTS_STREAM", 502, Some(e)))?;
+        return Ok(SynthOut {
+            audio: wav_from_pcm16(&pcm, 16000, 1, 16),
+            engine: format!("provider:{}", target.id),
+            provider_id: target.id.clone(),
+            adapter: adapter_id,
+            model: eff_model,
+            voice: eff_voice,
+            language: if language.is_empty() { None } else { Some(language.to_string()) },
+            ms: t0.elapsed().as_millis() as u64,
+            fx_ms: 0,
+        });
+    }
     let audio_bytes = if adapter_id == "elevenlabs" {
         let url = format!(
             "{}/v1/text-to-speech/{}?output_format=pcm_16000",
@@ -1349,6 +1435,27 @@ fn transcribe_via_provider_with(
     let eff_model = provider_model_for(&adapter_id, "stt", model);
     let base = normalize_base_url(&adapter_id, &target.base_url);
     let secret = target.api_key.as_deref();
+    if super::voice_stream::is_stream_adapter(&adapter_id) {
+        let key = secret.unwrap_or("");
+        let vocab: Vec<String> = ["Damar","Mata Dewa","CCTV","Simbion","Pandawa","Werkudara",
+            "Sadewa","Puntadewa","Nakula","Janaka","YouTube","Denny Caknan","Guyon Waton",
+            "Wises","Explorer","scratch","Control"]
+            .iter().map(|v| v.to_string()).collect();
+        let (text, _meta) = super::voice_stream::transcribe_stream(
+            &adapter_id, key, wav, &eff_model, language, &vocab, timeout,
+        ).map_err(|e| VoiceError::new("VOICE_PROVIDER_STT_STREAM", 502, Some(e)))?;
+        let ms = t0.elapsed().as_millis() as u64;
+        return Ok(SttOut {
+            text,
+            engine: format!("provider:{}", target.id),
+            provider_id: target.id.clone(),
+            adapter: adapter_id,
+            model: eff_model,
+            language: if language.is_empty() { "auto".to_string() } else { language.to_string() },
+            stt_ms: ms,
+            total_ms: ms,
+        });
+    }
     let (url, fields, auth_header, auth_value) = if adapter_id == "elevenlabs" {
         let mut fields: Vec<(&str, String)> = vec![("model_id", eff_model.clone())];
         if !language.is_empty() && language != "auto" {
@@ -1665,6 +1772,21 @@ pub(super) fn test_connection(service: &str, overrides: &Value) -> Result<Value,
         base["cost"] = default_pricing();
         base["at"] = json!(iso_now());
         return Ok(base);
+    }
+    if super::voice_stream::is_stream_adapter(&adapter_id) {
+        let key = target.as_ref().and_then(|t| t.api_key.clone()).unwrap_or_default();
+        let v = voice.clone().unwrap_or_default();
+        let lang = language.clone().unwrap_or_default();
+        let mut out = super::voice_stream::test_adapter(&adapter_id, &key, &model, &v, &lang);
+        if let Some(obj) = out.as_object_mut() {
+            for (k, val) in base.as_object().unwrap() {
+                obj.entry(k.clone()).or_insert_with(|| val.clone());
+            }
+            obj.insert("networkCalled".into(), json!(true));
+            obj.insert("cost".into(), default_pricing());
+            obj.insert("at".into(), json!(iso_now()));
+        }
+        return Ok(out);
     }
     let pricing = load_voice_pricing();
     let t0 = Instant::now();
@@ -1987,7 +2109,9 @@ pub(super) fn list_voice_providers() -> Value {
             "tts": cfg.get("tts").cloned().unwrap_or_else(|| voice_service_defaults("tts")),
             "stt": cfg.get("stt").cloned().unwrap_or_else(|| voice_service_defaults("stt"))
         },
-        "pricing": {"configured": load_voice_pricing().is_some(), "units": PRICING_UNITS}
+        "pricing": {"configured": load_voice_pricing().is_some(), "units": PRICING_UNITS,
+                    "costCap": null, "usageReportedOnly": true},
+        "streaming": super::voice_stream::catalog_json()
     })
 }
 

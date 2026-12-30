@@ -57,9 +57,7 @@
         var btn = ev.target && ev.target.closest ? ev.target.closest('[data-evo-click]') : null;
         if (!btn) return;
         var action = btn.getAttribute('data-evo-click');
-        var ex = state.truth && state.truth.extras && state.truth.extras.evolution;
-        if (action === 'learning') send('learning', { enabled: !(ex && ex.learning) });
-        else if (action === 'run') send('run', {});
+        if (action === 'run') send('run', {});
         else if (action === 'replay') {
           var seq = Number(document.getElementById('evoSeq') && document.getElementById('evoSeq').value);
           if (!Number.isInteger(seq) || seq < 0) { state.notice = 'Nomor urut event replay tidak valid.'; state.noticeOk = false; render(); return; }
@@ -73,7 +71,6 @@
           var d = ev.data.data || {};
           if (ev.data.mode === 'run') state.notice = 'Suite selesai: ' + (d.passed ?? 0) + ' lulus, ' + (d.failed ?? 0) + ' gagal, ' + (d.unsupported ?? 0) + ' unsupported, ' + (d.belum ?? 0) + ' belum.';
           else if (ev.data.mode === 'replay') state.notice = 'Snapshot #' + ((d.event && d.event.seq) ?? '-') + ' dimuat (historical only).';
-          else if (ev.data.mode === 'learning') state.notice = d.learning ? 'Pembelajaran DNOI aktif.' : 'Pembelajaran DNOI dinonaktifkan.';
           else state.notice = 'Aksi selesai.';
           state.noticeOk = true;
         } else {
@@ -101,7 +98,7 @@
         var passed = counts.LULUS_SINTETIS ?? 0;
         var unsupported = counts.UNSUPPORTED ?? 0;
         var belum = counts.BELUM ?? 0;
-        badge.textContent = ex.learning === false ? 'Belajar nonaktif' : 'Advisory';
+        badge.textContent = 'Selalu aktif';
         var stat = function (label, value) { return '<div class="evo-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; };
         var nonpass = Array.isArray(reg.nonpass) ? reg.nonpass : [];
         var nonpassHtml = nonpass.length ? nonpass.map(function (r) {
@@ -111,8 +108,14 @@
         var procHtml = procs.length ? procs.map(function (p) {
           return '<div class="evo-row"><span class="id">' + esc(p.id || '-') + '</span><span class="st">v' + esc(p.version ?? '-') + '</span><span class="why">' + (p.active ? 'aktif' : 'nonaktif') + ' - trial ' + esc(p.trials ?? 0) + ' - mismatch ' + esc(p.mismatches ?? 0) + '</span></div>';
         }).join('') : '<div class="evo-empty">Belum ada procedure tervalidasi dari observasi tool nyata.</div>';
+        var agenda = ex.continual?.autonomy;
+        var exercises = (agenda?.practice || []).map(function (p) {
+          return '<div class="evo-row"><span class="id">' + esc(p.track) + '</span><span class="st">'
+            + esc(p.stage) + '/4</span><span class="why">Uji berikutnya '
+            + esc(new Date(p.next_due).toLocaleString('id-ID')) + '</span></div>';
+        }).join('');
         body.innerHTML = '<div class="evo-stats">'
-          + stat('Pembelajaran', ex.learning === false ? 'Nonaktif' : 'Aktif')
+          + stat('Pembelajaran', 'Selalu aktif')
           + stat('Registry ID', total)
           + stat('Lulus sintetis', passed)
           + stat('Unsupported', unsupported)
@@ -121,9 +124,20 @@
           + stat('Event live', live.events ?? 0)
           + stat('Procedure', procs.length)
           + stat('Skill terpelajar', (ex.skills || []).length)
+          + stat('Pengalaman Simbion', ex.continual?.episodes ?? 'Tidak tersedia')
+          + stat('Perlu pemeriksaan', ex.continual?.unknown ?? '—')
+          + stat('Artefak diperiksa', ex.continual?.artifact_reviews ?? '—')
+          + stat('Bukti bertentangan', ex.continual?.artifact_conflicts ?? '—')
+          + stat('Refleksi', agenda?.reflections ?? '—')
+          + stat('Latihan mandiri V9', ex.continual?.mind?.goal?.domain ?? '—')
+          + stat('Tujuan dari pengalaman', ex.continual?.mind?.discovery?.goal?.domain ?? '—')
+          + stat('Catatan internet', ex.continual?.world?.count ?? '—')
+          + stat('Indeks kewaspadaan', ex.continual?.mind?.available ? Number(ex.continual.mind.affect?.concern ?? 0).toFixed(2) : '—')
+          + stat('Tujuan belajar aktif', agenda?.active ?? '—')
+          + stat('Pola lintas aplikasi', agenda?.workflows?.length ?? '—')
           + '</div>'
+          + (exercises ? '<div class="evo-panel"><h3>Latihan sintetis 30 hari</h3>' + exercises + '</div>' : '')
           + '<div class="evo-panel"><h3>Kontrol DNOI</h3><div class="evo-actions">'
-          + '<button type="button" class="btn" data-evo-click="learning">' + (ex.learning === false ? 'Aktifkan pembelajaran' : 'Nonaktifkan pembelajaran') + '</button>'
           + '<button type="button" class="btn" data-evo-click="run">Jalankan suite sintetis</button>'
           + '<input id="evoSeq" type="number" min="0" step="1" value="' + esc(live.sequence ?? 0) + '" aria-label="Sequence replay" />'
           + '<button type="button" class="btn" data-evo-click="replay">Replay snapshot</button></div>'
@@ -131,7 +145,7 @@
           + '<div class="evo-note">Mode ' + esc((ex.evolution && ex.evolution.mode) || 'advisory') + ' - ' + esc(reg.prior_p0_note || reg.note || '') + '</div></div>'
           + '<div class="evo-panel"><h3>Skenario belum lulus (' + nonpass.length + ')</h3><div class="evo-list">' + nonpassHtml + '</div></div>'
           + '<div class="evo-panel"><h3>Procedure live (' + procs.length + ')</h3><div class="evo-list">' + procHtml + '</div></div>'
-          + '<div class="evo-note">Sumber: /api/ui/presence/extras, /api/r9/evolution, /api/r9/evolution/run, /api/r9/evolution/replay.</div>';
+          + '<div class="evo-note">Data evolusi langsung dari Core</div>';
       }
       bridge = window.DamarModuleShell.connect('evolution', function (truth) { state.truth = truth; render(); });
     })();

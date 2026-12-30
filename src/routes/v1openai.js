@@ -1,6 +1,6 @@
 const express = require("express");
 const response = require("../utils/response");
-const { clampExternalRole } = require("../core/auth/tokenCompare");
+const { clampExternalRole, tokensEqual } = require("../core/auth/tokenCompare");
 
 const router = express.Router();
 
@@ -57,7 +57,7 @@ function auth(req, res, next) {
     const header = req.headers.authorization ?? "";
     const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : req.query.token;
 
-    if (provided !== token) {
+    if (!tokensEqual(provided, token)) {
         return response.error(res, "Unauthorized. Sertakan header 'Authorization: Bearer <DAMAR_TOKEN>'.", 401);
     }
 

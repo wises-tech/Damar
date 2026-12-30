@@ -156,7 +156,7 @@ function createMataDewa({ settings, fetch = egress.fetchPublic, ws = wsWindow, n
       const entries = [...cache.entries()].sort((a, b) => b[1].at - a[1].at); let doc;
       while (true) { doc = JSON.stringify({ version: 1, entries: Object.fromEntries(entries) }); if (doc.length <= CACHE_MAX_BYTES || !entries.length) break; entries.pop(); }
       try { fs.mkdirSync(path.dirname(cacheFile), { recursive: true }); fs.writeFileSync(cacheFile + '.tmp', doc); fs.renameSync(cacheFile + '.tmp', cacheFile); } catch {}
-    }, 500);
+    }, 0);
     saveTimer.unref?.();
   }
 
@@ -223,7 +223,9 @@ function createMataDewa({ settings, fetch = egress.fetchPublic, ws = wsWindow, n
     if (!cfg.consent) throw fail('MATA_DEWA_CONSENT_REQUIRED', 409);
     const kind = mataQuery.normalizeKind(input.kind, input.text || input.query || input.place);
     if (!kind) throw fail('MATA_DEWA_KIND_UNKNOWN', 400);
-    const place = mataQuery.resolvePlace(input) ||
+    const place = (input.resolvedPlace && Number.isFinite(Number(input.resolvedPlace.lat)) && Number.isFinite(Number(input.resolvedPlace.lon))
+        ? { name: String(input.resolvedPlace.name || input.place || 'Titik tujuan'), lat: Number(input.resolvedPlace.lat), lon: Number(input.resolvedPlace.lon), via: input.resolvedPlace.via || 'geocode', sourceUrl: input.resolvedPlace.sourceUrl || null }
+        : mataQuery.resolvePlace(input)) ||
       (cfg.areas?.[0] ? { name: cfg.areas[0].name, lat: cfg.areas[0].lat, lon: cfg.areas[0].lon, via: 'area konfigurasi' } : null);
     if (!place) throw fail('MATA_DEWA_PLACE_UNKNOWN', 400);
     const radiusKm = Math.max(5, Math.min(460, Number(input.radiusKm) || (kind === 'petir' ? 100 : 150)));
@@ -231,15 +233,42 @@ function createMataDewa({ settings, fetch = egress.fetchPublic, ws = wsWindow, n
     const base = { kind, label: mataQuery.KIND_LABEL[kind] || kind, place, radiusKm,
       queriedAt: new Date(now()).toISOString() };
     if (kind === 'tempat') return { ...base, ok: true, source: place.via, freshness: 'statis', count: 1,
-      items: [{ name: place.name, lat: place.lat, lon: place.lon }], note: 'Koordinat dari ' + place.via + '.' };
+      items: [{ name: place.name, lat: place.lat, lon: place.lon, sourceUrl: place.sourceUrl || null }], note: 'Koordinat dari ' + place.via + '.' };
     if (kind === 'status') { const st = status(who); return { ...base, ok: true, source: 'Mata Dewa Core', freshness: 'segar',
       count: st.feeds.filter(f => f.enabled).length, items: st.feeds.map(f => ({ id: f.id, label: f.label, enabled: f.enabled,
       hasKey: f.credential === 'none' ? null : !!f.credential.hasKey })), areas: st.areas, cctvSources: st.cctv.sources }; }
-    if (kind === 'cctv') return { ...base, ok: true, source: 'Mata Dewa Core (sumber CCTV publik + kamera owner)',
-      freshness: 'segar', count: (cfg.cctvSources || []).length,
-      items: (cfg.cctvSources || []).map(id => ({ id })), ownCameras: who === 'owner' ? cameras.own().length : null,
-      note: (cfg.cctvSources || []).length ? 'Sumber CCTV publik aktif di konfigurasi; buka lapisan CCTV di globe untuk titik kameranya.'
-        : 'Belum ada sumber CCTV publik yang diaktifkan di konfigurasi Mata Dewa.' };
+    if (kind === 'cctv' || kind === 'cameras') {
+      let pack = [];
+      try { const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'presence', 'gev-id-cameras.json'), 'utf8')); pack = Array.isArray(raw) ? raw : raw.cameras || []; } catch {}
+      const bearing = c => { const r = Math.PI / 180, y = Math.sin((place.lon - c.lon) * r) * Math.cos(place.lat * r), x = Math.cos(c.lat * r) * Math.sin(place.lat * r) - Math.sin(c.lat * r) * Math.cos(place.lat * r) * Math.cos((place.lon - c.lon) * r); return Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360); };
+      const all = pack.map(c => ({ id: c.id, name: c.name, city: c.city, provider: c.provider, credit: c.credit || c.provider, lat: c.lat, lon: c.lon, feedType: c.feedType, url: c.url || null, sourceUrl: c.sourceUrl || null, sourceKind: c.sourceKind, headingDeg: bearing(c), distanceKm: mataQuery.haversineKm(place.lat, place.lon, Number(c.lat), Number(c.lon)) })).filter(c => Number.isFinite(c.distanceKm)).sort((a,b)=>a.distanceKm-b.distanceKm);
+      const within = all.filter(c => c.distanceKm <= radiusKm);
+      return { ...base, ok: true, source: 'Paket kamera publik Mata Dewa', freshness: 'statis', count: within.length, totalPack: all.length, nearestDistanceKm: all[0]?.distanceKm ?? null, items: within.slice(0, limit), ownCameras: who === 'owner' ? cameras.own().length : null, note: within.length ? 'Kamera individual dalam radius, terdekat dulu.' : 'Tidak ada kamera paket dalam radius; titik terdekat disebut di nearestDistanceKm.' };
+    }
+    if (kind === 'penerbangan' || kind === 'kapal') {
+      try {
+        const endpoint = kind === 'penerbangan' ? 'http://127.0.0.1:5199/api/flights' : 'http://127.0.0.1:5199/api/vessels';
+        const bridgeRes = await globalThis.fetch(endpoint, { signal: AbortSignal.timeout(8000) }); if (!bridgeRes.ok) throw new Error('BRIDGE_HTTP_' + bridgeRes.status); const raw = await bridgeRes.json();
+        const rows = Array.isArray(raw) ? raw : raw.rows || raw.states || raw.flights || raw.vessels || raw.items || raw.data || [];
+        const normalized = rows.map(it => Array.isArray(it)
+          ? { icao24: it[0], callsign: String(it[1] || '').trim(), originCountry: it[2], timePosition: it[3], lastContact: it[4], lon: Number(it[5]), lat: Number(it[6]), altitudeM: it[7], onGround: it[8], velocityMs: it[9], heading: it[10] }
+          : { ...it, lat: Number(it.lat ?? it.latitude), lon: Number(it.lon ?? it.lng ?? it.longitude) });
+        const all = normalized.map(it => ({ ...it, distanceKm: mataQuery.haversineKm(place.lat, place.lon, it.lat, it.lon) }))
+          .filter(it => Number.isFinite(it.distanceKm)).sort((a,b)=>a.distanceKm-b.distanceKm);
+        const items = all.filter(it => it.distanceKm <= radiusKm);
+        const bridgeStatus = raw && !Array.isArray(raw) ? (raw.status || null) : null;
+        const bridgeStale = raw && !Array.isArray(raw) ? !!raw.stale : false;
+        return { ...base, ok:true, source:(raw && raw.source) || 'Pipeline globe Mata Dewa',
+          freshness: bridgeStale ? 'basi' : items.length ? 'segar' : 'kosong',
+          fetchedAt:new Date(now()).toISOString(),
+          observedAt: raw?.newestPositionAt ? new Date(raw.newestPositionAt).toISOString() : null,
+          ageSec: raw?.newestPositionAt ? Math.max(0, Math.round((now() - raw.newestPositionAt) / 1000)) : null,
+          count:items.length, totalSnapshot:all.length, nearestDistanceKm:all[0]?.distanceKm ?? null,
+          bridgeStatus, bridgeStale, items:items.slice(0,limit), latest:items[0] || null,
+          note: items.length ? 'Data individual dari snapshot globe yang sama dengan UI.'
+            : 'Snapshot globe terbaca (' + all.length + ' titik), tetapi tidak ada ' + base.label.toLowerCase() + ' dalam radius ' + radiusKm + ' km dari ' + place.name + '; titik terdekat disebut di nearestDistanceKm.' };
+      } catch {}
+    }
     const feedIds = mataQuery.KIND_FEEDS[kind] || [];
     let lastErr = null;
     for (const id of feedIds) {
@@ -262,9 +291,9 @@ function createMataDewa({ settings, fetch = egress.fetchPublic, ws = wsWindow, n
       const total = items.length;
       items = items.slice(0, limit);
       const latest = items.length ? items.reduce((m, it) => (timeOf(it) > timeOf(m) ? it : m), items[0]) : null;
-      const observedMs = latest ? timeOf(latest) : (r.fetchedAt ? Date.parse(r.fetchedAt) : null);
-      const ageSec = r.ageSec ?? (observedMs ? Math.max(0, Math.round((now() - observedMs) / 1000)) : null);
-      const freshness = r.state === 'STALE' ? 'basi' : total === 0 ? 'kosong' : 'segar';
+      const observedMs = latest ? timeOf(latest) : null;
+      const ageSec = observedMs ? Math.max(0, Math.round((now() - observedMs) / 1000)) : null;
+      const freshness = r.state === 'STALE' || (ageSec !== null && ageSec > 3600) ? 'basi' : total === 0 ? 'kosong' : 'segar';
       const notes = {
         petir: total ? 'Sambaran terdeteksi Xweather dalam radius ' + radiusKm + ' km; yang paling akhir di items[0]/latest.'
           : 'Tidak ada sambaran terdeteksi Xweather dalam radius ' + radiusKm + ' km pada jendela pantau provider saat ini. Itu bukan bukti tidak pernah ada petir sebelumnya.',
@@ -279,7 +308,9 @@ function createMataDewa({ settings, fetch = egress.fetchPublic, ws = wsWindow, n
     return { ...base, ok: false, freshness: 'error', count: 0, items: [], error: lastErr || 'FEED_UNAVAILABLE',
       note: lastErr === 'FEED_KEY_REQUIRED'
         ? 'Feed ' + base.label + ' butuh kunci provider yang belum tersimpan di vault Mata Dewa.'
-        : 'Feed ' + base.label + ' gagal dibaca saat ini (' + (lastErr || 'FEED_UNAVAILABLE') + '); tidak ada data pengganti yang dikarang.' };
+        : /429|RATE/.test(String(lastErr || ''))
+          ? 'Provider ' + base.label + ' sedang membatasi permintaan (HTTP 429). Ini batas upstream saat ini, bukan bukti tidak ada data; Damar tidak mengarang data pengganti.'
+          : 'Feed ' + base.label + ' gagal dibaca saat ini (' + (lastErr || 'FEED_UNAVAILABLE') + '); tidak ada data pengganti yang dikarang.' };
   }
 
   function setKey(id, input) {

@@ -60,31 +60,34 @@ async function list(client, signal) {
 async function providers(client, signal) {
   const r = await client.r9('/api/r9/provider', { signal });
   const d = r.body?.data;
-  if (!r.ok || !Array.isArray(d?.providers) || typeof d.liveInferenceAuthorized !== 'boolean') throw Error('UNRECOGNIZED_PROVIDER_READBACK');
-  return { active: safe(d.active, 32), model: safe(d.model, 128), executable: d.executable === true,
+  if (!r.ok || !Array.isArray(d?.providers) || !(typeof d.liveInferenceAuthorized === 'boolean' || typeof d.liveInference === 'boolean')) throw Error('UNRECOGNIZED_PROVIDER_READBACK');
+  const rows = d.providers.map(p => ({ id: safe(p.id, 32), label: safe(p.label, 80), grantStatus: safe(p.grantStatus, 24), kind: safe(p.kind, 16), configurationVersion: safe(p.configurationVersion, 100), authorizedModels: Array.isArray(p.authorizedModels) ? p.authorizedModels.filter(m => typeof m === 'string') : null, baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : null, configured: p.configured === true, executable: p.executable === true, reason: code(p.reason), hasKey: p.hasKey === true, keyRemembered: p.keyRemembered === true, model: safe(p.model, 128) }));
+  if (d.active && !rows.some(p => p.id === d.active)) rows.unshift({ id: safe(d.active, 32), label: safe(d.active, 80), grantStatus: 'granted', kind: 'live', configurationVersion: null, authorizedModels: ['*'], baseUrl: null, configured: true, executable: d.executable === true, reason: null, hasKey: true, keyRemembered: true, model: safe(d.model, 128) });
+  return { active: safe(d.active, 32), model: safe(d.model, 128), executable: d.executable === true, liveInference: (d.liveInferenceAuthorized ?? d.liveInference) === true,
     presets: (Array.isArray(d.presets) ? d.presets : []).map(p => ({ id: safe(p.id, 32), label: safe(p.label, 80), baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : '', keyRequired: p.keyRequired === true })),
-    onboarding: code(d.onboarding), providers: d.providers.map(p => ({ id: safe(p.id, 32), label: safe(p.label, 80), grantStatus: safe(p.grantStatus, 24), kind: safe(p.kind, 16), configurationVersion: safe(p.configurationVersion, 100), authorizedModels: Array.isArray(p.authorizedModels) ? p.authorizedModels.filter(m => typeof m === 'string') : null, baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : null, configured: p.configured === true, executable: p.executable === true, reason: code(p.reason), hasKey: p.hasKey === true, keyRemembered: p.keyRemembered === true, model: safe(p.model, 128) })),
+    onboarding: code(d.onboarding), providers: rows,
     unavailable: (d.unavailable || []).map(p => ({ id: safe(p.id, 32), reason: code(p.reason) })) };
 }
 async function models(client, id, signal) {
   const r = await client.r9('/api/r9/models?provider=' + id, { signal });
   if (!r.ok) return { error: rejected('model', r) };
-  if (!Array.isArray(r.body?.data?.models)) throw Error('UNRECOGNIZED_MODEL_READBACK');
-  return { models: r.body.data.models.map(m => safe(m, 128)).filter(Boolean) };
+  const raw = r.body?.data?.models || (Array.isArray(r.body?.data?.entries) ? r.body.data.entries.map(e => e?.model || e?.id) : null);
+  if (!Array.isArray(raw)) throw Error('UNRECOGNIZED_MODEL_READBACK');
+  return { models: [...new Set(raw.map(m => safe(m, 128)).filter(Boolean))] };
 }
 const providerLabel = p => `${p.id}  ${p.kind === 'live' ? (p.label || '') + '  ' : ''}${p.kind !== 'live' ? 'ready (offline, zero cost)' : p.grantStatus === 'granted' ? 'granted: ' + (p.authorizedModels || []).join(', ') : p.grantStatus === 'needs-new-grant' ? 'needs a new grant (URL changed or expired): provider allow ' + p.id : 'needs a grant: provider allow ' + p.id}`;
 const presetLabel = p => `+ ${p.id}  add ${p.label}${p.baseUrl ? '  ' + p.baseUrl : ''}${p.keyRequired ? '  (needs --key-env)' : ''}`;
 async function select(client, provider, model, signal, expectedVersion) {
   const r = await client.r9('/api/r9/provider', { method: 'POST', role: 'owner', body: { provider, ...(model ? { model } : {}), ...(expectedVersion ? { expectedVersion } : {}) }, signal });
   if (!r.ok) return rejected('provider', r);
-  const d = r.body.data;
-  return { state: 'SELECTED', namespace: 'provider', provider: safe(d.active, 32), model: safe(d.model, 128), executable: d.executable === true,
+  const d = r.body.data || {};
+  return { state: 'SELECTED', namespace: 'provider', provider: safe(d.active || provider, 32), model: safe(d.model || model, 128), executable: d.executable !== false,
     ...(d.executable ? {} : { notice: HINTS.LIVE_INFERENCE_NOT_AUTHORIZED }), persist: { provider: safe(d.active, 32), model: safe(d.model, 128) }, next: 'model pick  (choose another model)' };
 }
 async function dispatch(client, p, { signal, confirmOwner, env = process.env }) {
   if (p.action === 'provider' && p.op === 'status') {
     const s = await providers(client, signal);
-    return { state: 'READ_ONLY', namespace: 'provider', ...s, liveInference: false };
+    return { state: 'READ_ONLY', namespace: 'provider', ...s };
   }
   if (p.action === 'connect' && p.op === 'pick') {
     const s = await providers(client, signal);

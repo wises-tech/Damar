@@ -1,0 +1,5 @@
+A Microsoft Edge window is open on this PC at the Human Benchmark Aim Trainer (humanbenchmark.com/tests/aim), using an isolated test profile. Never create an account, never log in, never buy anything. If a cookie/consent banner appears, accept or dismiss it.
+
+The test: click the target to start; a target appears at random positions; click each target as fast and accurately as you can until the test ends and shows your result (average time per target in milliseconds). There are 30 targets.
+
+Play the test to completion: keep clicking the targets until the results screen appears showing your average ms per target. Then reply with a plain-text message starting with DONE: reporting the average ms per target and the total time shown (if any). If the site cannot be used after honest attempts, reply BLOCKED: with what the site showed instead.

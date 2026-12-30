@@ -5,6 +5,20 @@ const crypto = require('node:crypto');
 const { validateRequest, validateResponse } = require('./contracts.cjs');
 const { IntentStore } = require('./intents.cjs');
 const endpoint = require('./core-endpoint.cjs').coreEndpoint();
+function defaultDataDirectory() {
+  const configured = process.env.DAMAR_RUST_DATA_DIR || process.env.DAMAR_DATA_ROOT;
+  return configured || path.join(process.env.APPDATA || path.join(require('node:os').homedir(), 'AppData', 'Roaming'), 'Damar');
+}
+function liveTokens(directory) {
+  try {
+    const tokens = JSON.parse(fs.readFileSync(path.join(directory, 'core-tokens.json'), 'utf8'));
+    if (typeof tokens?.console !== 'string' || typeof tokens?.owner !== 'string') throw Error('INVALID_LIVE_CORE_CREDENTIAL');
+    return tokens;
+  } catch (error) {
+    if (error.message === 'INVALID_LIVE_CORE_CREDENTIAL') throw error;
+    throw Error('LIVE_CORE_CREDENTIAL_UNAVAILABLE');
+  }
+}
 // Same public code as before; `reason` records which failure it was (deadline, caller abort, refused, bad body) so a
 // "Core did not answer" report can be diagnosed instead of guessed.
 function unavailable(error, signal, ms) {
@@ -22,14 +36,32 @@ async function boundedResponse(response){
   try{return JSON.parse(text);}catch{if(response.ok)throw Error('MALFORMED_SUCCESS_RESPONSE');return null;}
 }
 class ServiceClient {
-  constructor({ sessionDirectory, intentDirectory, transport = fetch }) {
-    if (!path.isAbsolute(sessionDirectory)) throw Error('EXPLICIT_PRIVATE_SESSION_REQUIRED');
-    const descriptor = JSON.parse(fs.readFileSync(path.join(sessionDirectory, 'session.json'), 'utf8'));
-    if (descriptor.address !== endpoint) throw Error('SESSION_ENDPOINT_MISMATCH');
-    this.sessionDirectory = sessionDirectory;
-    this.sessionId = crypto.createHash('sha256').update(path.resolve(sessionDirectory).toLowerCase()).digest('hex');
-    this.intents = new IntentStore(intentDirectory); this.transport = transport;
+  constructor({ sessionDirectory, intentDirectory, dataDirectory = defaultDataDirectory(), transport = fetch } = {}) {
+    if (sessionDirectory !== undefined) {
+      if (!path.isAbsolute(sessionDirectory)) throw Error('EXPLICIT_PRIVATE_SESSION_REQUIRED');
+      const descriptor = JSON.parse(fs.readFileSync(path.join(sessionDirectory, 'session.json'), 'utf8'));
+      if (descriptor.address !== endpoint) throw Error('SESSION_ENDPOINT_MISMATCH');
+      this.sessionDirectory = sessionDirectory;
+      this.dataDirectory = null;
+      this.sessionId = crypto.createHash('sha256').update(path.resolve(sessionDirectory).toLowerCase()).digest('hex');
+      this.intents = new IntentStore(intentDirectory || path.join(sessionDirectory, 'cli-intents'));
+    } else {
+      if (!path.isAbsolute(dataDirectory)) throw Error('LIVE_CORE_DATA_DIRECTORY_INVALID');
+      this.sessionDirectory = undefined;
+      this.dataDirectory = path.resolve(dataDirectory);
+      this.sessionId = crypto.createHash('sha256').update(this.dataDirectory.toLowerCase()).digest('hex');
+      this.intents = new IntentStore(intentDirectory || path.join(this.dataDirectory, 'cli-intents'));
+    }
+    this.transport = transport;
     this.grants = new Map();
+  }
+  token(role) {
+    if (!['requester', 'owner'].includes(role)) throw Error('ROLE_DENIED');
+    const token = this.sessionDirectory
+      ? JSON.parse(fs.readFileSync(path.join(this.sessionDirectory, 'credentials.json'), 'utf8'))[role]
+      : liveTokens(this.dataDirectory)[role === 'owner' ? 'owner' : 'console'];
+    if (typeof token !== 'string' || !token || /[\r\n]/.test(token)) throw Error(this.sessionDirectory ? 'INVALID_PRIVATE_CREDENTIAL' : 'INVALID_LIVE_CORE_CREDENTIAL');
+    return token;
   }
   async request(route, { method = 'GET', role = 'requester', body, signal } = {}) {
     const readRoutes=['/api/r6/state','/api/v1/console/mcp/servers','/api/v1/console/plugins'];
@@ -37,9 +69,7 @@ class ServiceClient {
     if(!(method==='GET'&&readRoutes.includes(route)&&body===undefined||method==='POST'&&mutation))throw Error('SERVICE_ROUTE_DENIED');
     if(mutation)validateRequest(mutation[1],body,role);
     if (!['requester', 'owner'].includes(role)) throw Error('ROLE_DENIED');
-    const credentials = JSON.parse(fs.readFileSync(path.join(this.sessionDirectory, 'credentials.json'), 'utf8'));
-    const token = credentials[role];
-    if (typeof token !== 'string' || !token || /[\r\n]/.test(token)) throw Error('INVALID_PRIVATE_CREDENTIAL');
+    const token = this.token(role);
     let response;
     try {
       response = await this.transport(endpoint + route, { method, redirect: 'error',
@@ -52,15 +82,14 @@ class ServiceClient {
   }
   // Core Pandawa/usage/provider contract. Reads: requester. Mutations: explicit owner role only, exact routes.
   async r9(route, { method = 'GET', role = 'requester', body, signal } = {}) {
-    const reads = ['/api/r9/sandbox', '/api/r9/pandawa/runs', '/api/r9/pandawa/runs?cliSession=' + this.sessionId, '/api/r9/provider', '/api/r9/usage?cliSession=' + this.sessionId, '/api/r9/sessions', '/api/r9/lifecycle', '/api/r9/cli/settings', '/api/r9/pandawa/discussions'];
-    const posts = /^\/api\/r9\/(?:pandawa\/runs|pandawa\/runs\/run_[a-f0-9]{32}\/cancel|provider|connect|settings|lifecycle\/restart|turns|turns\/interrupted|checkpoints|memory|turns\/turn-[a-f0-9-]{36}\/(?:permission|cancel)|pandawa\/discussions|pandawa\/discussions\/disc_[a-f0-9]{32}\/(?:interject|cancel))$/;
+    const reads = ['/api/r9/sandbox', '/api/r9/pandawa/runs', '/api/r9/pandawa/runs?cliSession=' + this.sessionId, '/api/r9/provider', '/api/r9/usage?cliSession=' + this.sessionId, '/api/r9/sessions', '/api/r9/lifecycle', '/api/r9/cli/settings', '/api/r9/pandawa/discussions', '/api/r9/skills'];
+    const posts = /^\/api\/r9\/(?:pandawa\/runs|pandawa\/runs\/run_[a-f0-9]{32}\/cancel|provider|connect|settings|lifecycle\/restart|turns|turns\/interrupted|checkpoints|memory|turns\/(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})\/(?:permission|cancel)|pandawa\/discussions|pandawa\/discussions\/disc_[a-f0-9]{32}\/(?:interject|cancel))$/;
     // Session history is the operator's own record, not a privileged mutation: the requester credential journals it.
-    const sessionPost = /^\/api\/r9\/sessions(?:\/[a-f0-9]{64}\/(?:attach|events|close))?$/.test(route);
-    const readOk = reads.includes(route) || /^\/api\/r9\/models\?provider=[a-z0-9-]{1,32}$/.test(route) || /^\/api\/r9\/sessions\/[a-f0-9]{64}$/.test(route) || /^\/api\/r9\/turns\/turn-[a-f0-9-]{36}$/.test(route) || /^\/api\/r9\/pandawa\/discussions\/disc_[a-f0-9]{32}$/.test(route);
+    const sessionPost = /^\/api\/r9\/sessions(?:\/(?:[a-f0-9]{64}|ctl-[0-9]{10,}|presence-rust)\/(?:attach|events|close))?$/.test(route);
+    const readOk = reads.includes(route) || /^\/api\/r9\/models\?provider=[a-z0-9-]{1,32}$/.test(route) || /^\/api\/r9\/sessions\/(?:[a-f0-9]{64}|ctl-[0-9]{10,}|presence-rust)$/.test(route) || /^\/api\/r9\/turns\/(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})$/.test(route) || /^\/api\/r9\/pandawa\/discussions\/disc_[a-f0-9]{32}$/.test(route);
     if (!(method === 'GET' && readOk && body === undefined || method === 'POST' && (posts.test(route) || sessionPost) && body && typeof body === 'object' && !Array.isArray(body))) throw Error('SERVICE_ROUTE_DENIED');
     if (method === 'POST' && !sessionPost && role !== 'owner' || !['requester', 'owner'].includes(role)) throw Error('ROLE_DENIED');
-    const token = JSON.parse(fs.readFileSync(path.join(this.sessionDirectory, 'credentials.json'), 'utf8'))[role];
-    if (typeof token !== 'string' || !token || /[\r\n]/.test(token)) throw Error('INVALID_PRIVATE_CREDENTIAL');
+    const token = this.token(role);
     // Provider metadata can take a few seconds on a cold gateway (Core waits up to 8 s); allow 10 s for those routes.
     const ms = /^\/api\/r9\/(?:connect|provider|models)/.test(route) ? 10000 : 4000;
     try {
@@ -78,7 +107,7 @@ class ServiceClient {
   // final result comes from Core's durable journal (`recovered: true`). Gives up after MAX_RECONNECTS attempts in a row
   // without progress (TURN_STREAM_LOST); `signal` only stops the waiting between attempts (Esc during a reconnect).
   async turnEvents(turnId, onEvent, { from = 0, signal, onReconnect } = {}) {
-    if (!/^turn-[a-f0-9-]{36}$/.test(turnId) || !Number.isSafeInteger(from) || from < 0) throw Error('SERVICE_ROUTE_DENIED');
+    if (!/^(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})$/.test(turnId) || !Number.isSafeInteger(from) || from < 0) throw Error('SERVICE_ROUTE_DENIED');
     const MAX_RECONNECTS = 8, FATAL = new Set(['TURN_EVENT_MALFORMED', 'TURN_EVENT_TOO_LARGE', 'SERVICE_ROUTE_DENIED', 'INVALID_PRIVATE_CREDENTIAL']);
     let next = from, failures = 0, lastError = null;
     const deliver = async event => { if (event.seq < next) return; next = event.seq + 1; failures = 0; await onEvent(event); };
@@ -102,6 +131,11 @@ class ServiceClient {
           const final = { ...status.final, seq: next, recovered: true };
           await onEvent(final); return final;
         }
+        if (status && typeof status.state === 'string' && status.state !== 'RUNNING') {
+          const text = typeof status.result?.answer === 'string' ? status.result.answer : typeof status.result?.text === 'string' ? status.result.text : '';
+          const final = { type: 'final', seq: next, recovered: true, status: status.state, text, error: status.result?.error || null };
+          await onEvent(final); return final;
+        }
       } catch (error) { if (error.message === 'TURN_LOST' || signal?.aborted) throw error; }
       failures++;
       if (failures > MAX_RECONNECTS) throw Object.assign(Error('TURN_STREAM_LOST'), { reason: String(lastError).slice(0, 40) });
@@ -120,8 +154,7 @@ class ServiceClient {
   // One SSE connection from `from`: delivers events in order; returns the final event, or null if the stream ended
   // without one. Bounded: 256 KiB per event; heartbeat comments (": hb") keep the connection active and are ignored.
   async streamOnce(turnId, from, onEvent, route = `/api/r9/turns/${turnId}/events`) {
-    const token = JSON.parse(fs.readFileSync(path.join(this.sessionDirectory, 'credentials.json'), 'utf8')).owner;
-    if (typeof token !== 'string' || !token || /[\r\n]/.test(token)) throw Error('INVALID_PRIVATE_CREDENTIAL');
+    const token = this.token('owner');
     let response;
     // Bound silence, not total time. Heartbeats keep long interactive turns alive.
     const idle = new AbortController();
@@ -144,6 +177,10 @@ class ServiceClient {
             if (Buffer.byteLength(block) > 262144) throw Error('TURN_EVENT_TOO_LARGE');
             const line = block.split('\n').find(l => l.startsWith('data:')); if (!line) continue;
             let event; try { event = JSON.parse(line.slice(5)); } catch { throw Error('TURN_EVENT_MALFORMED'); }
+            if (event && typeof event.kind === 'string' && !event.type) {
+              const d = event.data && typeof event.data === 'object' ? event.data : {};
+              event = { ...event, type: event.kind === 'tool_call' ? 'tool' : event.kind, badge: d.name ? String(d.name).slice(0, 8) : undefined, target: d.name || '', text: typeof d.text === 'string' ? d.text : undefined, id: d.id, card: d.card };
+            }
             if (!event || typeof event.type !== 'string' || !Number.isSafeInteger(event.seq)) throw Error('TURN_EVENT_MALFORMED');
             await onEvent(event);
             if (event.type === 'final') return event;
@@ -177,6 +214,11 @@ class ServiceClient {
     const r = await this.r9('/api/r9/usage?cliSession=' + this.sessionId, { signal });
     const d = r.body?.data;
     const n = v => Number.isSafeInteger(v) && v >= 0;
+    if (r.ok && d && [d.inputTokens, d.outputTokens, d.totalTokens].every(n) && d.source !== 'core-durable-receipts') {
+      return { source: 'core-live-usage', scope: 'Core live usage counters', inputTokens: d.inputTokens, outputTokens: d.outputTokens, totalTokens: d.totalTokens,
+        confirmedReceipts: n(d.attempts) ? d.attempts : 0, unknownUsageReceipts: 0, attemptsWithoutUsage: 0, pendingRuns: 0,
+        unknownOutcomeRuns: 0, complete: d.complete === true, byProvider: {}, estimated: false, cost: null };
+    }
     if (!r.ok || r.body?.success !== true || d?.source !== 'core-durable-receipts' || d.cliSession !== this.sessionId || ![d.inputTokens, d.outputTokens, d.totalTokens, d.confirmedReceipts, d.unknownUsageReceipts].every(n)) throw Error('UNRECOGNIZED_USAGE_READBACK');
     return { source: d.source, scope: 'private session (Core durable receipts)', inputTokens: d.inputTokens, outputTokens: d.outputTokens, totalTokens: d.totalTokens,
       confirmedReceipts: d.confirmedReceipts, unknownUsageReceipts: d.unknownUsageReceipts, attemptsWithoutUsage: d.attemptsWithoutUsage, pendingRuns: d.pendingRuns,

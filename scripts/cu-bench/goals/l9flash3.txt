@@ -1,0 +1,23 @@
+TASK L9-EXPORT-2 - the LAST step of the CapCut task: open ONE specific finished project and export it. Everything else is already done. Two previous legs failed on NAVIGATION, not on editing - follow the navigation rules below exactly.
+
+THE ONLY JOB: open project "202611270552" and export it to C:\Users\jrxid\cu-l8l14\work\l9\L9-result.mp4.
+
+Facts (verified from screenshots - trust them):
+- Project "202611270552" is FINISHED except export: timeline = exactly ONE color-bars video segment (total about 00:09-00:10) + ONE orange text segment "DAMAR L9". Do NOT add text, do NOT add media, do NOT trim.
+- WRONG projects exist and a previous leg wasted 80 turns inside one: "202611270226" (timeline 01:17:00, polluted) and a draft whose timeline shows "clip.mp4 00:24:00" (raw untrimmed clip, no text). If the editor you opened does NOT show the project name "202611270552" in its header/title area, it is the WRONG project: press the browser BACK button once, return to the project list, and pick again. NEVER edit or export a wrong project.
+- A preview popup "Tidak dapat melihat. Coba yang lain." may appear over the preview - it does NOT block exporting. Close it if there is an X; otherwise ignore it and go straight to "Ekspor".
+
+NAVIGATION RULES (the previous leg died breaking these):
+- NEVER type anything into the browser address bar. NEVER type a URL. NEVER open the account/profile menu (top-right avatar). NEVER click marketing cards, "Buat baru", AI Studio, or homepage banners.
+- Navigate ONLY by clicking inside the CapCut app: the staged tab opens capcut.com/editor; from there use the in-app back/home icon to reach "Proyek saya" (the project/draft list) if you are not already in the right project.
+- FIRST ACTION: if the Edge window is not full-screen, maximize it (double-click its title bar, or press Win+Up). Dismiss the Edge "Restore pages" bubble by ignoring it (do NOT click "Restore").
+- Work SLOWLY: one click, then observe and confirm the result before the next click.
+
+Sign-in: the browser is Edge with the owner's signed-in CapCut profile (Indonesian UI). If a sign-in dialog appears, "Continue with Google" > pick "Jrx ID" (FIRST account). If Google shows a phone number-match / "verify it's you" step, STOP and reply BLOCKED: google-verification-required. Never right-click.
+
+Steps:
+1. Maximize Edge if needed. Look at the current tab: if the editor already shows project "202611270552" (name in the header) with the finished timeline (total about 00:09-00:10, one video segment + orange "DAMAR L9" text segment), go to step 3.
+2. Otherwise reach the project list ("Proyek saya" / drafts, via the in-app home/back icon - NOT the browser address bar, NOT the public homepage). Find the project card named exactly "202611270552" (color-bars thumbnail) and click it ONCE. Wait for the editor to load, then VERIFY: header name = "202611270552", timeline total about 00:09-00:10, one video segment, one orange text segment "DAMAR L9". If verification fails, browser BACK once and repeat this step.
+3. Quick text-span fix (only if clearly needed): if the orange text segment does not start at 00:00, drag its LEFT edge to 00:00; if it does not reach the end of the video segment, drag its RIGHT edge to the end. At most two drag attempts total - if they fail, leave the text as-is and continue to export anyway.
+4. Export: click "Ekspor" (top-right) > MP4, resolution 640x360 if offered (else keep source) > confirm "Ekspor" > wait for rendering to finish > click "Unduh" (Download). In the browser Save As dialog (separate window titled "Save As") save as C:\Users\jrxid\cu-l8l14\work\l9\L9-result.mp4 (or download normally, then move/rename it to that exact path with File Explorer).
+5. Reply starting with DONE: only when L9-result.mp4 exists at that exact path; state the export settings (resolution/format) and whether a CapCut watermark is visible. If a step is truly impossible, reply BLOCKED: with the exact reason based on what the screenshots actually show - never claim BLOCKED while a workable editor is on screen.

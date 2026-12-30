@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-raise-presence"
+description = "Enables the shell_raise_presence command without any pre-configured scope."
+commands.allow = ["shell_raise_presence"]
+
+[[permission]]
+identifier = "deny-shell-raise-presence"
+description = "Denies the shell_raise_presence command without any pre-configured scope."
+commands.deny = ["shell_raise_presence"]

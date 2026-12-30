@@ -17,11 +17,12 @@
     .bw-url:focus { border-color: var(--gold-imperial); }
     .bw-notice { max-width: 230px; min-width: 0; font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .bw-notice.warn { color: var(--gold-pale); }
-    .bw-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; padding: 0 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
-    .bw-tabs::-webkit-scrollbar { width: 0; height: 0; display: none; }
-    .bw-tab { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 190px; padding: 3px 4px 3px 8px; border-radius: 7px; border: 1px solid var(--panel-border); background: rgba(15, 14, 19, 0.86); color: var(--text-secondary); font-size: 10.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bw-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 0 2px; min-width: 0; max-width: 100%; overflow: visible; }
+    .bw-tab { display: flex; align-items: center; gap: 4px; flex: 1 1 110px; min-width: 64px; max-width: 190px; box-sizing: border-box; padding: 3px 4px 3px 8px; border-radius: 7px; border: 1px solid var(--panel-border); background: rgba(15, 14, 19, 0.86); color: var(--text-secondary); font-size: 10.5px; cursor: pointer; }
     .bw-tab.active { color: var(--gold-pale); border-color: rgba(229, 193, 88, 0.62); background: rgba(38, 32, 18, 0.72); }
-    .bw-tab .bw-x { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 12px; line-height: 1; padding: 0 3px; }
+    .bw-tab .bw-tab-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bw-tab .bw-x { flex: 0 0 auto; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 12px; line-height: 1; padding: 0 3px; }
+    .bw-tabs .bw-btn { flex: 0 0 auto; }
     .bw-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
     .bw-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; border: 1px solid var(--panel-border); border-radius: 10px; overflow: hidden; background: radial-gradient(120% 140% at 20% 0%, rgba(212, 175, 55, 0.08), transparent 55%), linear-gradient(160deg, #0d0d11 0%, #070709 100%); }
     .bw-stage .ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--text-secondary); font-size: 12px; }
@@ -55,11 +56,13 @@
     'use strict';
     const { esc } = window.DamarModuleShell;
     const $ = id => document.getElementById(id);
-    let state = { open: false, url: '', title: '', tabs: [], active: 0, takeover: false, visible: false, lastError: '' };
+    let state = { open: false, url: '', title: '', tabs: [], active: 0, takeover: false, visible: false, panelClosed: false, panelState: 'empty', webviewState: 'none', liveViews: 0, tabsCount: 0, resumeAvailable: false, lastError: '' };
     let panelSent = false;
     let lastPanelSig = '';
     let urlFocused = false;
     let noticeTimer = 0;
+    let closedByUser = false;
+    let autoResumeTried = false;
 
     async function api(path, method, body) {
       const res = await fetch(path, {
@@ -102,7 +105,7 @@
         const r = stageRect();
         const shown = stageEl.getClientRects().length > 0 && r.w > 0 && r.h > 0;
         const hasTabs = Array.isArray(state.tabs) && state.tabs.length > 0;
-        const vis = Boolean(visible) && !document.hidden && panelSent && shown && (Boolean(state.open) || hasTabs);
+        const vis = Boolean(visible) && !document.hidden && panelSent && shown && !state.panelClosed && (Boolean(state.open) || hasTabs);
         const sig = [r.x, r.y, r.w, r.h, vis ? 1 : 0].join(',');
         if (sig === lastPanelSig) return;
         lastPanelSig = sig;
@@ -113,16 +116,20 @@
     function render() {
       const open = Boolean(state.open);
       $('bwTakeover').textContent = state.takeover ? 'Kembalikan ke Damar' : 'Ambil Alih';
-      $('bwTakeover').disabled = !open;
-      $('bwClose').disabled = !open;
+      $('bwTakeover').disabled = !open || Boolean(state.panelClosed);
+      $('bwClose').disabled = !open || Boolean(state.panelClosed);
       if (!urlFocused && state.url) $('bwUrl').value = state.url;
       const tabs = Array.isArray(state.tabs) ? state.tabs : [];
       $('bwTabs').innerHTML = tabs.map((t, i) =>
-        `<span class="bw-tab${i === state.active ? ' active' : ''}" data-i="${i}" title="${esc(t.url)}">${esc(t.title || t.url || ('Tab ' + (i + 1)))}<button class="bw-x" data-close="${i}" title="Tutup tab">&#215;</button></span>`
+        `<span class="bw-tab${i === state.active ? ' active' : ''}" data-i="${i}" title="${esc(t.url)}"><span class="bw-tab-label">${esc(t.title || t.url || ('Tab ' + (i + 1)))}</span><button class="bw-x" data-close="${i}" title="Tutup tab">&#215;</button></span>`
       ).join('') + `<button class="bw-btn" id="bwNewTab" title="Tab baru dari URL di kolom alamat">+ Tab</button>`;
       $('bwPh').style.display = open ? 'none' : 'flex';
-      if (!open) $('bwPhMsg').textContent = (state.lastError ? ('Percobaan terakhir: ' + state.lastError + '. ') : '') +
-        'Masukkan URL atau minta Damar membuka halaman. Halaman tampil langsung di panel ini.';
+      if (!open) {
+        $('bwPhMsg').textContent = state.panelClosed && tabs.length
+          ? `Browser ditutup. Klik Buka untuk memulihkan ${tabs.length} tab yang sama, atau pilih tab lalu Buka.`
+          : (state.lastError ? ('Percobaan terakhir: ' + state.lastError + '. ') : '') +
+            'Masukkan URL atau minta Damar membuka halaman. Halaman tampil langsung di panel ini.';
+      }
     }
 
     async function refresh() {
@@ -131,6 +138,13 @@
       try {
         const next = await api('/api/r9/browser/state');
         if (!panelSent || document.hidden) return;
+        if (!closedByUser && !autoResumeTried && next && next.panelClosed && Array.isArray(next.tabs) && next.tabs.length) {
+          autoResumeTried = true;
+          state = next; render();
+          const resumed = await api('/api/r9/browser/resume', 'POST', {});
+          if (resumed && resumed.open !== undefined) { state = resumed; render(); lastPanelSig = ''; await pushPanel(true); }
+          return;
+        }
         if (next && JSON.stringify(next) !== JSON.stringify(state)) { state = next; render(); }
         await pushPanel(true);
       } catch (e) { lastPanelSig = ''; }
@@ -153,6 +167,8 @@
     function openUrl() {
       const u = $('bwUrl').value.trim();
       if (!u) { setMsg('URL kosong.'); return; }
+      closedByUser = false;
+      autoResumeTried = true;
       setMsg('Membuka ' + u + '...');
       act('open', { url: u }).then(r => {
         if (r && r.open) { setMsg('Halaman dibuka di panel.'); lastPanelSig = ''; pushPanel(true); }
@@ -166,7 +182,7 @@
     $('bwBack').onclick = () => act('back');
     $('bwFwd').onclick = () => act('forward');
     $('bwReload').onclick = () => act('reload');
-    $('bwClose').onclick = () => act('close').then(() => { setMsg('Browser ditutup.'); lastPanelSig = ''; pushPanel(false); });
+    $('bwClose').onclick = () => { closedByUser = true; return act('close').then(() => { setMsg('Browser ditutup. Tab dan sesi tetap tersimpan.'); lastPanelSig = ''; pushPanel(false); }); };
     $('bwTakeover').onclick = () => act(state.takeover ? 'release' : 'takeover').then(() => {
       setMsg(state.takeover ? 'Owner memegang kendali. Klik dan ketik langsung di halaman; sesi dan isian tetap.' : 'Damar kembali memegang kendali.');
     });
@@ -174,6 +190,8 @@
       const cx = e.target.closest('[data-close]');
       if (cx) { e.stopPropagation(); act('tab-close', { index: Number(cx.dataset.close) }).then(() => { lastPanelSig = ''; refresh(); }); return; }
       if (e.target.closest('#bwNewTab')) {
+        closedByUser = false;
+        autoResumeTried = true;
         const u = $('bwUrl').value.trim() || 'https://example.com';
         act('tab-new', { url: u }).then(() => { setMsg('Tab baru dibuka.'); lastPanelSig = ''; refresh(); });
         return;

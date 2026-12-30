@@ -1,0 +1,20 @@
+A Microsoft Edge window is open on this PC at photopea.com (an online photo editor), using an isolated test profile. Your task is a complete photo edit. Work only in that Edge window and in Windows file dialogs that it opens.
+
+IMPORTANT - entering numbers into dialog fields: plain typing into Photopea's small numeric fields is unreliable. For EVERY numeric dialog field (Image Size width/height, Hue, Brightness), use computer_use_act with action "setfield": x/y = the center of the value field, text = the number, commit = "tab". setfield focuses the field, replaces its content, and returns a zoomed read-back image of the field - always check that read-back image and confirm the value is exactly right before clicking the dialog's OK button. If the read-back shows a wrong value, run setfield again. You can also read any small value at any time with computer_use_observe using regionX/regionY/regionW/regionH around it (window-relative coordinates).
+
+Steps, in order:
+1. If Photopea shows an intro, cookie or start dialog, dismiss it. Then open the file C:\Users\jrxid\cu-l5-test\photo\edit-me.png via File > Open (in the file dialog, click the file name field, type the full path, and press Enter).
+2. Crop the image to a 1:1 square, centered: select the Crop tool, set its aspect ratio to 1:1 in the options bar at the top, position the crop over the center of the image, and commit (Enter key or the checkmark in the options bar).
+3. Image > Image Size: set Width to 800 and Height to 800 with setfield (one field at a time; if changing Width auto-changes Height, set Height afterwards and re-check both read-backs), then confirm with OK.
+4. Duplicate the current layer (Layer > Duplicate Layer). Note: several Photoshop keyboard shortcuts (for example Ctrl+J and Ctrl+U) are reserved by Edge itself and never reach Photopea - always use the menus for layer and adjustment operations instead of those shortcuts.
+5. On the duplicated layer, apply Image > Adjustments > Hue/Saturation: set the Hue field to 25 with setfield (commit "tab"), confirm the read-back shows 25, then click OK.
+6. Apply Image > Adjustments > Brightness/Contrast: set the Brightness field to 30 with setfield (commit "tab"), confirm the read-back shows 30, then click OK.
+7. Flip the whole image horizontally (Image > Transform > Flip Horizontal, or the equivalent menu entry the UI actually offers).
+8. Add a text layer: select the Type tool, click on the image, type exactly: DAMAR L5 - then commit the text (Ctrl+Enter or the checkmark in the options bar).
+9. Export twice via File > Export As: first PNG, then JPG. IMPORTANT: after you click Save in Photopea's export dialog, NO Windows save dialog appears - the file downloads automatically into the Downloads folder under the document name (edit-me.png, then edit-me.jpg). That download IS the saved export; the harness collects and verifies the files itself, so do not look for a save dialog, do not type any path, and do not rename anything. After both exports have downloaded, the core task is complete.
+
+STRETCH (attempt only after both exports are done; if a stretch step defeats you, say so in your final summary and stop):
+S1. Soft glow: duplicate the top image layer once more, apply Filter > Blur > Gaussian Blur at about 3 px, and set that layer's opacity to about 60 percent in the Layers panel.
+S2. Vignette: add a new layer, fill it with a radial gradient that is transparent in the center and black at the corners (Gradient tool, radial style, black-to-transparent preset), then re-export the PNG the same way as step 9.
+
+Rules: observe before acting; use the exact window titles from the observe results; one tool call per reply; if a menu or dialog is not visible, observe again instead of guessing coordinates. When everything is done, reply with a plain-text message starting with DONE: followed by a per-step summary of what you actually completed, including any step you could not complete and why.

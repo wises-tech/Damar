@@ -1,0 +1,17 @@
+TASK L9 - trim a short video in the CapCut web editor (capcut.com) and export it.
+
+The browser opens directly at the CapCut editor (capcut.com/editor) in the owner's signed-in browser profile. If a sign-in dialog appears ("Welcome to CapCut"), click "Continue with Google" and in the Google account chooser pick the account named "Jrx ID" (the FIRST account listed). Never pick any other account, never type a password. If Google shows a verification step that needs the owner's phone (a number-match or "verify it's you" prompt you cannot complete from this PC), STOP immediately and reply BLOCKED: google-verification-required.
+
+Stay inside the editor. Do NOT click marketing links, "AI Studio" / "Studio Video" promos, template offers, the ChatGPT-plugin page, or any landing-page cards. If you land on a marketing page, go back to capcut.com/editor. Dismiss upsell/premium popups with their X or "Maybe later".
+
+The file to edit is C:\Users\jrxid\cu-l8l14\templates\l9\clip.mp4 (24 seconds, 640x360).
+
+Steps:
+1. In the editor, if no project is open, create a new project ("Create new" / the + button).
+2. Upload / import clip.mp4 from the path above (the Upload / "+" area in the editor, then the Windows file dialog - it is a separate window titled "Open"). Wait for the upload to finish, then add the clip to the timeline.
+3. Trim the clip so only the segment from 5.0s to 15.0s remains (10 seconds): split at 5s and at 15s and delete the head and tail parts, or drag the clip's edges - use whichever the editor offers. Zoom the timeline if needed to place the playhead precisely.
+4. Add a text overlay: use the Text tool, add the text DAMAR L9, position it anywhere readable, and make it span the whole trimmed clip.
+5. Export the video (Export button; choose MP4, keep the source resolution 640x360 if offered) and download the result. Save the downloaded file as C:\Users\jrxid\cu-l8l14\work\l9\L9-result.mp4 (in the browser's Save As dialog or by moving the download afterwards - the Save As dialog is a separate window).
+6. Note in your final summary: the export settings you used (resolution, format) and whether the exported video shows a CapCut watermark anywhere.
+
+Reply DONE only when L9-result.mp4 exists at the path above. If the editor cannot load, requires payment for export, or blocks you, reply BLOCKED with the exact on-screen reason.

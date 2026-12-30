@@ -1,0 +1,3 @@
+# W6 handoff — Dashboard visual requirements
+
+Implement the secondary information-centric control plane using the W2 IA and W3 component language. Provide overview, entity, list/table, inspector, timeline, graph, status, mission, approval drawer, notification center, and forensic patterns. NORMAL is concise and actionable; POWER exposes routing/device/provider/capability evidence; FORENSIC exposes IDs, timestamps, provenance, authority, verification, audit, and safe raw evidence. Responsive behavior is wide multi-pane, medium two-pane, narrow single-pane/drawer. Dashboard is never a canonical owner and closure does not stop Damar.

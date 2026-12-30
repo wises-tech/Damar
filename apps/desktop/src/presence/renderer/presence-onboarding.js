@@ -38,6 +38,11 @@
       noteOpenai: 'Tidak ada login pihak ketiga. Pakai kunci API.',
       noteAnthropic: 'Login Claude.ai dilarang untuk aplikasi pihak ketiga. Pakai kunci API.',
       noteAntigravity: 'Belum bisa dihubungkan: tidak ada login pihak ketiga dan tidak ada endpoint kunci API resmi.',
+      noteClaudeCode: 'Tempel kode: login di browser, lalu tempel kode yang ditampilkan ke kolom kode di bawah. Bukan callback otomatis.',
+      noteGlm: 'Tidak ada login OAuth. Isi API key GLM secara manual.',
+      fillApiKey: 'Isi API key', pasteCode: 'Tempel kode',
+      claudeWaiting: 'Selesaikan login Claude di browser, lalu tempel kodenya ke kolom API key di bawah dan tekan Enter.',
+      limitedBadge: 'Terbatas', connectedBadge: 'Terhubung',
       endpointPlaceholder: 'https://… /v1', apiKeyPlaceholder: 'API key',
       connecting: 'Menghubungi endpoint…',
       connectedDisclosure: 'Terhubung. Aku memakai {model}, model paling mampu yang menjawab cukup cepat di endpoint ini.',
@@ -87,6 +92,11 @@
       noteOpenai: 'No third-party login. Use an API key.',
       noteAnthropic: 'Claude.ai login is prohibited for third-party apps. Use an API key.',
       noteAntigravity: 'Cannot be connected yet: no third-party login and no official API-key endpoint.',
+      noteClaudeCode: 'Paste code: sign in in the browser, then paste the code it shows into the code field below. No automatic callback.',
+      noteGlm: 'No OAuth login. Enter a GLM API key manually.',
+      fillApiKey: 'Enter API key', pasteCode: 'Paste code',
+      claudeWaiting: 'Finish the Claude sign-in in the browser, then paste its code into the API key field below and press Enter.',
+      limitedBadge: 'Limited', connectedBadge: 'Connected',
       endpointPlaceholder: 'https://… /v1', apiKeyPlaceholder: 'API key',
       connecting: 'Contacting the endpoint…',
       connectedDisclosure: 'Connected. I am using {model}, the most capable model that answered fast enough on this endpoint.',
@@ -267,8 +277,8 @@
     .dob2-sumrow { font-size: clamp(17px, 1.7vw, 22px); font-weight: 300; color: #f7f1e3; }
     .dob2-sumrow span { color: rgba(240,232,214,.45); font-size: .72em; letter-spacing: .14em; text-transform: uppercase; margin-right: 12px; }
     .dob2-picker { width: min(640px, 92vw); max-height: 32vh; overflow-y: auto; margin-top: 20px;
-      display: flex; flex-direction: column; align-items: stretch; scrollbar-width: none; }
-    .dob2-picker::-webkit-scrollbar { display: none; }
+      display: flex; flex-direction: column; align-items: stretch; scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.45) rgba(8,8,11,.55); }
+    .dob2-picker::-webkit-scrollbar { width:5px; height:5px; } .dob2-picker::-webkit-scrollbar-track { background:rgba(8,8,11,.55); } .dob2-picker::-webkit-scrollbar-thumb { background:rgba(212,175,55,.45); border-radius:4px; } .dob2-picker::-webkit-scrollbar-button { display:none; width:0; height:0; }
     .dob2-pgroup { margin: 12px 0 2px; font-size: 11px; font-weight: 400; letter-spacing: .22em;
       text-transform: uppercase; color: rgba(240,232,214,.38); text-align: left; }
     .dob2-prisk { font-size: 12.5px; font-weight: 300; line-height: 1.5; color: rgba(250,214,150,.72);
@@ -411,7 +421,18 @@
       };
     };
     els.baseUrl.addEventListener('input', mk('endpoint'));
-    els.apiKey.addEventListener('input', mk('key'));
+    els.apiKey.addEventListener('input', ev => {
+      if (pendingPasteCodeProvider) {
+        if (ev && (ev.inputType === 'insertFromPaste' || ev.inputType === 'insertFromDrop')) {
+          setTimeout(finishPasteCode, 60);
+        }
+        return;
+      }
+      mk('key')(ev);
+    });
+    els.apiKey.addEventListener('keydown', ev => {
+      if (pendingPasteCodeProvider && ev.key === 'Enter') finishPasteCode();
+    });
   }
   function maybeConnect() {
     if (connState === 'connecting' || connState === 'connected' || connState === 'hero') return;
@@ -431,19 +452,28 @@
   }
   async function loadPicker() {
     if (!desktop.providerPicker) return;
-    try { pickerData = await desktop.providerPicker(); } catch { pickerData = null; }
+    try {
+      const r = await desktop.providerPicker();
+      // Bridge contract is {ok, data}: the registry (presets, one_click,
+      // limited, providers) lives under .data, not on the envelope.
+      pickerData = (r && r.data) || r || null;
+      if (pickerData && pickerData.ok === undefined
+          && (pickerData.presets || pickerData.one_click)) pickerData.ok = true;
+    } catch { pickerData = null; }
     renderPicker();
   }
   function renderPicker() {
     const host = els.picker; if (!host) return;
-    if (!pickerData?.ok) { host.innerHTML = ''; return; }
+    if (!pickerData?.ok && !pickerData?.presets && !pickerData?.one_click) { host.innerHTML = ''; return; }
     const presets = pickerData.presets || [];
-    const connected = new Set((pickerData.providers || []).map(p => p.id));
+    const oneClick = pickerData.one_click || pickerData.connections || [];
+    const limited = pickerData.limited || [];
+    const connected = new Set((pickerData.providers || []).filter(p => p.connected !== false).map(p => p.id));
     const clean = v => String(v ?? '').replace(/</g, '');
-    const row = (x, note, badge, fn, isStatic) => {
+    const row = (x, note, badge, fn, isStatic, actionLabel) => {
       const d = document.createElement('div');
       d.className = 'dob2-prow' + (isStatic ? ' static' : '') + (selectedProvider === x.id ? ' sel' : '');
-      d.innerHTML = `${ppTile(x.label, x.id)}<span><span class="dob2-pname">${clean(x.label)}</span><br><span class="dob2-pnote">${clean(note || '')}</span></span>${badge ? `<span class="dob2-pbadge">${clean(badge)}</span>` : ''}`;
+      d.innerHTML = `${ppTile(x.label, x.id)}<span><span class="dob2-pname">${clean(x.label)}</span><br><span class="dob2-pnote">${clean(note || '')}</span></span>${badge ? `<span class="dob2-pbadge">${clean(badge)}</span>` : ''}${actionLabel ? `<button type="button" class="dob2-pbadge" style="background:none;border:1px solid rgba(212,175,55,.5);border-radius:8px;padding:3px 9px;cursor:pointer;font:inherit">${clean(actionLabel)}</button>` : ''}`;
       if (fn) d.addEventListener('click', fn);
       return d;
     };
@@ -451,15 +481,33 @@
     host.innerHTML = '';
     host.appendChild(group(C().pickerLogin));
     const risk = document.createElement('div'); risk.className = 'dob2-prisk'; risk.textContent = C().pickerRisk; host.appendChild(risk);
-    const oa = pickerData.oauth;
-    host.appendChild(row({ id: 'openrouter', label: 'OpenRouter' }, C().oauthNote + (oa?.label ? ' · ' + oa.label : ''), oa?.status === 'connected' ? 'Terhubung' : '', () => startOAuth()));
-    host.appendChild(row({ id: 'openai', label: 'OpenAI' }, C().noteOpenai, '', () => choosePreset('openai')));
-    host.appendChild(row({ id: 'anthropic', label: 'Anthropic' }, C().noteAnthropic, '', () => choosePreset('anthropic')));
-    host.appendChild(row({ id: 'antigravity', label: 'Antigravity' }, C().noteAntigravity, '', null, true));
+    const oa = (pickerData.oauth && pickerData.oauth.id === 'openrouter')
+      ? pickerData.oauth : oneClick.find(p => p.id === 'openrouter');
+    host.appendChild(row({ id: 'openrouter', label: 'OpenRouter' },
+      C().oauthNote + (oa?.identity?.label ? ' · ' + oa.identity.label : ''),
+      oa?.connected || oa?.status === 'connected' ? C().connectedBadge : '',
+      () => startOAuth('openrouter')));
+    const claude = oneClick.find(p => p.id === 'claude');
+    host.appendChild(row({ id: 'claude', label: (claude?.label || 'Claude') + ' · ' + C().pasteCode },
+      C().noteClaudeCode,
+      claude?.connected || claude?.status === 'connected' ? C().connectedBadge : C().pasteCode,
+      () => startOAuth('claude')));
+    host.appendChild(row({ id: 'openai', label: 'OpenAI' }, C().noteOpenai, '', () => choosePreset('openai'), false, C().fillApiKey));
+    host.appendChild(row({ id: 'anthropic', label: 'Anthropic' }, C().noteAnthropic, '', () => choosePreset('anthropic'), false, C().fillApiKey));
+    // Limited providers stay visible with the real reason from Core,
+    // never as a login button that cannot work.
+    const limitedRows = limited.length ? limited
+      : [{ id: 'antigravity', label: 'Antigravity', limitation: C().noteAntigravity }];
+    for (const lim of limitedRows) {
+      host.appendChild(row({ id: lim.id, label: lim.label || lim.id },
+        lim.limitation || lim.reason || C().noteAntigravity, C().limitedBadge, null, true));
+    }
     const apiPresets = presets.filter(x => x.keyRequired !== false && x.id !== 'custom' && !connected.has(x.id));
     if (apiPresets.length) {
       host.appendChild(group(C().pickerApi));
-      apiPresets.forEach(x => host.appendChild(row(x, x.baseUrl, '', () => choosePreset(x.id))));
+      apiPresets.forEach(x => host.appendChild(row(x,
+        x.id === 'glm' ? C().noteGlm + ' ' + (x.baseUrl || '') : x.baseUrl,
+        '', () => choosePreset(x.id), false, C().fillApiKey)));
     }
     const locals = presets.filter(x => x.keyRequired === false && !connected.has(x.id));
     if (locals.length) {
@@ -485,22 +533,60 @@
     renderPicker();
     startConnectWith(x.id, x.baseUrl || '', '', C().localChosen.replace('{label}', x.label));
   }
-  async function startOAuth() {
+  let pendingPasteCodeProvider = null;
+  async function startOAuth(provider) {
+    // Provider is always explicit: oauthStart()/oauthWait() with no
+    // provider polls an empty id and can never succeed.
+    const pid = provider || 'openrouter';
     if (!desktop.oauthStart || !desktop.oauthWait) return;
     if (connState === 'connecting' || connState === 'connected' || connState === 'hero') return;
     if (connState === 'failed') clearFailure();
     connState = 'connecting'; phase = 'connect';
+    selectedProvider = pid;
     setStatus(C().oauthOpening);
     orb.set('damarIsSpeaking', true); orb.set('pulseWave', 0.75);
     setBottomLink('', false);
     let s;
-    try { s = await desktop.oauthStart(); } catch (e) { s = { ok: false, error: e?.message || 'OAUTH_START_FAILED' }; }
-    if (!s?.ok) { handleConnectResult({ ok: false, error: s?.error || 'OAUTH_START_FAILED' }); return; }
+    try { s = await desktop.oauthStart(pid); } catch (e) { s = { ok: false, error: e?.message || 'OAUTH_START_FAILED' }; }
+    if (!s?.ok) { handleConnectResult({ ok: false, error: s?.error || s?.data?.reason || 'OAUTH_START_FAILED' }); return; }
+    const started = s.data || s;
+    if (pid === 'claude' || started.flow === 'manual-code') {
+      // Claude has no automatic callback: the browser shows a code the
+      // owner pastes here. Reuse the key field as the code field and
+      // finish through oauthExchange on Enter / paste-settle.
+      pendingPasteCodeProvider = pid;
+      connState = 'editing';
+      els.apiKey.readOnly = false; els.apiKey.value = '';
+      els.apiKey.placeholder = C().pasteCode;
+      setStatus(C().claudeWaiting);
+      orb.set('damarIsSpeaking', false);
+      try { els.apiKey.focus(); } catch {}
+      return;
+    }
     setStatus(C().oauthWaiting);
     let r;
-    try { r = await desktop.oauthWait(); } catch (e) { r = { ok: false, error: e?.message || 'OAUTH_WAIT_FAILED' }; }
+    try { r = await desktop.oauthWait(pid); } catch (e) { r = { ok: false, error: e?.message || 'OAUTH_WAIT_FAILED' }; }
     els.apiKey.value = '';
-    handleConnectResult(r);
+    const entry = (r && r.data) || r;
+    handleConnectResult(r?.ok
+      ? { ok: true, model: (entry?.models && entry.models[0]) || entry?.model || pid, probeUnavailable: !(entry?.models && entry.models[0]) }
+      : r);
+  }
+  async function finishPasteCode() {
+    const pid = pendingPasteCodeProvider;
+    const code = els.apiKey.value.trim();
+    if (!pid || !code || !desktop.oauthExchange) return;
+    pendingPasteCodeProvider = null;
+    connState = 'connecting';
+    setStatus(C().connecting);
+    let r;
+    try { r = await desktop.oauthExchange(pid, code); } catch (e) { r = { ok: false, error: e?.message || 'OAUTH_EXCHANGE_FAILED' }; }
+    els.apiKey.value = '';
+    els.apiKey.placeholder = C().apiKeyPlaceholder;
+    const entry = (r && r.data) || r;
+    handleConnectResult(r?.ok
+      ? { ok: true, model: (entry?.models && entry.models[0]) || entry?.model || pid, probeUnavailable: !(entry?.models && entry.models[0]) }
+      : r);
   }
   // The fields carry a preset's endpoint after a pick; if the Owner edited the endpoint by hand the
   // manual route ('custom') owns the attempt again.

@@ -1,9 +1,6 @@
 //! Offline replay on scalar timings only. There is no input execution in the simulator.
 use super::*;
 
-fn enabled(dir: &Path) -> bool {
-    !dir.join("dnoi-disabled").try_exists().unwrap_or(true)
-}
 fn skill_id(key: &str) -> String {
     format!("learned-desktop-{key}")
 }
@@ -120,9 +117,6 @@ fn latest(state: &State) -> u64 {
         .unwrap_or(0)
 }
 pub(crate) fn train(dir: &Path) -> Result<(), String> {
-    if !enabled(dir) {
-        return Ok(());
-    }
     let snapshot = load(dir)?;
     let seq = latest(&snapshot);
     if seq == 0 || snapshot.desktop["through"] == seq {
@@ -161,9 +155,6 @@ pub(super) fn interval(state: &State, key: &str) -> Option<u64> {
     (!crate::cap_is_disabled("skills", &skill_id(key))).then_some(p)
 }
 pub(crate) fn catalog(dir: &Path) -> Vec<Value> {
-    if !enabled(dir) {
-        return vec![];
-    }
     let Ok(s) = load(dir) else { return vec![] };
     s.desktop["decisions"].as_object().into_iter().flat_map(|m|m.keys()).filter_map(|k|{
  let p=interval(&s,k)?;
@@ -171,9 +162,6 @@ pub(crate) fn catalog(dir: &Path) -> Vec<Value> {
  }).collect()
 }
 pub(crate) fn report(dir: &Path) -> String {
-    if !enabled(dir) {
-        return "DNOI dinonaktifkan. Latihan dan pemakaian skill desktop berhenti.".into();
-    }
     if train(dir).is_err() {
         return "Riwayat latihan tidak tersedia.".into();
     }
@@ -212,9 +200,9 @@ pub(crate) fn spawn() {
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
         let dir = crate::data_dir();
-        if !enabled(&dir) || crate::cognition_v5::guard(&dir, None).is_err() {
+        let Ok(epoch) = crate::cognition_v5::guard(&dir, None) else {
             continue;
-        }
+        };
         let idle = crate::turns()
             .try_lock()
             .map(|ts| {
@@ -224,6 +212,15 @@ pub(crate) fn spawn() {
             .unwrap_or(false);
         if idle {
             let _ = train(&dir);
+            let _ = crate::simbion::continual::settle_pending();
+            let _ = crate::simbion::continual::werkudara::idle(epoch);
+            if let Err(e) = crate::simbion::continual::autonomy::idle(epoch) {
+                if e.to_string() != "BUSY" {
+                    eprintln!("DNOI: latihan latar tertunda, akan diperiksa saat idle.");
+                }
+            }
+            #[cfg(not(test))]
+            let _ = crate::simbion::continual::world::tick(epoch);
         }
     });
 }

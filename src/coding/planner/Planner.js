@@ -5,7 +5,7 @@ const bugMemory = require("../memory/bugMemory");
  * through it, and every call must pass authority first.
  */
 function codingRuntime() {
-    return require("../manager/bootstrap").getCodingCapabilityRuntime();
+    return require("../../manager/bootstrap").getCodingCapabilityRuntime();
 }
 
 const isDenial = (v) => Boolean(v && typeof v === "object" && v.denied === true);

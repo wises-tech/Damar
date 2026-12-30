@@ -1,0 +1,12 @@
+{
+  "schema_version":"uix-w3.notification-visual.v1",
+  "levels":[
+    {"urgency":"SILENT","placement":"inbox/history only","duration":"persistent until retention policy","sound_voice":false,"ack_required":false,"escalation":false},
+    {"urgency":"PASSIVE","placement":"ambient badge/inbox","duration":"until read or retention","sound_voice":false,"ack_required":false,"escalation":"policy only"},
+    {"urgency":"NORMAL","placement":"surface notification region and inbox","duration":"temporary with inbox persistence","sound_voice":"user/policy setting","ack_required":false,"escalation":false},
+    {"urgency":"IMPORTANT","placement":"visible banner/presence expansion and inbox","duration":"persistent until acknowledge","sound_voice":"policy-permitted","ack_required":true,"escalation":"policy-permitted cross-surface"},
+    {"urgency":"URGENT","placement":"interrupting alert on available permitted surface","duration":"persistent until acknowledge/resolve","sound_voice":"policy-permitted","ack_required":true,"escalation":"policy and quiet-hours rules"},
+    {"urgency":"CRITICAL","placement":"critical alert surface with security/severity treatment","duration":"persistent until policy resolution","sound_voice":"policy-permitted emergency cue","ack_required":true,"escalation":"policy-permitted; privacy/redaction enforced"}
+  ],
+  "truth_rules":["notification is delivery projection of a source event","delivery never means completion","acknowledgement never means authority","target surfaces, redaction, and escalation are policy-controlled","same notification_id and source_event_id remain continuous across surfaces"]
+}

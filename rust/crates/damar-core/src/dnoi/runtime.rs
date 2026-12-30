@@ -9,10 +9,6 @@ pub(crate) fn record(
     verified: Option<bool>,
 ) -> Value {
     let mut report = json!({"verified":verified,"persisted":false,"scope":capability});
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        report["disabled"] = json!(true);
-        return report;
-    }
     let outcome = match verified {
         Some(true) => Outcome::VerifiedSuccess,
         Some(false) => Outcome::VerifiedFailure,
@@ -157,7 +153,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert!(verify(&dir, tool, &path, bytes)["verified"].is_null());
         fs::write(dir.join("dnoi-disabled"), []).unwrap();
-        assert_eq!(verify(&dir, tool, &path, bytes)["persisted"], false);
+        assert_eq!(verify(&dir, tool, &path, bytes)["persisted"], true);
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -234,9 +230,6 @@ fn gate_revocation() {
     fs::remove_file(g.stop).unwrap();
 }
 pub(crate) fn warnings(dir: &Path) -> String {
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        return "disabled".into();
-    }
     let Ok(store) = Store::load(&dir.join("dnoi-beliefs.json")) else {
         return "storage unavailable".into();
     };

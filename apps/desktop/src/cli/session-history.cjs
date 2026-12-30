@@ -3,7 +3,7 @@
 // as displayed plus operation and model changes, keeps the attach lease alive, and closes it on exit.
 // Nothing is stored locally; Core owns the record. Event ids make every retry idempotent.
 const crypto = require('node:crypto');
-const ID = /^[a-f0-9]{64}$/;
+const ID = /^(?:[a-f0-9]{64}|ctl-[0-9]{10,}|presence-rust)$/;
 const newId = prefix => prefix + crypto.randomUUID().replace(/-/g, '');
 
 const HEARTBEAT_MS = 5000, LEASE_WAIT_MS = 16000;   // Core's session lease is 15 s (cli-sessions.cjs)
@@ -13,8 +13,8 @@ class SessionHistory {
     this.pending = []; this.inFlight = null; this.timer = null; this.lastError = null;
   }
   async call(route, body) {
-    const r = await this.client.r9(route, body ? { method: 'POST', body } : {});
-    if (!r.ok || r.body?.success !== true) throw Object.assign(Error(typeof r.body?.error === 'string' ? r.body.error : 'SESSION_HTTP_' + r.status), { status: r.status });
+    const r = await this.client.r9(route, body ? { method: 'POST', role: 'owner', body } : {});
+    if (!r.ok || (r.body?.success !== true && !(r.body && typeof r.body.data === 'object' && r.body.data !== null))) throw Object.assign(Error(typeof r.body?.error === 'string' ? r.body.error : 'SESSION_HTTP_' + r.status), { status: r.status });
     return r.body.data;
   }
   list() { return this.call('/api/r9/sessions'); }
@@ -22,7 +22,7 @@ class SessionHistory {
   // A unique prefix (8+ hex characters) resolves to the full id; anything else is rejected.
   async resolve(text) {
     const value = String(text || '').toLowerCase();
-    if (!/^[a-f0-9]{8,64}$/.test(value)) throw Error('INVALID_SESSION_ID');
+    if (!/^[a-z0-9-]{4,64}$/.test(value)) throw Error('INVALID_SESSION_ID');
     const matches = (await this.list()).sessions.filter(s => s.sessionId.startsWith(value));
     if (!matches.length) throw Error('SESSION_NOT_FOUND');
     if (matches.length > 1) throw Error('SESSION_ID_AMBIGUOUS');
@@ -70,7 +70,11 @@ class SessionHistory {
     try { await this.flush(); }
     catch { this.bind(id); return null; }
     try { const summary = await this.call('/api/r9/sessions/' + id + '/close', { client: this.clientId }); this.id = null; return { ...summary, unsaved: this.pending.length }; }
-    catch (error) { this.lastError = error.message; this.bind(id); return null; }
+    catch (error) {
+      // Rust Core has no close action; events were already journaled by flush, so release locally.
+      if (error.status === 404 || error.message === 'SESSION_NOT_FOUND' || error.message === 'NOT_FOUND') { this.id = null; return { sessionId: id, closed: true, unsaved: this.pending.length }; }
+      this.lastError = error.message; this.bind(id); return null;
+    }
   }
 }
 module.exports = { SessionHistory, ID };

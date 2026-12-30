@@ -43,7 +43,7 @@ const os = require("node:os");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { execFile } = require("node:child_process");
+const { execText } = require("../utils/systemExec");
 
 const PATROL_CADENCE = Object.freeze({
     sistemMs: 15 * 60_000,
@@ -156,15 +156,6 @@ function assessSistem(ev) {
     const diskPart = typeof ev.diskFreePct === "number" ? `, disk bebas ${ev.diskFreeGB} GB (${ev.diskFreePct}%)` : "";
     const summary = `Berkala: host ${ev.hostname}, uptime ${formatUptime(ev.uptimeHostSec)}, memori bebas ${ev.memFreePct}%${diskPart}, ${ev.processCount ?? "-"} proses berjalan. ${top ? top.text : "Kondisi sistem normal."}`;
     return { findings: findings.slice(0, 12), summary: summary.slice(0, 300) };
-}
-
-function execText(file, args, timeoutMs = 12_000) {
-    return new Promise((resolve, reject) => {
-        execFile(file, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-            if (err) reject(err);
-            else resolve(String(stdout || ""));
-        });
-    });
 }
 
 async function gatherJaringan() {

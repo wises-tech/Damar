@@ -35,7 +35,22 @@ async function run(input, dir) {
   const normalized = q.normalizeKind(input.kind, '') || q.normalizeKind('', input.kind);
   if (!normalized) return {error:'MATA_DEWA_KIND_UNKNOWN'};
   const place = String(input.place || '').trim();
-  const resolved = q.resolvePlace({place});
+  let resolved = q.resolvePlace({place});
+  const cacheFile = path.join(dir, 'mata-geocode-cache.json');
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch (_) {}
+  const cacheKey = q.norm(place);
+  if (place && cache[cacheKey]?.lat && cache[cacheKey]?.lon) resolved = cache[cacheKey];
+  else if (place) {
+    const online = await q.resolvePlaceOnline({place});
+    if (online) {
+      resolved = online;
+      if (online.via && online.via.includes('OpenStreetMap')) {
+        cache[cacheKey] = online;
+        try { fs.writeFileSync(cacheFile, JSON.stringify(cache)); } catch (_) {}
+      }
+    }
+  }
   if (place && !resolved) return {error:'MATA_DEWA_PLACE_UNKNOWN'};
   if (!resolved && !cfg.areas?.length) return {error:'MATA_DEWA_PLACE_REQUIRED'};
   const keyStore = require('./core-host/key-store.cjs').createKeyStore({
@@ -45,8 +60,8 @@ async function run(input, dir) {
     settings:{mataDewa:()=>({mataDewa:cfg})}, keyStore,
     cacheFile:path.join(dir,'mata-dewa-agent-cache.json'), timeoutMs:7500
   });
-  const answer = await organ.query({kind:normalized,place,limit:5},'requester');
-  return {...answer,locationSource:resolved?.via || 'area konfigurasi'};
+  const answer = await organ.query({kind:normalized,place,limit:normalized==='cctv'?12:5,resolvedPlace:resolved},'requester');
+  return {...answer,locationSource:resolved?.via || 'area konfigurasi',locationSourceUrl:resolved?.sourceUrl || null};
 }
 if (require.main === module) {
   Promise.resolve().then(()=>run(JSON.parse(fs.readFileSync(0,'utf8')),process.argv[2]))

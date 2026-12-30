@@ -26,6 +26,32 @@ impl Cursor {
 pub(super) struct Watch {
     #[cfg(target_os = "linux")]
     fd: File,
+    #[cfg(not(target_os = "linux"))]
+    app: String,
+    #[cfg(not(target_os = "linux"))]
+    stamp: String,
+}
+/// Portable freshness stamp: metadata (len + mtime) of every pinned source
+/// file. Used where inotify is unavailable (Windows, macOS).
+#[cfg(not(target_os = "linux"))]
+fn source_stamp(app: &str) -> Result<String> {
+    let root = scoped(&workspace_root(), SOURCE)?;
+    let mut parts = Vec::new();
+    for name in describe(app)?.0 {
+        let file = root.join(name);
+        let meta = file.symlink_metadata().map_err(|_| "UNSAFE_INPUT")?;
+        if !meta.is_file() {
+            return Err("UNSAFE_INPUT".into());
+        }
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        parts.push(format!("{name}:{}:{mtime}", meta.len()));
+    }
+    Ok(hash(parts.join("|").as_bytes()))
 }
 impl Watch {
     pub(super) fn open(app: &str) -> Result<Self> {
@@ -65,8 +91,10 @@ impl Watch {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = app;
-            Ok(Self {})
+            Ok(Self {
+                app: app.to_string(),
+                stamp: source_stamp(app)?,
+            })
         }
     }
     pub(super) fn check(&self) -> Result<()> {
@@ -76,6 +104,12 @@ impl Watch {
             match (&self.fd).read(&mut buffer) {
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
                 _ => return Err("STALE".into()),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            if source_stamp(&self.app)? != self.stamp {
+                return Err("STALE".into());
             }
         }
         Ok(())

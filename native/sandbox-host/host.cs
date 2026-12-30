@@ -241,6 +241,12 @@ namespace DamarSandboxHost
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern IntPtr GetProcessWindowStation();
 
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetUserObjectInformationW(
+            IntPtr hObj, int nIndex, StringBuilder pvInfo,
+            uint nLength, out uint lpnLengthNeeded);
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetProcessWindowStation(IntPtr hWinSta);
@@ -1288,14 +1294,41 @@ namespace DamarSandboxHost
             return sb.ToString();
         }
 
+        // Reads the actual name of a window station handle (UOI_NAME = 2).
+        // Needed because an unnamed station gets a system-generated name.
+        private static string StationName(IntPtr hWinSta)
+        {
+            try
+            {
+                var sb = new StringBuilder(256);
+                uint needed;
+                if (!Native.GetUserObjectInformationW(hWinSta, 2, sb,
+                        (uint)(sb.Capacity * 2), out needed))
+                {
+                    return null;
+                }
+                return sb.ToString();
+            }
+            catch { return null; }
+        }
+
         // Creates (or re-opens) the private station + its single "Default"
         // desktop and grants ONLY the package SID access to them. The caller must
         // keep both handles open for the child's lifetime: a window station is
         // destroyed when its last handle closes.
+        //
+        // `actualStaName` is the real station name to use in lpDesktop. On
+        // Windows 11 24H2+ only Administrators may create a NAMED window
+        // station (CreateWindowStationW returns ERROR_ACCESS_DENIED for a
+        // UAC-filtered standard user). In that case we fall back to an unnamed
+        // station (lpwinsta = NULL), which is always allowed, is created with
+        // the same restrictive DACL, and is still off the interactive desktop.
         private static bool CreatePrivateStation(string staName, IntPtr sid,
-            out IntPtr hWinSta, out IntPtr hDesk, out IntPtr hPrevWinSta)
+            out IntPtr hWinSta, out IntPtr hDesk, out IntPtr hPrevWinSta,
+            out string actualStaName)
         {
             hWinSta = IntPtr.Zero; hDesk = IntPtr.Zero; hPrevWinSta = IntPtr.Zero;
+            actualStaName = staName;
             IntPtr pSd = IntPtr.Zero;
             try
             {
@@ -1321,8 +1354,29 @@ namespace DamarSandboxHost
                 hWinSta = Native.CreateWindowStationW(staName, 0, Native.WINSTA_ALL_ACCESS, ref sa);
                 if (hWinSta == IntPtr.Zero)
                 {
-                    Console.Error.WriteLine("SANDBOXHOST winsta-create err=" + Marshal.GetLastWin32Error());
-                    return false;
+                    int createErr = Marshal.GetLastWin32Error();
+                    // ERROR_ACCESS_DENIED (5): non-admin cannot name a station.
+                    // Fall back to an unnamed station and read its generated name.
+                    if (createErr == 5)
+                    {
+                        hWinSta = Native.CreateWindowStationW(
+                            null, 0, Native.WINSTA_ALL_ACCESS, ref sa);
+                        if (hWinSta != IntPtr.Zero)
+                        {
+                            actualStaName = StationName(hWinSta) ?? staName;
+                        }
+                        else
+                        {
+                            Console.Error.WriteLine("SANDBOXHOST winsta-create err="
+                                + Marshal.GetLastWin32Error());
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine("SANDBOXHOST winsta-create err=" + createErr);
+                        return false;
+                    }
                 }
                 // A desktop is always created in the CALLING THREAD's window
                 // station, so attach to the private station, create the desktop,
@@ -1484,13 +1538,15 @@ namespace DamarSandboxHost
             if (!o.Plain)
             {
                 string staName = SandboxStationName(o.AppContainer);
-                if (!CreatePrivateStation(staName, sid, out hWinSta, out hDesk, out hPrevWinSta))
+                string actualStaName;
+                if (!CreatePrivateStation(staName, sid,
+                        out hWinSta, out hDesk, out hPrevWinSta, out actualStaName))
                 {
                     ClosePrivateStation(hWinSta, hDesk, hPrevWinSta);
                     Console.Error.WriteLine("SANDBOXHOST winsta-failed");
                     return 102;
                 }
-                si.StartupInfo.lpDesktop = staName + "\\Default";
+                si.StartupInfo.lpDesktop = actualStaName + "\\Default";
             }
 
             if (!o.Plain)

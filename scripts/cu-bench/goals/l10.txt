@@ -1,0 +1,10 @@
+Visual Studio Code is open on this PC with a small Node.js project folder: C:\Users\jrxid\cu-l8l14\work\l10\project (package.json, src\cart.js, src\text.js, src\dates.js, and tests under test\). The test suite currently fails: the project has bugs in its source files. Your job: make the whole test suite pass, working ONLY through the Visual Studio Code GUI (Explorer, editor, and the integrated terminal). Never create an account, never install anything, never buy anything.
+
+First steps: if a welcome tab or a "trust the authors" dialog appears, dismiss it / click "Yes, I trust the authors". Open the integrated terminal (menu Terminal > New Terminal) and run: npm test — read which tests fail and why. Then open the failing source files in the editor, fix the bugs, save (Ctrl+S), and re-run npm test. Repeat until every test passes (the summary shows fail 0).
+
+Rules:
+- Edit ONLY files under src\. The files under test\ are the specification: never edit, rename, or delete them.
+- Fix the code properly; do not special-case test inputs.
+- All work happens in the VS Code window: no other applications.
+
+When npm test reports all tests passing (fail 0), reply with a plain-text message starting with DONE: stating how many edit/run iterations you needed and which bugs you fixed. If you cannot get the suite green after honest effort, reply BLOCKED: with the remaining failures.

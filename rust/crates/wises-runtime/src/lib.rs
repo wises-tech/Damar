@@ -66,6 +66,35 @@ impl WisesModel {
             _ => None,
         }
     }
+    /// Every place weights are looked for, in order, as honest labels:
+    /// the env var name plus the concrete candidate path when the env
+    /// actually supplies one. Status surfaces show this verbatim so a
+    /// missing model says where Damar looked, not just "not present".
+    pub fn searched_paths(self) -> Vec<String> {
+        let mut out = Vec::new();
+        match std::env::var(self.env_key()) {
+            Ok(raw) if !raw.trim().is_empty() => {
+                out.push(format!("env {}={}", self.env_key(), raw.trim()));
+            }
+            _ => out.push(format!("env {} (tidak diset)", self.env_key())),
+        }
+        match std::env::var("DAMAR_WISES_DIR") {
+            Ok(dir) if !dir.trim().is_empty() => {
+                out.push(
+                    PathBuf::from(dir.trim())
+                        .join(format!("{}.gguf", self.name().to_lowercase()))
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+            _ => out.push(format!(
+                "env DAMAR_WISES_DIR (tidak diset), kandidat <dir>/{}.gguf",
+                self.name().to_lowercase()
+            )),
+        }
+        out
+    }
+
     /// Weights path from the environment, absolute only, or
     /// DAMAR_WISES_DIR/<model>.gguf. No machine path is baked into
     /// product code.
@@ -145,12 +174,41 @@ pub struct ModelStatus {
     pub engine_ready: bool,
     pub languages: [&'static str; 3],
     pub context_tokens: u32,
+    /// Where weights were searched, per family, verbatim.
+    pub searched_paths: Vec<String>,
+    /// Why this family is or is not runnable right now, plain words.
+    pub reason: String,
+    /// Honest stage: a weights file on disk is never labelled final
+    /// or release-ready by presence alone; final is an owner verdict
+    /// after evaluation, which this status cannot know.
+    pub stage: &'static str,
 }
 
 pub fn model_status(model: WisesModel) -> ModelStatus {
     let weights = model.weights_path();
     let gguf = weights.as_ref().and_then(|p| parse_gguf_header(p));
     let engine_installed = llama_cli_path().is_some();
+    let reason = if weights.is_none() {
+        format!(
+            "bobot {} belum ditemukan di jalur yang dicari (searched_paths), belum ada yang bisa dijalankan",
+            model.name()
+        )
+    } else if gguf.is_none() {
+        format!(
+            "berkas bobot {} ditemukan tetapi header GGUF tidak valid, ditolak sebagai bobot",
+            model.name()
+        )
+    } else if !engine_installed {
+        format!(
+            "bobot GGUF {} valid, tetapi mesin llama.cpp belum terpasang (DAMAR_LLAMA_CLI / DAMAR_WISES_DIR)",
+            model.name()
+        )
+    } else {
+        format!(
+            "bobot GGUF {} valid dan mesin llama.cpp terpasang, bisa dijalankan; ini bukan vonis final/rilis",
+            model.name()
+        )
+    };
     ModelStatus {
         name: model.name(),
         weights_present: weights.is_some(),
@@ -159,10 +217,19 @@ pub fn model_status(model: WisesModel) -> ModelStatus {
             .and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
         // Ready only when valid weights and a real engine are both here.
         engine_ready: gguf.is_some() && engine_installed,
-        gguf,
+        gguf: gguf.clone(),
         engine: if engine_installed { "llama.cpp" } else { "not-installed" },
         languages: ["en", "id", "jv"],
         context_tokens: 262_144,
+        searched_paths: model.searched_paths(),
+        reason,
+        stage: if gguf.is_some() && engine_installed {
+            "weights-present-unverified-final"
+        } else if weights.is_some() {
+            "weights-present-invalid-or-no-engine"
+        } else {
+            "weights-missing"
+        },
     }
 }
 
@@ -258,6 +325,22 @@ mod tests {
         let trunc = dir.join("trunc.gguf");
         std::fs::write(&trunc, b"GGUF").unwrap();
         assert!(parse_gguf_header(&trunc).is_none());
+    }
+
+    #[test]
+    fn status_names_searched_paths_reason_and_never_claims_final() {
+        for m in registry() {
+            assert_eq!(m.searched_paths.len(), 2, "{}", m.name);
+            assert!(m.searched_paths[0].contains("WISES_"), "{}", m.name);
+            assert!(m.searched_paths[1].contains("DAMAR_WISES_DIR")
+                || m.searched_paths[1].ends_with(".gguf"), "{}", m.name);
+            assert!(!m.reason.is_empty(), "{}", m.name);
+            assert!(!m.stage.contains("final-ready"), "{}", m.name);
+            if !m.weights_present {
+                assert_eq!(m.stage, "weights-missing", "{}", m.name);
+                assert!(m.reason.contains("belum ditemukan"), "{}", m.name);
+            }
+        }
     }
 
     #[test]

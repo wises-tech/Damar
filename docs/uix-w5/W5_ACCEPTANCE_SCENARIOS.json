@@ -1,0 +1,24 @@
+{
+  "scope": "INCOMPLETE_W5",
+  "candidate": false,
+  "scenarios": [
+    {"id":"S1","status":"PENDING","reason":"Voice summon and response ingress not connected"},
+    {"id":"S2","status":"PENDING","reason":"Canonical conversation continuity not integrated"},
+    {"id":"S3","status":"PENDING","reason":"Voice observation exists; interaction not integrated"},
+    {"id":"S4","status":"PENDING","reason":"Browser-to-canonical barge-in path not proven"},
+    {"id":"S5","status":"PENDING","reason":"Production approval ingress not mounted"},
+    {"id":"S6","status":"PENDING","reason":"Production approval ingress not mounted"},
+    {"id":"S7","status":"PENDING","reason":"Fixture collapse alone does not prove real mission continuity"},
+    {"id":"S8","status":"PENDING","reason":"Production mission source integration outstanding"},
+    {"id":"S9","status":"PENDING","reason":"Provider failure/fallback projection integration outstanding"},
+    {"id":"S10","status":"PENDING","reason":"Text interaction outstanding"},
+    {"id":"S11","status":"PENDING","reason":"Canonical DCD policy source not connected"},
+    {"id":"S12","status":"PENDING","reason":"Canonical awareness source not connected"},
+    {"id":"S13","status":"PARTIAL","reason":"Native test proves canonical entity identity handoff to W4 foundation; real mission ingress pending"},
+    {"id":"S14","status":"PARTIAL","reason":"Reduced motion and local summon tested; essential text and approval flow pending"},
+    {"id":"S15","status":"PENDING","reason":"Production active mission restart test pending"},
+    {"id":"S16","status":"PARTIAL","reason":"Projection test rejects healthy rendering of unknown; end-to-end runtime scenario pending"},
+    {"id":"S17","status":"PARTIAL","reason":"Projection test rejects verification-uncertain completion; end-to-end runtime scenario pending"},
+    {"id":"S18","status":"PARTIAL","reason":"Sensitive notification projection tested; production notification ingress pending"}
+  ]
+}

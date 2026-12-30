@@ -2,6 +2,9 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {boundedResponse}=require('./service.cjs');
+function liveConsoleToken(directory){
+ try{return JSON.parse(fs.readFileSync(path.join(directory,'core-tokens.json'),'utf8')).console||'';}catch{return '';}
+}
 
 const routes=new Set([
  '/api/v1/console/agents',
@@ -11,6 +14,7 @@ const routes=new Set([
  '/api/v1/console/safety',
  '/api/v1/console/memory/stats',
  '/api/v1/console/context',
+ '/api/r9/skills',
 ]);
 function loopbackUrl(value){
  let url;
@@ -21,9 +25,10 @@ function loopbackUrl(value){
  return url.origin;
 }
 class CoreReadClient{
- constructor({baseUrl=process.env.DAMAR_CORE_URL,token=process.env.DAMAR_TOKEN,sessionDirectory,transport=fetch}={}){
+ constructor({baseUrl=process.env.DAMAR_CORE_URL,token=process.env.DAMAR_TOKEN,dataDirectory=process.env.DAMAR_RUST_DATA_DIR||process.env.DAMAR_DATA_ROOT,sessionDirectory,transport=fetch}={}){
   this.baseUrl=loopbackUrl(baseUrl);
-  // The run-owned isolated Core host writes its console credential into the private session.
+  // Explicit credentials win; otherwise read the live Core token in place, then retain private-session compatibility.
+  if(!token&&dataDirectory&&path.isAbsolute(dataDirectory))token=liveConsoleToken(dataDirectory);
   if(!token&&sessionDirectory)try{token=JSON.parse(fs.readFileSync(path.join(sessionDirectory,'console-credentials.json'),'utf8')).console;}catch{token='';}
   this.token=typeof token==='string'&&token.length<=4096&&!/[\r\n]/.test(token)?token:'';
   this.transport=transport;

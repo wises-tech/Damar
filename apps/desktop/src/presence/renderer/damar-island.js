@@ -42,6 +42,10 @@
     #damarIsland[data-state="expanded"] .di-head .di-slot { display:none; }
     #damarIsland .di-compact-step { display:none; flex:1 1 auto; min-width:0; max-width:168px; font:500 11px/16px 'Segoe UI',system-ui,sans-serif; color:#d7dbe2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 6px 0 4px; pointer-events:none; }
     #damarIsland[data-state="compact"] .di-compact-step:not([hidden]) { display:block; }
+    #damarIsland[data-call-mode="listening"] .di-compact-step { color:#fdba74; }
+    #damarIsland[data-call-mode="thinking"] .di-compact-step { color:#fde047; }
+    #damarIsland[data-call-mode="speaking"] .di-compact-step { color:#f9e498; }
+    #damarIsland[data-call-mode="confirming"] .di-compact-step { color:#fbbf24; }
 
     /* CompactMiniGrid: 2x2 at x = islandW - 40 (right:26px, 28x28) */
     #damarIsland .di-minis { display:none; position:absolute; right:26px; top:50%; transform:translateY(-50%); width:28px; height:28px; grid-template-columns:repeat(2,12px); grid-auto-rows:12px; gap:4px; align-items:center; justify-items:center; }
@@ -256,8 +260,8 @@
     #damarIsland .di-ctx-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:260px; }
     #damarIsland button.di-ctx-x { width:14px; height:14px; padding:0; border:0; border-radius:50%; background:transparent; color:#8e939c; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
     #damarIsland button.di-ctx-x:hover { color:#f5f6f8; background:rgba(255,255,255,.12); }
-    #damarIsland .di-chat-log { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:6px; scrollbar-width:none; }
-    #damarIsland .di-chat-log::-webkit-scrollbar { display:none; }
+    #damarIsland .di-chat-log { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:6px; scrollbar-width:thin; scrollbar-color:rgba(212,175,55,.45) rgba(8,8,11,.55); }
+    #damarIsland .di-chat-log::-webkit-scrollbar { width:5px; height:5px; } #damarIsland .di-chat-log::-webkit-scrollbar-track { background:rgba(8,8,11,.55); } #damarIsland .di-chat-log::-webkit-scrollbar-thumb { background:rgba(212,175,55,.45); border-radius:4px; } #damarIsland .di-chat-log::-webkit-scrollbar-button { display:none; width:0; height:0; }
     #damarIsland .di-chat-msg { max-width:88%; font-size:12.5px; line-height:1.38; padding:6px 10px; word-break:break-word; user-select:text; }
     #damarIsland .di-chat-msg[data-role="user"] { align-self:flex-end; background:rgba(255,255,255,.13); color:#f1f2f4; border-radius:12px; }
     #damarIsland .di-chat-msg[data-role="assistant"] { align-self:flex-start; background:rgba(255,255,255,.05); color:#b0b5be; border-radius:8px; }
@@ -569,6 +573,7 @@
       orbIntroMs: fsm.orbIntroMs,
       notchHideAfterMs: fsm.notchHideAfterMs,
       pinned: Boolean(fsm.pinned),
+      voiceCallState: voiceCallState || null,
       standbyActive: document.body.classList.contains('siri-dock-active'),
       islandNotchAttr: document.body.dataset.islandNotch || null,
     };
@@ -780,7 +785,14 @@
   let dropActive = false, dropChosenFile = '', dropChosenFileName = '', promptContextFile = '', dragDepth = 0, dropNoteTimer = 0;
   let permission = null, lastPending = 0, statusText = '';
   let mediaData = null, mediaPresent = false, providerInfo = null;
-  let sessions = [], workers = [], tickerHistory = [];
+  let sessions = [], workers = [], tickerHistory = [], showAllSessions = false;
+  const TICKER_ALERT_TTL_MS = 15000;
+  function pruneTickerHistory() {
+    const now = Date.now();
+    const before = tickerHistory.length;
+    tickerHistory = tickerHistory.filter(e => e.kind !== 'alert' || now - e.at < TICKER_ALERT_TTL_MS);
+    return tickerHistory.length !== before;
+  }
   let chatMessages = [], chatStreaming = false;
   let noticeView = null, noticeTimer = 0;
 
@@ -853,8 +865,9 @@
       const isPresence = /presence/i.test(label);
       const working = s.state === 'WORKING' || (Number(s.openOperations) > 0);
       const color = isPresence ? '#E07950' : isControl ? '#d4af37' : '#8a7850';
-      const steps = isPresence && tickerHistory.length
-        ? tickerHistory.slice(-2)
+      const recentTicker = (() => { pruneTickerHistory(); return tickerHistory; })();
+      const steps = isPresence && recentTicker.length
+        ? recentTicker.slice(-2).map(e => e.text)
         : [working ? T('turnsRunning', s.openOperations || 1) : (statusText || 'Core READY · ' + T('idle'))];
       items.push({
         id: 'session:' + (s.sessionId || label || i),
@@ -868,7 +881,7 @@
         sh: isPresence ? 'rgba(224,121,80,.25)' : 'rgba(46,196,160,.25)',
         miniState: working ? 'working' : 'connected',
         working,
-        steps,
+        steps, sessionId: s.sessionId || '', messages: s.messages || 0, closed: !!s.closed,
         target: isPresence ? 'presence' : isControl ? 'dashboard' : 'cli',
       });
     }
@@ -946,12 +959,24 @@
   const fmtMediaTime = sec => { const t = Math.max(0, Math.floor(Number(sec) || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 
   let turnRunningState = { running: false, step: '' };
+  let voiceCallState = '';
+  const VOICE_CALL_LABELS = Object.freeze({
+    'call-listening': 'Mendengarkan',
+    'call-thinking': 'Berpikir',
+    'call-speaking': 'Berbicara',
+    'call-confirming': 'Konfirmasi',
+  });
+  function callModeLabel() {
+    return VOICE_CALL_LABELS[voiceCallState] || '';
+  }
   function renderCompactStep() {
     const el = island.querySelector('.di-compact-step');
     if (!el) return;
     const active = Boolean(turnRunningState.running || sig.sessionsWorking > 0 || sig.workersWorking > 0 || chatStreaming);
-    const step = active ? (turnRunningState.step || (tickerHistory.length ? tickerHistory[tickerHistory.length - 1] : '')) : '';
-    if (active && step) {
+    const callLabel = callModeLabel();
+    pruneTickerHistory();
+    const step = callLabel || (active ? (turnRunningState.step || (tickerHistory.length ? tickerHistory[tickerHistory.length - 1].text : '')) : '');
+    if (step) {
       el.textContent = step;
       el.hidden = false;
     } else {
@@ -959,6 +984,15 @@
       el.hidden = true;
     }
   }
+  function applyVoiceCallState(state) {
+    const next = VOICE_CALL_LABELS[state] ? state : '';
+    voiceCallState = next;
+    island.dataset.callMode = next ? next.replace(/^call-/, '') : 'idle';
+    island.dataset.wakeVoiceState = state || 'idle';
+    renderCompactStep();
+    renderOverview();
+  }
+  window.addEventListener('damar-voice-state', e => applyVoiceCallState(e.detail?.state || ''));
   window.addEventListener('damar-presence-turn-running', e => {
     turnRunningState = {
       running: Boolean(e.detail?.running),
@@ -992,7 +1026,8 @@
 
     if (dot) dot.style.background = focused.color;
     if (titleEl) titleEl.textContent = focused.name;
-    if (srcEl) srcEl.textContent = focused.kind === 'media' ? '' : focused.source;
+    const callLabel = callModeLabel();
+    if (srcEl) srcEl.textContent = callLabel ? ('Panggilan · ' + callLabel) : (focused.kind === 'media' ? '' : focused.source);
     if (jumpBtn) jumpBtn.hidden = focused.kind === 'media';
 
     if (focused.kind === 'media' && mediaData) {
@@ -1024,7 +1059,8 @@
           const svgCheck = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 6.2 4.8 8.8 9.8 3.4"/></svg>';
           const svgChev = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.4 7.8 6 4.2 9.6"/></svg>';
           tickerEl.innerHTML = (prev ? `<div class="di-ticker-row is-done"><span class="di-ticker-ic">${svgCheck}</span><span class="di-ticker-txt">${escHtml(prev)}</span></div>` : '')
-            + `<div class="di-ticker-row ${focused.working ? 'is-working' : ''}"><span class="di-ticker-ic">${focused.working ? svgChev : svgCheck}</span><span class="di-ticker-txt">${escHtml(curr)}</span></div>`;
+            + `<div class="di-ticker-row ${focused.working ? 'is-working' : ''}"><span class="di-ticker-ic">${focused.working ? svgChev : svgCheck}</span><span class="di-ticker-txt">${escHtml(curr)}</span></div>`
+            + (focused.kind === 'session' && focused.sessionId ? `<div style="display:flex;gap:6px;margin-top:6px;"><span style="font-size:11px;opacity:.75;">${focused.messages || 0} pesan${focused.closed ? ' · tertutup' : ''}</span><button type="button" data-session-action="resume" data-session-id="${escHtml(focused.sessionId)}" style="font-size:11px;">Lanjutkan</button><button type="button" data-session-action="close" data-session-id="${escHtml(focused.sessionId)}" style="font-size:11px;">Tutup sesi</button></div>` : '');
         }
       }
     }
@@ -1032,7 +1068,9 @@
     // Right Card: AgentPillsView (2-column grid, max 4 slots with +N overflow stack + MusicPill hover controls)
     if (pillsEl) {
       pillsEl.hidden = false;
-      const slots = items.length <= 4 ? items : items.slice(0, 3);
+      const slots = (showAllSessions || items.length <= 4) ? items : items.slice(0, 3);
+      pillsEl.style.maxHeight = showAllSessions ? '180px' : '';
+      pillsEl.style.overflowY = showAllSessions ? 'auto' : '';
       const badgeSvg = kind => {
         if (kind === 'approval') return { c: '#f5a524', sh: 'rgba(245,165,36,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 2.2v3.3M5 7.7h.01"/></svg>' };
         if (kind === 'error') return { c: '#f4505e', sh: 'rgba(244,80,94,.6)', ic: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.8 2.8l4.4 4.4M7.2 2.8 2.8 7.2"/></svg>' };
@@ -1052,8 +1090,7 @@
         return `<button type="button" class="di-pill" data-pill-id="${escHtml(it.id)}" data-focused="${isFoc}" style="--pill-c:${it.color};--pill-bg:${it.bg};--pill-bd:${it.bd};--pill-fg:${it.fg};--pill-sh:${it.sh}"><span class="di-pill-dot"></span><span class="di-pill-label">${escHtml(it.name)}</span>${b ? `<span class="di-pill-badge"><span class="di-pill-badge-in" style="--badge-c:${b.c};--badge-sh:${b.sh}">${b.ic}</span></span>` : ''}</button>`;
       }).join('');
       if (items.length > 4) {
-        const nextOverflow = items.slice(3).find(it => it.id !== focused.id) || items[3];
-        html += `<button type="button" class="di-pill di-pill-wait" data-pill-id="${escHtml(nextOverflow.id)}">${hourglassSvg}<span>+${items.length - 3}</span></button>`;
+        html += `<button type="button" class="di-pill di-pill-wait" data-show-all-sessions="1">${hourglassSvg}<span>${showAllSessions ? 'Tutup daftar' : '+' + (items.length - 3) + ' sesi'}</span></button>`;
       }
       pillsEl.innerHTML = html;
     }
@@ -1253,6 +1290,15 @@
       if (act) window.damarDesktop?.mediaControl?.(act);
       return;
     }
+    const showAllBtn = event.target.closest('[data-show-all-sessions]');
+    if (showAllBtn) { showAllSessions = !showAllSessions; renderOverview(); syncIslandView(); return; }
+    const sessAct = event.target.closest('[data-session-action]');
+    if (sessAct) {
+      const sid = sessAct.dataset.sessionId, act = sessAct.dataset.sessionAction;
+      await desktop()?.runtimeRequest?.({ path: '/api/r9/sessions/' + sid + '/' + act, method: 'POST', body: { client: 'notch' } });
+      if (act === 'resume') { try { localStorage.setItem('damar.activeSession', sid); } catch (e) {} }
+      renderOverview(); syncIslandView(); return;
+    }
     const pillBtn = event.target.closest('[data-pill-id]');
     if (pillBtn) {
       focusedItemId = pillBtn.dataset.pillId;
@@ -1354,16 +1400,15 @@
     if (!cap) return;
     let recorded;
     try { recorded = cap.stop(); } catch { recorded = null; }
-    if (!recorded || !recorded.wavBase64 || recorded.durationMs < 250) {
-      if (chatInput) chatInput.placeholder = 'Rekaman terlalu singkat.';
+    if (!recorded || recorded.heard === false || !recorded.wavBase64 || recorded.durationMs < 250) {
       return;
     }
     if (chatInput) chatInput.placeholder = 'Memproses suara...';
     try {
       const lang = window.DAMAR_I18N?.lang() === 'en' ? 'en' : 'id';
-      const res = await window.damarDesktop?.transcribeVoice?.({ wavBase64: recorded.wavBase64, language: lang });
+      const res = await window.damarDesktop?.transcribeVoice?.({ wavBase64: recorded.wavBase64, language: lang, speakerCheck: true });
       const tr = String(res?.data?.text || '').trim();
-      if (res?.ok && tr && chatInput) {
+      if (res?.ok && tr && !window.DamarVoiceCapture.transcriptRejection(res.data) && chatInput) {
         const base = chatInput.value.trim();
         chatInput.value = base ? `${base} ${tr}` : tr;
         if (chatSend) chatSend.disabled = !chatInput.value.trim() || chatStreaming;
@@ -1696,7 +1741,7 @@
     else if (a.kind === 'alert') stepText = a.label ? T('alert', a.label) : T('alertCount', 1);
     else if (a.kind === 'final') stepText = a.status === 'COMPLETED' ? T('done') : T('failed') + a.status;
     if (stepText) {
-      tickerHistory.push(stepText);
+      tickerHistory.push({ text: stepText, kind: a.kind, at: Date.now() });
       if (tickerHistory.length > 12) tickerHistory.shift();
     }
     if (a.kind === 'final' && a.status === 'COMPLETED') {
@@ -1923,6 +1968,7 @@
   // Character behavior & 90ms lip-sync
   const coreSpeaking = () => { try { return typeof damarIsSpeaking !== 'undefined' && !!damarIsSpeaking; } catch { return false; } };
   setInterval(() => {
+    if (pruneTickerHistory() && slot.isMounted()) { renderOverview(); }
     if (!slot.isMounted() || typeof window.DamarNotchBehavior === 'undefined') return;
     const now = Date.now();
     const d = window.DamarNotchBehavior.decideBehavior({

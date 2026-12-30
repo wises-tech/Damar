@@ -1,0 +1,3 @@
+# W7 handoff — Model Registry, providers, gateways
+
+Keep provider type, provider instance, model identity, logical alias, role assignment, availability, health, exposure, and routing as separate visual fields. Show fallback and quota/rate/auth/network reasons as routing evidence, never authority. Keep Model Gateway visually inference-only with non-secret key metadata; keep Agent Gateway as governed workflow/capability exposure with authority and audit context. Preserve five W1 provider records and `llamacpp=PARTIAL`; future registry, multi-instance, keys, quotas, and gateway administration must be classified future until implemented and certified.

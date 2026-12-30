@@ -116,6 +116,22 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_json(404, {"error": "rute tidak dikenal"})
 
     def do_POST(self):
+        if self.path == "/speaker-check":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 44 <= length <= 1924096:
+                    raise ValueError()
+                self.connection.settimeout(4)
+                import speaker_check
+                result = speaker_check.check(self.rfile.read(length),
+                                             os.path.join(MODEL_DIR, "..", "models"))
+            except (ValueError, EOFError):
+                return self._send_json(400, {"error": "BAD_WAV"})
+            except Exception as exc:
+                # Keep synthesis available even in installations without speaker models.
+                sys.stderr.write(f"[speaker-check] {type(exc).__name__}\n")
+                result = {"status": "unavailable"}
+            return self._send_json(200, result)
         if self.path != "/synthesize":
             return self._send_json(404, {"error": "rute tidak dikenal"})
         try:

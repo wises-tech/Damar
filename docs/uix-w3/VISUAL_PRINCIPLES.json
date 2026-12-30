@@ -1,0 +1,17 @@
+{
+  "schema_version": "uix-w3.visual-principles.v1",
+  "product_invariant": "ONE_DAMAR_ONE_IDENTITY_ONE_CONTINUITY_MODEL_ONE_AUTHORITY_MODEL_MULTIPLE_SURFACES",
+  "visual_personality": ["calm", "intelligent", "present", "precise", "protective", "alive_not_noisy"],
+  "form_language": "softly rounded, nested planes, disciplined asymmetry, stable anchor geometry",
+  "depth_language": "void -> ambient -> presence -> interaction -> floating -> critical; depth communicates attention and scope",
+  "light_language": "controlled cyan/violet energy with quiet neutrals; glow is reserved for semantic change",
+  "material_language": "dark spatial foundation, translucent layered surfaces, restrained blur, legible borders",
+  "energy_language": "localized, state-bound, directional; no ambient glow implies capability or certainty",
+  "typographic_character": "human-readable first, compact technical evidence second, monospaced only for identifiers/telemetry",
+  "iconographic_character": "geometric, literal, stroke-consistent, redundant with label or shape",
+  "data_visualization_character": "shared timeline/graph/health grammar with provenance and uncertainty visible",
+  "spatial_hierarchy": ["identity_and_current_attention", "required_user_action", "mission_or_incident_state", "supporting_health", "evidence_and_provenance"],
+  "surface_relationship": {"idle_presence": "presence-centric primary experience", "web_dashboard": "information-centric secondary control plane", "cli": "first-class operational surface", "voice": "conversational modality", "telegram_whatsapp": "remote conversation and notification", "companion": "presence extension and device bridge"},
+  "non_goals": ["generic_saas_dashboard", "neon_cyberpunk_overload", "permanent_panel_jungle", "fake_cognition", "fake_progress", "chat_clone", "visual_state_ownership"],
+  "classification": "DESIGNED_FOR_IMPLEMENTATION"
+}

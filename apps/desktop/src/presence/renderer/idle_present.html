@@ -728,6 +728,9 @@
 
     .orb-section { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; margin-top: -10px; z-index: 2; transition: opacity 0.45s ease; }
     .orb-section.hidden { display: none; }
+    .orb-section:has(.ai-dialogue-capsule.visible) { justify-content: flex-start; overflow: hidden; min-height: 0; }
+    .orb-section:has(.ai-dialogue-capsule.visible) .orb-wrapper { height: clamp(90px, 16vh, 150px); width: clamp(260px, 28vw, 420px); flex: none; }
+    .orb-section:has(.ai-dialogue-capsule.visible) .greeting { display: none; }
     .orb-wrapper {
       position: relative;
       width: clamp(360px, 35vw, 540px);
@@ -791,26 +794,32 @@
     }
     .greeting p { font-family: var(--font-body); font-size: clamp(11px, 0.9vw, 13.5px); font-weight: 400; color: #c8bfb0; letter-spacing: 0.01em; }
 
-    .ai-dialogue-capsule { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: 84px; margin-top: 0; width: 94%; max-width: 670px; max-height: 400px; background: rgba(8, 8, 11, 0.95); border: 1px solid rgba(212, 175, 55, 0.30); border-radius: 12px; padding: 10px 15px 13px; text-align: left; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.9); overflow: hidden; z-index: 8; }
+    .ai-dialogue-capsule { display: none; position: relative; left: auto; transform: none; bottom: auto; margin-top: 8px; width: min(94%, 680px); max-height: min(40vh, 360px); flex: 0 1 auto; min-height: 0; background: rgba(8, 8, 11, 0.95); border: 1px solid rgba(212, 175, 55, 0.30); border-radius: 12px; padding: 10px 15px 13px; text-align: left; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.9); overflow: hidden; z-index: 8; }
     .ai-dialogue-capsule.visible { display: flex; flex-direction: column; }
     .capsule-top-row { flex: none; }
-    .capsule-top-row { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 6px; }
-    .capsule-close { background: none; border: none; color: var(--text-dim); font-family: var(--font-mono); font-size: 10px; cursor: pointer; }
+    .capsule-top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .capsule-title { font-family: var(--font-mono); font-size: 10px; letter-spacing: .14em; color: var(--gold-champagne); }
+    .capsule-close { flex:none; background: rgba(212,175,55,.10); border: 1px solid rgba(212,175,55,.55); border-radius: 999px; color: var(--gold-champagne); font-family: var(--font-mono); font-size: 10px; padding: 3px 10px; cursor: pointer; }
     .capsule-close:hover { color: var(--gold-bright); }
-    .ai-stream-text { font-size: 12px; line-height: 1.48; color: var(--text-ivory); white-space: pre-line; overflow-y: auto; max-height: 288px; min-height: 0; flex: 1 1 auto; padding-right: 6px; scrollbar-width: auto; -ms-overflow-style: none; }
+    .ai-stream-text { border-top: 1px solid rgba(212,175,55,.18); padding-top: 8px; font-size: 12.5px; line-height: 1.48; color: var(--text-ivory); white-space: pre-line; overflow-y: auto; max-height: 288px; min-height: 0; flex: 1 1 auto; padding-right: 6px; }
     .ai-stream-text::-webkit-scrollbar { width: 4px; height: 4px; }
     .ai-stream-text::-webkit-scrollbar-track { background: transparent; }
-    .ai-stream-text::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+    .ai-stream-text::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 3px; }
     .ai-stream-text.is-hovering::-webkit-scrollbar-thumb, .ai-stream-text:active::-webkit-scrollbar-thumb, .ai-stream-text.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
-    .mod-content, .doc-viewer { scrollbar-width: auto; -ms-overflow-style: none; }
+    .mod-content, .doc-viewer { }
     .mod-content::-webkit-scrollbar, .doc-viewer::-webkit-scrollbar { width: 4px; height: 4px; }
     .mod-content::-webkit-scrollbar-track, .doc-viewer::-webkit-scrollbar-track { background: transparent; }
-    .mod-content::-webkit-scrollbar-thumb, .doc-viewer::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+    .mod-content::-webkit-scrollbar-thumb, .doc-viewer::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 4px; }
     .mod-content.is-hovering::-webkit-scrollbar-thumb, .mod-content:active::-webkit-scrollbar-thumb, .mod-content.is-scrolling::-webkit-scrollbar-thumb,
     .doc-viewer.is-hovering::-webkit-scrollbar-thumb, .doc-viewer:active::-webkit-scrollbar-thumb, .doc-viewer.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
-    .ai-stream-steps { display: flex; flex-direction: column; gap: 2px; margin-bottom: 5px; max-height: 104px; overflow: hidden; flex: none; }
+    .ai-stream-status { flex: 1 1 auto; min-width: 0; margin: 0 10px; font-size: 11px; line-height: 1.35; color: rgba(243,229,187,.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+    .capsule-steps-toggle { flex: none; background: rgba(212,175,55,.08); border: 1px solid rgba(212,175,55,.35); border-radius: 999px; color: var(--gold-champagne); font-family: var(--font-mono); font-size: 10px; padding: 2px 9px; cursor: pointer; }
+    .capsule-steps-toggle:hover { background: rgba(212,175,55,.18); }
+    .capsule-steps-toggle[hidden] { display: none; }
+    .ai-stream-steps { display: none; flex-direction: column; gap: 4px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; flex: none; padding-right: 6px; }
+    .ai-stream-steps.expanded { display: flex; }
     .ai-stream-steps:empty { display: none; }
-    .ai-step-line { font-size: 11px; line-height: 1.45; color: rgba(243,229,187,.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ai-step-line a { color: var(--gold-champagne); text-decoration: none; } .ai-step-line a:hover { text-decoration: underline; }
+    .ai-step-line { font-size: 11px; line-height: 1.5; color: rgba(243,229,187,.82); white-space: normal; overflow-wrap: anywhere; } .ai-source-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; } .ai-source-chips a { border: 1px solid rgba(212,175,55,.35); border-radius: 999px; padding: 1px 8px; font-size: 10px; background: rgba(212,175,55,.07); }
     .ai-step-line.fail { color: #f0b9a8; }
     .ai-inline-approval:empty { display: none; }
     .ai-inline-approval { margin: 6px 0 4px; padding: 8px 10px; border: 1px solid rgba(245,197,88,.45); border-radius: 10px; background: rgba(245,197,88,.07); }
@@ -832,11 +841,13 @@
     .mod-content > * { position: relative; }
     /* Scrollbars hidden across the Presence surface (Owner 2026-11-28):
        scrolling keeps working via wheel/touch; no visible bars anywhere. */
-    * { scrollbar-width: auto; }
-    *::-webkit-scrollbar { width: 4px; height: 4px; }
-    *::-webkit-scrollbar-track { background: transparent; }
-    *::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
-    *.is-hovering::-webkit-scrollbar-thumb, *.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
+    * { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.45) rgba(8,8,11,.55); }
+    *::-webkit-scrollbar { width: 5px; height: 5px; }
+    *::-webkit-scrollbar-track { background: rgba(8,8,11,.55); }
+    *::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 4px; }
+    *::-webkit-scrollbar-thumb:hover, *.is-hovering::-webkit-scrollbar-thumb, *.is-scrolling::-webkit-scrollbar-thumb { background: rgba(229,193,88,.75); }
+    *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    *::-webkit-scrollbar-corner { background: transparent; }
     /* Portal widgets (Owner 2026-11-28): data portals render as compact
        Home Assistant-style widget cards in a grid - one visual card per data
        type - never as a raw paragraph dumped into an empty panel. */
@@ -923,7 +934,7 @@
     .doc-viewer { font-family: var(--font-mono); font-size: 10.5px; line-height: 1.48; color: #e5dec9; background: #050507; border: 1px solid rgba(212, 175, 55, 0.15); border-radius: 7px; padding: 8px 10px; flex: 1; overflow-y: auto; white-space: pre-wrap; }
 
     body.workspace-matadewa .prompt-area { display: none !important; }
-    body.workspace-matadewa .ai-dialogue-capsule { display: none !important; }
+    body.workspace-matadewa .ai-dialogue-capsule.visible { position: fixed; left: 18px; bottom: 18px; width: min(560px, 44vw); max-height: 34vh; z-index: 60; }
     body.workspace-matadewa .presence-voice-hud { display: none !important; }
     /* Project is a 1440x860 spatial stage in Electron. In the content-fit
        Rust window it must use the whole centre column, otherwise the
@@ -941,8 +952,8 @@
 
     .mic-orb-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(249, 228, 152, 0.85); background: radial-gradient(circle at 50% 35%, rgba(249, 228, 152, 0.75), rgba(179, 135, 40, 0.4) 65%, #090806 100%); color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 0 10px rgba(212, 175, 55, 0.45), inset 0 0 6px rgba(255, 246, 214, 0.45); transition: transform 0.2s, box-shadow 0.2s; }
     .mic-orb-btn:hover, .mic-orb-btn.live-mic { transform: scale(1.08); box-shadow: 0 0 16px rgba(249, 228, 152, 0.65), inset 0 0 9px rgba(255, 246, 214, 0.6); }
-    .input-bar input { flex: 1; background: transparent; border: none; outline: none; color: var(--text-ivory); font-size: 12.5px; padding: 0 14px; }
-    .input-bar input::placeholder { color: var(--text-dim); }
+    .input-bar input { flex: 1; background: #0d0d11 !important; border: none; outline: none; color: #faf6ee; caret-color: #e5c158; color-scheme: dark; font-size: 12.5px; padding: 0 14px; border-radius: 18px; } .input-bar input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #0d0d11 inset; -webkit-text-fill-color: #faf6ee; caret-color: #e5c158; }
+    .input-bar input::placeholder { color: #a69d8e; opacity: 1; }
     .send-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(212, 175, 55, 0.35); background: rgba(24, 21, 15, 0.9); color: var(--gold-champagne); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s; }
     .send-btn:hover { color: #070709; background: var(--gold-champagne); border-color: var(--gold-bright); }
 
@@ -1224,6 +1235,9 @@
 
           <div class="ai-dialogue-capsule" id="aiDialogueCapsule">
             <div class="capsule-top-row">
+              <span class="capsule-title">RESPONS DAMAR</span>
+              <span class="ai-stream-status" id="aiStreamStatus" role="status"></span>
+              <button class="capsule-steps-toggle" id="aiStepsToggle" type="button" aria-expanded="false" aria-controls="aiStreamSteps" onclick="toggleStreamSteps()" hidden>Proses</button>
               <button class="capsule-close" aria-label="Tutup jawaban" onclick="dismissDialogueCapsule()">Tutup</button>
             </div>
             <div class="ai-stream-steps" id="aiStreamSteps"></div>
@@ -1240,7 +1254,7 @@
             <button class="mic-orb-btn" id="micBtn" title="Klik untuk Interaksi Suara Presence Langsung">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#08080a" stroke-width="2.2"><rect x="9" y="2" width="6" height="11" rx="3" fill="#fff6d6"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" stroke="#fff6d6"/></svg>
             </button>
-            <input type="text" id="promptInput" placeholder="Menghubungkan ke DAMAR Core..." />
+            <input type="text" id="promptInput" autocomplete="off" spellcheck="false" aria-label="Ketik pesan untuk DAMAR" placeholder="Menghubungkan ke DAMAR Core..." />
             <button class="send-btn" id="sendBtn" title="Kirim Instruksi (Enter)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
             </button>
@@ -1428,13 +1442,19 @@
         if (cyb.data?.sourceMeta) presenceTruth.sourceMeta = { ...presenceTruth.sourceMeta, ...cyb.data.sourceMeta };
         const oto = await this.request('/api/ui/presence/otomasi');
         if (oto.ok && oto.data?.data) presenceTruth.otomasi = oto.data.data;
-        const msl = await this.request('/api/ui/presence/missions');
+        // Routine refresh uses the summary view (no discussion bodies,
+        // kapabilitas lists, memory graph or evolution detail). A heavy
+        // module that is actually open fetches the full view instead.
+        const heavyOpen = ['missions', 'memory', 'capabilities', 'developer', 'evolution', 'diagnostics']
+          .includes(currentWorkspace);
+        const viewQ = heavyOpen ? '' : '?view=summary';
+        const msl = await this.request('/api/ui/presence/missions' + viewQ);
         if (msl.ok && msl.data?.data) presenceTruth.missionsLive = msl.data.data;
         const host = await this.request('/api/ui/presence/host');
         if (host.ok && host.data?.data) presenceTruth.host = host.data.data;
         const bws = await this.request('/api/r9/browser/state');
         if (bws.ok && bws.data?.data) presenceTruth.browser = bws.data.data;
-        const ex = await this.request('/api/ui/presence/extras');
+        const ex = await this.request('/api/ui/presence/extras' + viewQ);
         if (ex.ok && ex.data?.data) presenceTruth.extras = ex.data.data;
         const prjLive = await this.request('/api/ui/presence/projects-live');
         if (prjLive.ok && prjLive.data?.data) presenceTruth.projectsLive = prjLive.data.data;
@@ -1622,6 +1642,7 @@
         window.damarDesktop.setHitRegions(shapes);
       };
       window.addEventListener('load', collect);
+      window.damarDesktop.on('damar-hit-regions-reset', () => { lastSent = ''; collect(); });
       window.addEventListener('resize', () => requestAnimationFrame(collect));
       // Coalesce the many card properties that settle on the same frame.
       let pending = false;
@@ -1687,7 +1708,10 @@
           // Timer tidak berlaku selama turn masih jalan (Owner 2026-11-28):
           // turn aktif menangguhkan transisi; hitungan dimulai lagi dari
           // selesainya turn atau interaksi terakhir.
-          if (turnInFlight || callModeActive) { resetIdleTimer(); return; }
+          if (turnInFlight || callModeActive || voicePipelineBusy()) { resetIdleTimer(); return; }
+          const __cap = document.getElementById('aiDialogueCapsule');
+          const __capText = String(document.getElementById('aiStreamText')?.textContent || '').trim();
+          if (__cap?.classList.contains('visible') && __capText) { resetIdleTimer(); return; }
           if (uiSurfaceMode === 'DASHBOARD' && !damarIsSpeaking) {
             enterStandbyMiniOrb(true);
           }
@@ -2085,6 +2109,11 @@
     // Live call mode (owner 2026-12-25): one wake word starts a persistent call; turns loop without another wake word.
     let callModeController = null;
     let callModeActive = false;
+    let callSpeaker = null;
+    let voiceRequestSeq = 0, currentVoiceRequest = null;
+    function cancelPendingVoice() {
+      if (currentVoiceRequest) window.__damarCancelTurn?.();
+    }
     let callModeEnding = false;
     let resumeCallTimer = null;
     let callModeBargeMonitor = null;
@@ -2094,6 +2123,42 @@
     function callModeConfigFromWindow() {
       const c = window.__DAMAR_PRESENCE_CONFIG__ || {};
       return { callIdlePromptSec: c.callIdlePromptSec, callIdleReplySec: c.callIdleReplySec, callIdleReminderSec: c.callIdleReminderSec };
+    }
+
+    // One voice-status source: the top badge and the bottom call indicator
+    // always show the same phase word, driven from here and nowhere else.
+    function setVoicePhase(phase) {
+      const map = {
+        mendengarkan: ['LISTENING', 'Mendengarkan', 'call-listening'],
+        memproses: ['PROCESSING', 'Memproses suara', 'call-processing'],
+        mengirim: ['PLANNING', 'Mengirim', 'call-sending'],
+        berpikir: ['PLANNING', 'Berpikir', 'call-thinking'],
+        bertindak: ['EXECUTING', 'Bertindak', 'call-acting'],
+        menjawab: ['EXECUTING', 'Menjawab', 'call-answering'],
+        berbicara: ['EXECUTING', 'Berbicara', 'call-speaking'],
+        konfirmasi: ['LISTENING', 'Konfirmasi', 'call-confirming'],
+        selesai: ['DONE', 'Selesai', 'call-done'],
+        mengakhiri: ['PLANNING', 'Mengakhiri panggilan', 'processing'],
+      };
+      const entry = map[phase];
+      if (!entry) return;
+      window.__DAMAR_VOICE_PHASE__ = phase;
+      setDamarState(entry[0], entry[1]);
+      if (callModeActive) {
+        setWakeVoiceIndicator(entry[2], 'Mode panggilan \u00b7 ' + entry[1].toLowerCase() + '...');
+      } else {
+        const indicator = {
+          mendengarkan: ['recording', 'Mendengarkan...'],
+          memproses: ['processing', 'Memproses suara...'],
+          mengirim: ['processing', 'Mengirim...'],
+          berpikir: ['processing', 'Berpikir...'],
+          bertindak: ['processing', 'Bertindak...'],
+          menjawab: ['processing', 'Menjawab...'],
+          berbicara: ['processing', 'Berbicara...'],
+          selesai: ['idle', ''],
+        }[phase];
+        if (indicator) setWakeVoiceIndicator(indicator[0], indicator[1], null);
+      }
     }
 
     function renderCallModeState(snap) {
@@ -2109,7 +2174,19 @@
         ending: ['processing', 'Mengakhiri panggilan...'],
       };
       const entry = labels[state];
-      if (active && entry) setWakeVoiceIndicator(entry[0], entry[1]);
+      if (active && entry) {
+        setWakeVoiceIndicator(entry[0], entry[1]);
+        const phase = { listening: 'mendengarkan', thinking: 'berpikir', speaking: 'berbicara',
+          confirming: 'konfirmasi', ending: 'mengakhiri' }[state];
+        const turnPhase = window.__DAMAR_VOICE_PHASE__;
+        if (phase && !(state === 'thinking' && ['memproses', 'mengirim', 'bertindak'].includes(turnPhase)) &&
+            !(state === 'speaking' && turnPhase === 'menjawab')) {
+          window.__DAMAR_VOICE_PHASE__ = phase;
+          setDamarState(...({ mendengarkan: ['LISTENING', 'Mendengarkan'], berpikir: ['PLANNING', 'Berpikir'],
+            berbicara: ['EXECUTING', 'Berbicara'], konfirmasi: ['LISTENING', 'Konfirmasi'],
+            mengakhiri: ['PLANNING', 'Mengakhiri panggilan'] }[phase]));
+        }
+      }
       else if (state === 'idle') setWakeVoiceIndicator('idle', '', null);
       const micBtn = document.getElementById('micBtn');
       if (micBtn) {
@@ -2126,6 +2203,7 @@
       callModeController = mod.createCallMode({
         config: callModeConfigFromWindow(),
         onState: snap => renderCallModeState(snap),
+        isBusy: () => voicePipelineBusy(),
         onAskIdlePrompt: text => callModeSpeak(text, 'idle-prompt'),
         onIdleReminder: text => callModeSpeak(text, 'idle-reminder'),
         onEnd: reason => closeCallMode({ reason }),
@@ -2155,6 +2233,8 @@
     }
 
     function closeCallMode({ reason = 'ended' } = {}) {
+      cancelPendingVoice();
+      callSpeaker = null;
       if (callModeEnding) return;
       const wasActive = callModeActive;
       callModeEnding = true;
@@ -2176,6 +2256,8 @@
     }
 
     function cancelCallMode(reason = 'stopped') {
+      cancelPendingVoice();
+      callSpeaker = null;
       if (!callModeActive && !callModeController?.isActive?.()) return;
       try { callModeController?.cancel?.(reason); } catch {}
       callModeActive = false;
@@ -2186,6 +2268,14 @@
     }
 
     function callModeSpeak(text, kind) {
+      if (voicePipelineBusy()) {
+        clearTimeout(resumeCallTimer);
+        resumeCallTimer = setTimeout(() => {
+          resumeCallTimer = null;
+          if (callModeActive && !callModeEnding) callModeSpeak(text, kind);
+        }, 250);
+        return Promise.resolve(null);
+      }
       window.__DAMAR_CALL_LAST_PROMPT__ = { kind, text, at: Date.now() };
       // Never keep the mic capture open while Damar speaks the idle prompt/reminder (self-echo).
       clearTimeout(resumeCallTimer); resumeCallTimer = null;
@@ -2222,22 +2312,31 @@
       const mod = window.DamarVoiceCapture;
       if (!mod || typeof mod.startBargeMonitor !== 'function') return;
       const seq = ++callModeBargeSeq;
-      const threshold = 0.035, sustainMs = 220;
+      const threshold = 0.022, sustainMs = 155;
       mod.startBargeMonitor({
         threshold, sustainMs,
-        onBargeIn: () => {
+        onBargeIn: ({ transfer }) => {
           if (seq !== callModeBargeSeq || !callModeActive || callModeEnding) return;
           callModeBargeMonitor = null;
           callBargeInAt = Date.now();
-          window.__DAMAR_BARGE_IN__ = { at: callBargeInAt, action: 'stop-tts-and-listen', threshold, sustainMs };
+          const stopBargeAt = performance.now();
+          let stopRecord = null;
+          try { stopRecord = window.__DAMAR_STOP_VOICE__?.() || null; } catch {}
+          const bargeInStopMs = Math.round((performance.now() - stopBargeAt) * 1000) / 1000;
+          const stopDetail = stopRecord || window.__DAMAR_LAST_TTS_STOP__ || {};
+          window.__DAMAR_BARGE_IN__ = { at: callBargeInAt, action: 'stop-tts-and-listen', threshold, sustainMs, bargeInStopMs, stop: stopDetail };
+          try { window.__DAMAR_RECORD_BARGE_IN_STOP__?.(bargeInStopMs, stopDetail); } catch {}
           stopCallBargeMonitor();
-          try { window.__DAMAR_STOP_VOICE__?.(); } catch {}
-          try { window.__damarCancelTurn?.(); } catch {}
+          // A volume spike may interrupt playback, never cancel a running task.
           // During the idle confirmation prompt keep the CONFIRMING state so the spoken reply is classified.
           if (callModeActive && callModeController && callModeController.getState?.() !== 'confirming') {
             callModeController.markListening('barge-in');
           }
-          resumeCallListening(0);
+          if (liveMicActive || voiceTranscribing || !voiceEnabledConfig) return false;
+          clearTimeout(resumeCallTimer);
+          toggleLiveVoicePresence({ fromWake: true, keepWorkspace: true, transfer, trigger: 'barge-in' })
+            .finally(() => { if (!liveMicActive) transfer?.stream?.getTracks().forEach(t => t.stop()); });
+          return true;
         },
       }).then(mon => {
         if (seq !== callModeBargeSeq || !callModeActive) { try { mon?.stop?.(); } catch {} return; }
@@ -2300,6 +2399,21 @@
       } else if (state === 'call-speaking') {
         shortMsg = 'Mode panggilan: berbicara';
         fullMsg = detailText || 'Mode panggilan · Damar berbicara...';
+      } else if (state === 'call-processing') {
+        shortMsg = 'Mode panggilan: memproses suara';
+        fullMsg = detailText || 'Mode panggilan \u00b7 memproses suara...';
+      } else if (state === 'call-sending') {
+        shortMsg = 'Mode panggilan: mengirim';
+        fullMsg = detailText || 'Mode panggilan \u00b7 mengirim...';
+      } else if (state === 'call-acting') {
+        shortMsg = 'Mode panggilan: bertindak';
+        fullMsg = detailText || 'Mode panggilan \u00b7 bertindak...';
+      } else if (state === 'call-answering') {
+        shortMsg = 'Mode panggilan: menjawab';
+        fullMsg = detailText || 'Mode panggilan \u00b7 menjawab...';
+      } else if (state === 'call-done') {
+        shortMsg = 'Mode panggilan: selesai';
+        fullMsg = detailText || 'Mode panggilan \u00b7 selesai';
       } else if (state === 'call-confirming') {
         shortMsg = 'Mode panggilan: konfirmasi';
         fullMsg = detailText || 'Mode panggilan · apakah panggilan masih mau dilanjutkan?';
@@ -2546,14 +2660,7 @@
           const slapDetector = typeof captureMod.createLiveSlap2xDetector === 'function'
             ? captureMod.createLiveSlap2xDetector()
             : captureMod.createSlap2xDetector();
-          const segmenter = captureMod.createWakeSegmenter({
-            sampleRate,
-            preRollMs: 280,
-            silenceMs: 460,
-            minSpeechMs: 38,
-            maxMs: 4200,
-            threshold: 0.0075,
-          });
+          const segmenter = captureMod.createWakeSegmenter({ sampleRate });
 
           const st = {
             stream, ctx, src, proc, sink,
@@ -2589,24 +2696,36 @@
                 if (age() > 5000) { st.dropped++; continue; }
                 const lang = window.DAMAR_I18N?.lang?.() === 'en' ? 'en' : 'id';
                 const transcribe = async (language, prompt) => {
-                  const res = await window.damarDesktop.transcribeVoice({ wavBase64: seg.wavBase64, language, prompt });
+                  const res = await window.damarDesktop.transcribeVoice({ wavBase64: seg.wavBase64, language, prompt, speakerCheck: language === lang });
                   if (!res?.ok) throw new Error(res?.error || 'VOICE_STT_UNAVAILABLE');
                   return res.data || res;
                 };
-                const result = await transcribe(lang, captureMod.WAKE_PROMPT);
+                // Longer clips include the command. Use the vocabulary for
+                // regular speech instead of priming the decoder with lookalikes.
+                const result = await transcribe(lang, captureMod.LISTENING_PROMPT);
                 if (!valid()) return;
                 const transcript = String(result.text || '').trim();
                 const match = captureMod.matchWakePhrase(transcript);
                 const { avgLogprob = null, noSpeechProb = null, sttMs = null } = result;
                 let rejectedReason = !match.detected ? 'no-match'
                   : !captureMod.isWakeConfidenceAccepted(avgLogprob) ? 'low-confidence'
-                  : noSpeechProb >= 0.8 ? 'no-speech' : null;
+                  : noSpeechProb >= 0.8 ? 'no-speech'
+                  : result.speaker?.mixed ? 'mixed-speakers' : captureMod.transcriptRejection(result);
                 if (!rejectedReason && captureMod.needsDamEnglishDisambiguation(match, avgLogprob, lang)) {
                   const en = await transcribe('en', captureMod.DAM_DISAMBIG_PROMPT);
                   if (!valid()) return;
                   if (captureMod.isBareDamEnglishLookalike(en.text)) rejectedReason = 'english-lookalike';
                 }
+                if (!rejectedReason && !captureMod.directedWake(transcript, avgLogprob)) rejectedReason = 'not-directed';
                 if (age() > 5000) rejectedReason = 'expired';
+                if (match.detected || /^(?:halo\s+)?(?:dam|mar)\b/i.test(transcript)) {
+                  window.damarDesktop.logModeTransition?.({
+                    action: 'wake-candidate', ok: !rejectedReason, reason: rejectedReason || 'accepted',
+                    source: window.__DAMAR_ACTIVE_WORKSPACE__ || 'orb',
+                    detail: JSON.stringify({ avgLogprob, noSpeechProb, ms: Math.round(age()),
+                      speaker: result.speaker?.status || 'unknown', text: transcript.replace(/\s+/g,' ').slice(0,90) }),
+                  });
+                }
                 window.__DAMAR_WAKE_LAST_CHECK__ = {
                   durationMs: seg.durationMs, sttMs, latencyMs: Math.round(age()), avgLogprob,
                   noSpeechProb, rejectedReason, detected: !rejectedReason, dropped: st.dropped,
@@ -2617,7 +2736,7 @@
                 window.__DAMAR_WAKE_LAST__ = { ...meta, transcript, at: Date.now() };
                 // Preserve speech that started during decoding, but never replay the wake segment.
                 const follow = st.frames.filter(frame => frame.id > seg.end).map(frame => frame.data);
-                triggerWakeWordResponse(transcript, { ...meta, follow });
+                triggerWakeWordResponse(transcript, { ...meta, follow, speaker: result.speaker, capturedAt: Date.now() - Math.round(age()) });
                 return;
               }
             } catch (error) {
@@ -2635,11 +2754,20 @@
           proc.onaudioprocess = (ev) => {
             if (!current()) return;
             st.lastFrame = performance.now();
+            const frameLevel = captureMod.rms(ev.inputBuffer.getChannelData(0));
+            captureMod.micHeartbeatFeed?.('wake-listening', frameLevel, sampleRate,
+              primaryTrack?.muted === true);
+            st.proofFrames = (st.proofFrames || 0) + 1;
+            st.proofRmsPeak = Math.max(st.proofRmsPeak || 0, frameLevel);
             if (primaryTrack?.muted) {
               st.mutedSince ??= st.lastFrame;
               if (st.lastFrame - st.mutedSince > 5000) { retryWake('MIC_DISCONNECTED'); return; }
             } else st.mutedSince = null;
-            if (!st.proven && !primaryTrack?.muted) {
+            // Proven means real frames with real signal, same definition
+            // Core uses for the heartbeat: >=10 frames, RMS peak
+            // >=0.00005, track not muted. One silent frame proves nothing.
+            if (!st.proven && !primaryTrack?.muted
+                && (st.proofFrames || 0) >= 10 && (st.proofRmsPeak || 0) >= 0.00005) {
               st.proven = true;
               setWakeVoiceIndicator('wake-listening', '', null);
             }
@@ -2671,6 +2799,8 @@
                 gapMs: slapHit.gapMs,
                 at: Date.now(),
               };
+              window.damarDesktop.logModeTransition?.({ action:'wake-slap', ok:true,
+                detail:JSON.stringify({gapMs:slapHit.gapMs, first:slapHit.clap1Peak, second:slapHit.clap2Peak}) });
               triggerWakeWordResponse('', { trigger: 'slap-2x', wakeWord: 'slap 2x', gapMs: slapHit.gapMs });
               return;
             }
@@ -2690,7 +2820,7 @@
               };
             }
             if (seg && seg.wavBase64) {
-              if (st.queue.length >= 3) { st.queue.shift(); st.dropped++; }
+              if (st.queue.length) { st.queue.length = 0; st.dropped++; }
               st.queue.push({ ...seg, end: st.frameId, at: performance.now() });
               drainWakeTranscription();
             }
@@ -2712,13 +2842,15 @@
       const enabled = e.detail !== false;
       voiceEnabledConfig = enabled;
       if (!enabled) {
-        if (wakeOpeningTurn || (liveMicActive && window.__DAMAR_MIC_LAST__?.fromWake)) stopLiveVoicePresence({ skipRearm: true });
+        cancelPendingVoice();
+        if (callModeActive || wakeOpeningTurn || liveMicActive || voiceTranscribing) stopLiveVoicePresence({ skipRearm: true });
         stopWakeWordRecognition({ pauseForTurn: true });
         // Honest reason from the session-aware bridge: a microphone
         // missing from this remote session is not the owner turning
         // voice off in Control.
         reportWakeUnavailable(micUnavailableCode(), true);
       } else {
+        prewarmLocalVoice();
         scheduleWakeWordRearm(150);
       }
     });
@@ -2780,7 +2912,7 @@
         const line2 = document.createElement('div');
         line2.className = 'ai-step-line fail';
         line2.textContent = 'Sebab: ' + causeLine + ' Rincian lengkap ada di Control, menu Diagnostik.';
-        stepsEl.replaceChildren(line1, line2);
+        stepsEl.replaceChildren(line1, line2); setStreamStepStatus(line1.textContent, 2);
       }
       const capsule = document.getElementById('aiDialogueCapsule');
       if (capsule) capsule.classList.add('visible');
@@ -2927,6 +3059,8 @@
       if (!voiceEnabledConfig || !isIdleOrbWakeEligible() || damarIsSpeaking || turnInFlight) return;
       // Wake word only opens the call; the rest of the conversation runs in persistent call mode.
       startCallMode(meta?.trigger === 'slap-2x' ? 'slap-2x' : 'wake-word');
+      const bareName = !meta?.inlineCommand && meta?.trigger !== 'slap-2x';
+      callSpeaker = window.DamarVoiceCapture?.createCallSpeaker?.(meta?.speaker, meta?.trigger === 'slap-2x', bareName);
       const transfer = !meta?.inlineCommand && wakeVadState && window.DamarVoiceCapture?.startCapture
         ? { stream: wakeVadState.stream, rate: wakeVadState.ctx.sampleRate, frames: meta?.follow || [] } : null;
       stopWakeWordRecognition({ pauseForTurn: true, transfer });
@@ -2946,11 +3080,22 @@
         setWakeVoiceIndicator('processing', 'Memproses perintah suara...');
         if (uiSurfaceMode !== 'STANDBY_ORB') document.getElementById('presenceTranscript').textContent = inlineCmd;
         if (callModeActive && callModeController) callModeController.markTurnStart();
-        processUserInstruction(inlineCmd, true);
+        processUserInstruction(inlineCmd, true, { capturedAt: meta?.capturedAt });
         return;
       }
 
       // Immediately enter active voice recording without any click; end-of-speech auto-sends without second click.
+      if (!meta?.follow?.some(f => captureMod.rms(f) > 0.01)) {
+        transfer?.stream.getTracks().forEach(t => t.stop());
+        callModeController?.markSpeaking();
+        startCallBargeMonitor();
+        const greeting = /^(?:halo|hello)\b/i.test(spokenText) ? 'Ya, saya dengar.' : 'Ya?';
+        Promise.resolve(speakWithOrbReactivity(greeting, true, {})).finally(() => {
+          stopCallBargeMonitor();
+          if (callModeActive && !liveMicActive) { callModeController?.markSpeakingDone(); resumeCallListening(60); }
+        });
+        return;
+      }
       wakeOpeningTurn = true;
       toggleLiveVoicePresence({ fromWake: true, transfer, keepWorkspace: true, trigger: meta?.trigger || 'wake-word', wakeWord: wakeLabel })
         .finally(() => {
@@ -3426,6 +3571,9 @@
       } else if (state === 'LISTENING') {
         badge.classList.add('visible'); statusText.textContent = customText || 'Mendengarkan...'; targetEnergy = 1.6;
         targetPalDeep = [0.52, 0.34, 0.06]; targetPalMid = [0.95, 0.78, 0.28]; targetPalHigh = [1.00, 0.98, 0.88];
+      } else if (state === 'PROCESSING') {
+        badge.classList.add('visible'); statusText.textContent = customText || 'Memproses suara'; targetEnergy = 1.8;
+        targetPalDeep = [0.52, 0.32, 0.10]; targetPalMid = [0.92, 0.80, 0.45]; targetPalHigh = [1.00, 1.00, 0.96];
       } else if (state === 'PLANNING') {
         badge.classList.add('visible'); statusText.textContent = customText || 'Berpikir'; targetEnergy = 2.15; pulseWave = 0.85;
         targetPalDeep = [0.52, 0.32, 0.10]; targetPalMid = [0.92, 0.80, 0.45]; targetPalHigh = [1.00, 1.00, 0.96];
@@ -3925,7 +4073,93 @@
       }
     }
 
-    let voiceHudTick = 0, activeVoiceCapture = null, voiceTranscribing = false, orbToastTimer = null;
+    let voiceHudTick = 0, activeVoiceCapture = null, voiceTranscribing = false, activeTranscriptionEpoch = 0, orbToastTimer = null;
+    let lastVoicePrewarmAt = 0, voicePrewarmInFlight = null;
+    function voicePipelineBusy() {
+      if (turnInFlight || voiceTranscribing || damarIsSpeaking) return true;
+      // During a call the capture stays open while listening; only real VAD speech
+      // counts as busy so the idle confirmation prompt is not blocked forever.
+      if (activeVoiceCapture?.speechActive === true) return true;
+      if (!callModeActive && (liveMicActive || activeVoiceCapture)) return true;
+      try { if (window.__DAMAR_TTS_SESSION_ACTIVE__?.()) return true; } catch {}
+      return false;
+    }
+    function prewarmLocalVoice(force = false) {
+      if (voicePrewarmInFlight) return voicePrewarmInFlight;
+      const now = Date.now();
+      if (!force && now - lastVoicePrewarmAt < 30000) return Promise.resolve(null);
+      const fn = window.damarDesktop?.voicePrewarm;
+      if (typeof fn !== 'function') return Promise.resolve(null);
+      lastVoicePrewarmAt = now;
+      voicePrewarmInFlight = Promise.resolve().then(() => fn()).catch(() => null).finally(() => { voicePrewarmInFlight = null; });
+      return voicePrewarmInFlight;
+    }
+    function voiceMetricsStore() {
+      if (!window.__DAMAR_VOICE_METRICS__ || typeof window.__DAMAR_VOICE_METRICS__ !== 'object') {
+        window.__DAMAR_VOICE_METRICS__ = { samples: [], current: null, lastBargeIn: null };
+      }
+      return window.__DAMAR_VOICE_METRICS__;
+    }
+    function voiceMetricsStart(seed = {}) {
+      const store = voiceMetricsStore();
+      const record = {
+        id: 'vm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        at: new Date().toISOString(),
+        endpointMs: null, sttMs: null, sttServerMs: null,
+        firstTokenMs: null, actionMs: null,
+        firstAudioMs: null, firstAudioAfterTokenMs: null,
+        bargeInStopMs: null, totalMs: null,
+        ...seed,
+      };
+      store.current = record;
+      window.__DAMAR_VOICE_METRICS_CURRENT__ = record;
+      return record;
+    }
+    function voiceMetricsUpdate(patch = {}) {
+      const store = voiceMetricsStore();
+      if (!store.current) return null;
+      Object.assign(store.current, patch);
+      window.__DAMAR_VOICE_METRICS_CURRENT__ = store.current;
+      return store.current;
+    }
+    function voiceMetricsFinish(patch = {}) {
+      const store = voiceMetricsStore();
+      const record = store.current;
+      if (!record) return null;
+      Object.assign(record, patch);
+      if (record.totalMs == null && Number.isFinite(record.speechEndedAt)) {
+        record.totalMs = Math.max(0, Date.now() - record.speechEndedAt);
+      }
+      record.doneAt = new Date().toISOString();
+      store.samples.push(record);
+      if (store.samples.length > 60) store.samples.shift();
+      store.current = null;
+      window.__DAMAR_VOICE_METRICS_CURRENT__ = record;
+      try {
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('damar-voice-metrics', { detail: record }));
+        }
+      } catch {}
+      try {
+        const positions = [
+          ['endpoint', record.endpointMs], ['stt', record.sttMs], ['server', record.sttServerMs],
+          ['token', record.firstTokenMs], ['action', record.actionMs], ['audio', record.firstAudioMs],
+          ['barge', record.bargeInStopMs], ['total', record.totalMs],
+        ];
+        const detail = positions.filter(([, v]) => v != null)
+          .map(([k, v]) => k + '=' + (typeof v === 'number' ? Math.round(v) : v)).join(' ');
+        window.damarDesktop?.logModeTransition?.({ ok: record.ok !== false, action: 'voice-metrics', reason: 'turn', detail: detail.slice(0, 220) });
+      } catch {}
+      return record;
+    }
+    window.__DAMAR_RECORD_BARGE_IN_STOP__ = (ms, detail) => {
+      const value = Math.max(0, Math.round(Number(ms) || 0));
+      const store = voiceMetricsStore();
+      const stop = detail && typeof detail === 'object' ? detail : (window.__DAMAR_LAST_TTS_STOP__ || null);
+      if (store.current) voiceMetricsUpdate({ bargeInStopMs: value, bargeInStop: stop });
+      else store.lastBargeIn = { bargeInStopMs: value, stop, at: new Date().toISOString() };
+    };
+    voiceMetricsStore();
     function showOrbVoiceToast(message, durationMs = 5500) {
       const el = document.getElementById('siriOrbToast');
       if (!el) return;
@@ -3951,11 +4185,18 @@
         case 'NOT_ALLOWED': return 'Jembatan transkripsi Core belum terhubung.';
         case 'NO_SPEECH': return 'Tidak ada suara terdeteksi. Silakan coba lagi atau ketik perintah Anda.';
         case 'EMPTY_TRANSCRIPT': return 'Suara terekam, tetapi tidak ada ucapan yang dikenali.';
+        case 'MIXED_SPEAKERS': return 'Ada beberapa suara. Tolong ulangi saat suara lain mereda.';
+        case 'OTHER_SPEAKER': return 'Suara belum cocok. Ucapkan “Damar” diikuti perintah untuk mengenali suara lagi.';
+        case 'CALLER_UNVERIFIED': return 'Suara belum bisa dicocokkan. Panggil Damar lagi atau gunakan tombol mikrofon.';
+        case 'LOW_CONFIDENCE':
+        case 'PROMPT_ECHO':
+        case 'REPEATED_TRANSCRIPT': return 'Ucapan belum terdengar jelas. Silakan ulangi.';
         default: return 'Transkripsi suara gagal (' + (code || 'VOICE_TRANSCRIBE_FAILED') + ').';
       }
     }
     function showVoiceStatus(message, onStandbyOrb) {
       if (onStandbyOrb) { showOrbVoiceToast(message, 6000); return; }
+      if (currentWorkspace) { showToast(message); return; }
       const cap = document.getElementById('aiDialogueCapsule');
       document.getElementById('aiStreamText').textContent = message;
       cap.classList.add('visible'); start60sCountdown(); syncGreetingVisibility();
@@ -3975,12 +4216,30 @@
     async function finishLiveVoicePresence() {
       const cap = activeVoiceCapture;
       if (!cap || voiceTranscribing) return;
+      const epoch = liveVoiceEpoch;
+      const capturedAt = Date.now();
       activeVoiceCapture = null;
       voiceTranscribing = true;
+      activeTranscriptionEpoch = epoch;
       const onStandbyOrb = uiSurfaceMode === 'STANDBY_ORB';
       const surface = onStandbyOrb ? 'standby-orb' : 'dashboard';
       let recorded;
       try { recorded = cap.stop(); } catch { recorded = null; }
+      // A pre-filtered turn has no similarity score. Keep it distinct from
+      // a real zero and never include speech, audio or the speaker vector.
+      let logged = false;
+      function logCallDecision(rejection, decision = {}, audioMs = recorded?.durationMs) {
+        if (!callModeActive || logged) return;
+        logged = true;
+        const { reference = 'not-compared', similarity = null, threshold = null, promoted, readdressed, showHint, mixed } = decision;
+        try {
+          window.damarDesktop?.logModeTransition?.({
+            action: 'speaker-check', ok: !rejection,
+            reason: rejection || (readdressed ? 'new-wake' : 'accepted'),
+            detail: JSON.stringify({ reference, similarity, threshold, audioMs, promoted, readdressed, showHint, mixed }),
+          });
+        } catch {} // Logging must not interrupt call control.
+      }
       liveMicActive = false;
       window.__DAMAR_MIC_ACTIVE__ = false;
       window.__DAMAR_MIC_INPUT_LEVEL__ = { active: false, amp: 0, bands: [0, 0, 0, 0], at: performance.now() };
@@ -3989,8 +4248,11 @@
       updateVoiceIndicatorBars(0);
       document.getElementById('micBtn')?.classList.remove('live-mic');
       document.getElementById('siriOrbDock')?.classList.remove('live-mic');
-      if (!recorded || !recorded.wavBase64 || recorded.durationMs < 250) {
+      if (!recorded || !recorded.wavBase64 || recorded.heard === false || recorded.durationMs < 250) {
+        logCallDecision(recorded?.heard === false ? 'NO_SPEECH' : 'VOICE_AUDIO_TOO_SHORT');
+        window.__matadewaVoiceOpts = null;
         voiceTranscribing = false;
+        if (activeTranscriptionEpoch === epoch) activeTranscriptionEpoch = 0;
         if (callModeActive && !callModeEnding) {
           releaseVoiceUi(true);
           setDamarState('IDLE'); syncGreetingVisibility();
@@ -4001,18 +4263,39 @@
         window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'capture', code: 'VOICE_AUDIO_TOO_SHORT', surface, audioMs: recorded?.durationMs || 0, message: msg, at: Date.now() };
         releaseVoiceUi(false);
         setDamarState('IDLE'); syncGreetingVisibility();
-        showVoiceStatus(msg, onStandbyOrb);
+        setVoicePhase('selesai');
         scheduleWakeWordRearm(350);
         return;
       }
+      const endpointMs = recorded && Number.isFinite(recorded.endpointMs) ? Math.max(0, Math.round(recorded.endpointMs)) : null;
+      const speechEndedAt = capturedAt - (endpointMs || 0);
+      voiceMetricsStart({
+        speechEndedAt, endpointMs,
+        audioMs: recorded?.durationMs ?? null,
+        speechMs: recorded?.speechMs ?? null,
+        surface,
+        callMode: callModeActive === true,
+      });
+      const stale = () => {
+        if (epoch === liveVoiceEpoch) return false;
+        if (activeTranscriptionEpoch === epoch) {
+          activeTranscriptionEpoch = 0;
+          if (!liveMicActive && !activeVoiceCapture) {
+            voiceTranscribing = false;
+            if (!callModeActive) setWakeVoiceIndicator('idle', '', null);
+          }
+        }
+        return true;
+      };
+      const sttStartedAt = performance.now();
       // While the idle confirmation prompt is waiting for a reply, stay CONFIRMING through STT so
       // handleTranscript can classify "ya lanjutkan" / "tidak" instead of starting a normal turn.
       if (callModeActive && callModeController) {
-        if (callModeController.getState?.() !== 'confirming') callModeController.markTurnStart();
+        if (callModeController.getState?.() !== 'confirming') callModeController.markTurnStart(true);
       } else {
         setWakeVoiceIndicator('processing', 'Memproses suara...');
       }
-      setDamarState('PROCESSING', 'Memproses suara');
+      setVoicePhase('memproses');
       if (!onStandbyOrb) document.getElementById('presenceTranscript').textContent = 'Memproses suara di Core...';
       try {
         if (typeof window.damarDesktop?.transcribeVoice !== 'function') {
@@ -4020,14 +4303,23 @@
         }
         const lang = window.DAMAR_I18N?.lang?.() === 'en' ? 'en' : 'id';
         const listeningPrompt = window.DamarVoiceCapture?.LISTENING_PROMPT;
-        let res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt });
+        let res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt, speakerCheck: true });
+        if (stale()) return;
         if (!res?.ok && (res?.status === 503 || res?.status === 401 || res?.error === 'CORE_STT_UNREACHABLE' || res?.error === 'CORE_AUTH_STALE')) {
           await new Promise(r => setTimeout(r, 300));
-          res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt });
+          if (stale()) return;
+          res = await window.damarDesktop.transcribeVoice({ wavBase64: recorded.wavBase64, language: lang, prompt: listeningPrompt, speakerCheck: true });
+          if (stale()) return;
         }
         voiceTranscribing = false;
+        if (activeTranscriptionEpoch === epoch) activeTranscriptionEpoch = 0;
+        const sttMs = Math.round(performance.now() - sttStartedAt);
+        const sttServerMs = Number.isFinite(res?.data?.sttMs) ? Math.round(res.data.sttMs) : null;
+        voiceMetricsUpdate({ sttMs, sttServerMs, engine: res?.data?.engine || null, model: res?.data?.model || null });
         if (!res?.ok) {
           const code = res?.error || 'VOICE_TRANSCRIBE_FAILED';
+          voiceMetricsFinish({ ok: false, error: code });
+          logCallDecision(code);
           const msg = mapVoiceErrorMessage(code);
           window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'transcribe', code, surface, audioMs: recorded.durationMs, message: msg, at: Date.now() };
           releaseVoiceUi(false);
@@ -4035,18 +4327,43 @@
           showVoiceStatus(msg, onStandbyOrb);
           const fatalStt = code === 'VOICE_STT_ENGINE_MISSING' || code === 'VOICE_STT_MODEL_MISSING' || code === 'VOICE_STT_UNAVAILABLE';
           if (fatalStt) reportWakeUnavailable(code, false);
+          else if (!callModeActive) setVoicePhase('selesai');
           if (callModeActive && !fatalStt && !callModeEnding) { releaseVoiceUi(true); resumeCallListening(450); }
           else scheduleWakeWordRearm(450);
           return;
         }
-        const text = String(res.data?.text || '').trim();
-        if (!text) {
-          const msg = mapVoiceErrorMessage('EMPTY_TRANSCRIPT');
-          window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'transcribe', code: 'EMPTY_TRANSCRIPT', engine: res.data?.engine, model: res.data?.model, surface, audioMs: res.data?.audioMs ?? recorded.durationMs, sttMs: res.data?.sttMs ?? null, message: msg, at: Date.now() };
+        let text = String(res.data?.text || '').trim();
+        voiceMetricsUpdate({ transcriptAt: Date.now(), transcriptChars: text.length });
+        const speakerDecision = {};
+        const rejection = (Date.now() - capturedAt > 30000 && 'EXPIRED')
+          || window.DamarVoiceCapture.transcriptRejection(res.data)
+          || (callModeActive && callSpeaker?.(res.data?.speaker, text, res.data, speakerDecision));
+        logCallDecision(rejection, speakerDecision, res.data?.audioMs);
+        if (speakerDecision.readdressed) {
+          text = speakerDecision.command;
+          if (!text) {
+            window.__matadewaVoiceOpts = null;
+            releaseVoiceUi(true);
+            setDamarState('IDLE'); syncGreetingVisibility();
+            callModeController?.markListening?.('new-wake');
+            resumeCallListening(0);
+            return;
+          }
+        }
+        if (rejection) {
+          voiceMetricsFinish({ ok: false, error: rejection });
+          window.__matadewaVoiceOpts = null;
+          const msg = mapVoiceErrorMessage(rejection);
+          window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'transcribe', code: rejection, engine: res.data?.engine, model: res.data?.model, surface, audioMs: res.data?.audioMs ?? recorded.durationMs, sttMs: res.data?.sttMs ?? null, message: msg, at: Date.now() };
           releaseVoiceUi(callModeActive);
           setDamarState('IDLE'); syncGreetingVisibility();
-          if (callModeActive && !callModeEnding) { resumeCallListening(180); return; }
-          showVoiceStatus(msg, onStandbyOrb);
+          if (callModeActive && !callModeEnding) {
+            if (speakerDecision.showHint || ['MIXED_SPEAKERS', 'CALLER_UNVERIFIED'].includes(rejection)) showVoiceStatus(msg, onStandbyOrb);
+            resumeCallListening(180);
+            return;
+          }
+          if (!['NO_SPEECH','EMPTY_TRANSCRIPT','EXPIRED'].includes(rejection)) showVoiceStatus(msg, onStandbyOrb);
+          if (!callModeActive) setVoicePhase('selesai');
           scheduleWakeWordRearm(350);
           return;
         }
@@ -4067,16 +4384,22 @@
           callModeController.markTurnStart();
         }
         const mdOpts = window.__matadewaVoiceOpts || null; window.__matadewaVoiceOpts = null;
-        if (mdOpts) { mdOpts.onTranscript?.(text); processUserInstruction(text, true, mdOpts); }
-        else processUserInstruction(text, true);
+        mdOpts?.onTranscript?.(text);
+        processUserInstruction(text, true, { ...mdOpts, capturedAt });
       } catch (err) {
+        if (stale()) return;
         voiceTranscribing = false;
+        if (activeTranscriptionEpoch === epoch) activeTranscriptionEpoch = 0;
         const code = err?.code || 'VOICE_TRANSCRIBE_FAILED';
+        voiceMetricsUpdate({ sttMs: Math.round(performance.now() - sttStartedAt) });
+        voiceMetricsFinish({ ok: false, error: code });
+        logCallDecision(code);
         const msg = mapVoiceErrorMessage(code, err?.detail);
         window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'transcribe', code, surface, audioMs: recorded?.durationMs || 0, message: msg, at: Date.now() };
         releaseVoiceUi(false);
         setDamarState('IDLE'); syncGreetingVisibility();
         showVoiceStatus(msg, onStandbyOrb);
+        if (!callModeActive) setVoicePhase('selesai');
         if (callModeActive && !callModeEnding) { releaseVoiceUi(true); resumeCallListening(450); }
         else scheduleWakeWordRearm(450);
       }
@@ -4084,6 +4407,7 @@
     let liveVoiceEpoch = 0;
     async function toggleLiveVoicePresence(opts) {
       if (voiceTranscribing) return;
+      prewarmLocalVoice();
       if (liveMicActive) {
         if (opts?.fromWake) return;
         await finishLiveVoicePresence();
@@ -4093,7 +4417,6 @@
       stopWakeWordRecognition({ pauseForTurn: true });
       const onStandbyOrb = uiSurfaceMode === 'STANDBY_ORB';
       const surface = onStandbyOrb ? 'standby-orb' : 'dashboard';
-      if (!onStandbyOrb && !opts?.keepWorkspace) returnToOrb();
       const captureMod = window.DamarVoiceCapture;
       if (!captureMod || typeof captureMod.startCapture !== 'function') {
         const msg = mapVoiceErrorMessage('MIC_API_MISSING');
@@ -4108,12 +4431,28 @@
         if (!opts?.transfer) await new Promise(r => setTimeout(r, 45));
         if (myEpoch !== liveVoiceEpoch) return;
         const openCapture = () => {
+          let lastVadNoteAt = 0;
           const turnEndpointer = typeof captureMod.createTurnEndpointer === 'function'
-            ? captureMod.createTurnEndpointer()
+            ? captureMod.createTurnEndpointer(opts?.trigger === 'barge-in' ? {silenceMs:520} : {})
             : undefined;
           return captureMod.startCapture({
             transfer: opts?.transfer,
             endpointer: turnEndpointer,
+            onSpeech(info) {
+              const now = performance.now();
+              if (now - lastVadNoteAt < 180) return;
+              lastVadNoteAt = now;
+              resetIdleTimer();
+              if (callModeActive && !callModeEnding) callModeController?.noteActivity?.('vad-speech');
+              try {
+                window.__DAMAR_VAD_LAST__ = {
+                  level: Math.round((Number(info?.level) || 0) * 10000) / 10000,
+                  speechMs: Math.round(Number(info?.speechMs) || 0),
+                  quietMs: Math.round(Number(info?.quietMs) || 0),
+                  at: Date.now(),
+                };
+              } catch {}
+            },
             onLevel(amp, bands) {
               const a = Math.max(0, Math.min(1, Number(amp) || 0));
               const b = Array.isArray(bands) && bands.length === 4 ? bands : [a * 0.92, a * 0.76, a * 0.56, a * 0.36];
@@ -4136,7 +4475,6 @@
                 const msg = mapVoiceErrorMessage('NO_SPEECH');
                 window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'capture', code: 'NO_SPEECH', surface, message: msg, at: Date.now() };
                 stopLiveVoicePresence();
-                showVoiceStatus(msg, onStandbyOrb);
               }
             },
           });
@@ -4194,10 +4532,12 @@
           : 'Mendengarkan... bicara lalu jeda untuk kirim otomatis (atau klik mikrofon).';
         document.getElementById('presenceVoiceHud').classList.add('visible');
       }
-      setDamarState('LISTENING', 'Mendengarkan'); syncGreetingVisibility();
+      setVoicePhase('mendengarkan'); syncGreetingVisibility();
     }
 
     function stopLiveVoicePresence(opts) {
+      window.__matadewaVoiceOpts = null;
+      cancelPendingVoice();
       ++liveVoiceEpoch;
       voiceTranscribing = false;
       damarIsSpeaking = false;
@@ -4227,6 +4567,32 @@
       }
     }
 
+    function setStreamStepStatus(text, count) {
+      const st = document.getElementById('aiStreamStatus');
+      const tg = document.getElementById('aiStepsToggle');
+      const steps = document.getElementById('aiStreamSteps');
+      if (st) st.textContent = text || '';
+      if (tg) {
+        const n = Number(count) || 0;
+        tg.hidden = n === 0;
+        const open = !!(steps && steps.classList.contains('expanded'));
+        tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+        tg.textContent = 'Proses' + (n ? ' (' + n + ')' : '') + (open ? ' \u25B4' : ' \u25BE');
+      }
+    }
+    function toggleStreamSteps() {
+      const steps = document.getElementById('aiStreamSteps');
+      if (!steps) return;
+      steps.classList.toggle('expanded');
+      const st = document.getElementById('aiStreamStatus');
+      setStreamStepStatus(st ? st.textContent : '', steps.children.length);
+      if (steps.classList.contains('expanded')) steps.scrollTop = steps.scrollHeight;
+    }
+    function collapseStreamSteps() {
+      const steps = document.getElementById('aiStreamSteps');
+      if (steps) steps.classList.remove('expanded');
+      setStreamStepStatus('', 0);
+    }
     function dismissDialogueCapsule(silent) {
       if (!silent) playAcoustic('click');
       // The x on a live turn cancels the UI turn back to idle (Owner
@@ -4237,7 +4603,7 @@
       if (!damarIsSpeaking) { targetVoiceAmp = 0.0; targetSiriSpectrumAmp = 0.0; }
       clearTimeout(responseDismissTimer); clearTimeout(responseStartTimer); clearInterval(window._streamInt);
       document.getElementById('aiDialogueCapsule').classList.remove('visible');
-      const stepsEl0 = document.getElementById('aiStreamSteps'); if (stepsEl0) stepsEl0.replaceChildren();
+      const stepsEl0 = document.getElementById('aiStreamSteps'); if (stepsEl0) stepsEl0.replaceChildren(); collapseStreamSteps();
       if (damarState !== 'LISTENING' && damarState !== 'ERROR') setDamarState('IDLE');
       syncGreetingVisibility();
     }
@@ -4281,12 +4647,11 @@
     }
 
     function start60sCountdown() {
-      // Retain the existing dismissal policy without presenting duration as answer content.
+      // Owner 2026-12-30: jawaban tidak boleh hilang sendiri sebelum
+      // dibaca. Kapsul bertahan sampai tombol Tutup ditekan atau perintah
+      // berikutnya menggantinya. Tidak ada timer auto-hide jawaban.
       clearTimeout(responseDismissTimer);
-      responseDismissTimer = setTimeout(() => {
-        if (damarIsSpeaking || turnInFlight) { start60sCountdown(); return; }
-        dismissDialogueCapsule(true);
-      }, 60000);
+      responseDismissTimer = null;
     }
 
     function presentTruthUnavailable(subject, detail) {
@@ -4308,7 +4673,7 @@
         requestEndCall('voice-command');
         return;
       }
-      if (value.toLowerCase().includes('standby') || value.toLowerCase().includes('tidur')) {
+      if (/^(?:(?:damar|dam|mar|tolong)\W+)*(?:(?:masuk|mode)\s+)?(?:standby|tidur)(?: dulu)?[.!?]*$/i.test(value)) {
         if (callModeActive) requestEndCall('voice-command');
         if (!liveMicActive && !voiceTranscribing && !damarIsSpeaking) {
           callIslandMode('voiceEnd', { source: 'standby-voice-command' });
@@ -4335,7 +4700,14 @@
         .trim();
     }
     async function sendCanonicalConversation(text, viaVoice, opts) {
-      const keepWs = opts?.keepWorkspace === true;
+      const keepWs = opts?.keepWorkspace === true || (viaVoice && !!currentWorkspace);
+      const workspaceAtStart = currentWorkspace;
+      const seq = ++voiceRequestSeq;
+      const turnPerfStart = performance.now();
+      if (viaVoice) voiceMetricsUpdate({ turnStartedAt: Date.now() });
+      const voice = Number.isFinite(opts?.capturedAt) ? { id:'voice-' + Date.now() + '-' + seq, capturedAt:opts.capturedAt } : null;
+      window.__damarCancelTurn?.();
+      currentVoiceRequest = voice;
       if (callModeActive && callModeController) callModeController.markTurnStart();
       // SATU statement status turn (Owner 2026-11-28): badge statusText adalah
       // satu-satunya pembaca fase turn, dengan kata yang sama di mana pun:
@@ -4344,21 +4716,39 @@
       // tidak ada pembaca status kedua yang bisa berbeda pendapat.
       turnInFlight = true;
       window.__turnCloseKind = null;
-      stopSpeech(); dismissDialogueCapsule(true); setDamarState('PLANNING', 'Mengirim');
-      if (!keepWs) returnToOrb();
+      stopSpeech(); dismissDialogueCapsule(true); setVoicePhase('mengirim');
+      if (!keepWs && !viaVoice && !runtime?.uiAction?.workspace) returnToOrb();
       const capsule0 = document.getElementById('aiDialogueCapsule');
       const streamEl = document.getElementById('aiStreamText');
       streamEl.textContent = '\u2026';
       if (!keepWs) capsule0.classList.add('visible'); syncGreetingVisibility();
-      const onDelta = e => { if (turnClosed) return; if (typeof e.detail === 'string' && e.detail) { streamEl.textContent = capsuleDisplayText(e.detail); streamEl.scrollTop = streamEl.scrollHeight; opts?.onDelta?.(capsuleDisplayText(e.detail)); setDamarState('EXECUTING', 'Menjawab'); resetIdleTimer(); armSilence(); } };
+      const onDelta = e => {
+        if (turnClosed) return;
+        if (typeof e.detail === 'string' && e.detail) {
+          streamEl.textContent = capsuleDisplayText(e.detail); streamEl.scrollTop = streamEl.scrollHeight;
+          opts?.onDelta?.(capsuleDisplayText(e.detail)); setVoicePhase('menjawab');
+          if (voice && window.__DAMAR_VOICE_METRICS__?.current?.firstTokenMs == null) voiceMetricsUpdate({ firstTokenMs: Math.round(performance.now() - turnPerfStart) });
+          resetIdleTimer(); armSilence();
+        }
+      };
       // Snippet (Owner 2026-11-28): live lines from the turn's REAL Core
       // events, max 5 visible. Keyed lines (reasoning, plan) update in place;
       // the rest roll. A failed turn's last lines become its failure record.
       const stepsEl = document.getElementById('aiStreamSteps');
       const stepLines = [];
-      const renderSteps = fail => { if (!stepsEl) return; stepsEl.replaceChildren(...stepLines.slice(-5).map(x => { const d = document.createElement('div'); d.className = 'ai-step-line' + (fail && x.fail ? ' fail' : ''); d.textContent = x.text; return d; })); };
-      const onStep = e => { if (turnClosed) return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return; if (d.key) { const i = stepLines.findIndex(x => x.key === d.key); const item = { key: d.key, text: d.step }; if (i >= 0) stepLines[i] = item; else stepLines.push(item); } else stepLines.push({ key: null, text: d.step }); renderSteps(false); resetIdleTimer(); armSilence(); };
-      const onPhase = e => { if (turnClosed) return; if (e.detail === 'berpikir') { setDamarState('PLANNING', 'Berpikir'); resetIdleTimer(); armSilence(); } else if (e.detail === 'bertindak') { setDamarState('EXECUTING', 'Bertindak'); resetIdleTimer(); armSilence(); } };
+      const renderSteps = fail => { if (!stepsEl) return; stepsEl.replaceChildren(...stepLines.slice(-6).map(x => { const d = document.createElement('div'); d.className = 'ai-step-line' + (fail && x.fail ? ' fail' : ''); const t=document.createElement('span'); t.textContent=x.text; d.appendChild(t); if (Array.isArray(x.sources) && x.sources.length) { const chips=document.createElement('div'); chips.className='ai-source-chips'; x.sources.slice(0,8).forEach((src,i) => { const a=document.createElement('a'); a.href=src.url; a.target='_blank'; a.rel='noopener'; a.textContent=(i+1)+' · '+(src.host||'sumber'); a.title=src.title||src.url; chips.appendChild(a); }); d.appendChild(chips); } return d; })); if (stepsEl.classList.contains('expanded')) stepsEl.scrollTop = stepsEl.scrollHeight; const last = stepLines[stepLines.length - 1]; setStreamStepStatus(last ? last.text : '', stepLines.length); };
+      const onStep = e => { if (turnClosed) return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return; if (d.key) { const i = stepLines.findIndex(x => x.key === d.key); const item = { key: d.key, text: d.step, sources: d.sources }; if (i >= 0) stepLines[i] = item; else stepLines.push(item); } else stepLines.push({ key: null, text: d.step, sources: d.sources }); renderSteps(false); resetIdleTimer(); armSilence(); };
+      const onPhase = e => {
+        if (turnClosed) return;
+        if (e.detail === 'berpikir') {
+          setVoicePhase('berpikir');
+          resetIdleTimer(); armSilence();
+        } else if (e.detail === 'bertindak') {
+          setVoicePhase('bertindak');
+          if (voice && window.__DAMAR_VOICE_METRICS__?.current?.actionMs == null) voiceMetricsUpdate({ actionMs: Math.round(performance.now() - turnPerfStart) });
+          resetIdleTimer(); armSilence();
+        }
+      };
       // Bounded turn watchdog (Owner 2026-11-28): 180 s without ANY progress
       // signal ends the UI turn with an honest in-conversation note; the x on
       // the capsule clears it to idle at once. The Core turn is never killed
@@ -4371,9 +4761,11 @@
         clearTimeout(silenceTimer);
         window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep);
         window.__damarCancelTurn = null; turnInFlight = false;
-        if (kind === 'cancel') {
-          try { canonicalAdapter.request('/api/ui/conversations/cancel', 'POST').catch(() => {}); } catch {}
+        if (kind === 'cancel' || voice) {
+          try { canonicalAdapter.request('/api/ui/conversations/cancel', 'POST', voice ? {turnId: voice.id} : {}).catch(() => {}); } catch {}
         }
+        if (voice) voiceMetricsFinish({ ok: false, error: kind });
+        currentVoiceRequest = null;
         if (kind === 'timeout') {
           opts?.onAnswer?.('Belum ada respons setelah 3 menit. Permintaan mungkin masih diproses di latar dan jawaban akhirnya tercatat di riwayat percakapan.');
           streamEl.textContent = 'Belum ada respons setelah 3 menit. Permintaan mungkin masih diproses di latar dan jawaban akhirnya tercatat di riwayat percakapan. Kamu bisa mengirim pesan baru.';
@@ -4388,11 +4780,55 @@
       window.addEventListener('damar-chat-phase', onPhase);
       window.addEventListener('damar-chat-step', onStep);
       let result;
-      try { result = await canonicalAdapter.request('/api/ui/conversations/messages', 'POST', { text, channel: 'console' }); }
-      finally { window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep); clearTimeout(silenceTimer); window.__damarCancelTurn = null; turnInFlight = false; }
-      if (turnClosed && window.__turnCloseKind !== 'timeout') return; // cancel menutup turn; jawaban telat sesudah timeout tetap ditampilkan saat tiba
+      if (voice && callModeActive) startCallBargeMonitor();
+      const requestBody = { text, channel: 'console', voice };
+      const streamFn = window.damarDesktop && window.damarDesktop.runtimeStream;
+      try {
+        if (typeof streamFn === 'function') {
+          let streamedText = '';
+          let terminal = null;
+          const onEvent = ev => {
+            if (!ev || typeof ev !== 'object') return;
+            if (ev.type === 'phase' && typeof ev.phase === 'string') {
+              window.dispatchEvent(new CustomEvent('damar-chat-phase', { detail: ev.phase }));
+            } else if (ev.type === 'step' && typeof ev.step === 'string') {
+              window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: ev.step, key: ev.key || null, sources: ev.sources || null } }));
+            } else if (ev.type === 'action' && typeof ev.name === 'string') {
+              window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: 'Aksi: ' + ev.name, key: 'action' } }));
+            } else if (ev.type === 'reset') {
+              streamedText = '';
+              streamEl.textContent = '\u2026';
+              window.dispatchEvent(new CustomEvent('damar-chat-stream-reset'));
+            } else if (ev.type === 'token' && typeof ev.text === 'string' && ev.text) {
+              streamedText += ev.text;
+              window.dispatchEvent(new CustomEvent('damar-chat-token', { detail: ev.text }));
+              window.dispatchEvent(new CustomEvent('damar-chat-delta', { detail: streamedText }));
+            } else if (ev.type === 'result') {
+              terminal = { ok: true, data: { data: ev.data } };
+            } else if (ev.type === 'error') {
+              const code = String(ev.error || 'TURN_FAILED');
+              terminal = { ok: false, error: { code, kind: code, message: code } };
+            }
+          };
+          const streamed = await streamFn({ path: '/api/ui/conversations/messages/stream', method: 'POST', body: requestBody }, onEvent);
+          result = terminal || (streamed && streamed.ok
+            ? { ok: false, error: { code: 'STREAM_INCOMPLETE', kind: 'STREAM_INCOMPLETE', message: 'STREAM_INCOMPLETE' } }
+            : { ok: false, error: (streamed && streamed.error) || { message: 'STREAM_FAILED' } });
+        } else {
+          result = await canonicalAdapter.request('/api/ui/conversations/messages', 'POST', requestBody);
+        }
+      }
+      finally {
+        window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep); clearTimeout(silenceTimer);
+        if (seq === voiceRequestSeq) {
+          window.__damarCancelTurn = null; turnInFlight = false; currentVoiceRequest = null;
+          if (voice) stopCallBargeMonitor();
+        }
+      }
+      if (seq !== voiceRequestSeq || turnClosed || (voice && (liveMicActive || voiceTranscribing))) return;
       if (!result.ok) {
         const err = result.error || {};
+        if (voice) voiceMetricsFinish({ ok: false, error: err.code || err.kind || 'TURN_FAILED' });
         if (err.kind === 'CONNECTING' || err.code === 'CORE_CONNECTING') {
           window.__damarReconnectBannerActive = true;
           setDamarState('PLANNING', 'Menghubungkan');
@@ -4417,7 +4853,7 @@
       const id = runtime?.sessionId || runtime?.session_id || runtime?.canonicalSessionId || null;
       if (typeof id === 'string' && id.startsWith('dsc_')) presenceTruth.conversationId = id;
       // Display only a runtime-returned answer. No local assistant synthesis or typing simulation.
-      if (!keepWs) returnToOrb();
+      if (!keepWs && !viaVoice) returnToOrb();
       const capsule = document.getElementById('aiDialogueCapsule');
       let answer = typeof runtime?.answer === 'string' && runtime.answer.trim() ? runtime.answer : '';
       if (!answer) {
@@ -4438,23 +4874,42 @@
         renderSteps(true);
         answer = failLines.join(' ');
         document.getElementById('aiStreamText').textContent = '';
-      } else if (String(answer || '').trim()) { stepLines.length = 0; renderSteps(false); document.getElementById('aiStreamText').textContent = capsuleDisplayText(answer); document.getElementById('aiStreamText').scrollTop = 0; }
+      } else if (String(answer || '').trim()) { renderSteps(false); document.getElementById('aiStreamText').textContent = capsuleDisplayText(answer); document.getElementById('aiStreamText').scrollTop = 0; }
       else { document.getElementById('aiStreamText').textContent = 'Turn selesai tanpa jawaban teks dari DAMAR. Langkah kerja tercatat di atas.'; }
-      if (runtime?.uiAction && !keepWs) executeOrganOpen(runtime.uiAction);
+      if (runtime?.uiAction && (!viaVoice ? !keepWs : workspaceAtStart === currentWorkspace &&
+          (/^(?:(?:damar|dam|mar|tolong|coba)\W+)*(?:buka|bukakan|tampilkan|masuk ke)\s+(?:mata dewa|browser|peramban|presence|pengaturan)\s*[.!?]*$/i.test(text) ||
+           (runtime.uiAction.workspace === 'browser' && /youtube|browser|peramban|video|lagu/i.test(text)) ||
+           (runtime.uiAction.workspace === 'matadewa' && /mata dewa|cuaca|petir|cctv|gempa/i.test(text))))) executeOrganOpen(runtime.uiAction);
       if (keepWs) { capsule.classList.remove('visible'); opts?.onAnswer?.(capsuleDisplayText(answer) || 'Turn selesai tanpa jawaban teks dari DAMAR.'); }
-      else if (!runtime?.uiAction || capsuleDisplayText(answer).length > 60) capsule.classList.add('visible');
-      else capsule.classList.remove('visible');
-      setDamarState('DONE', 'Selesai'); start60sCountdown(); syncGreetingVisibility();
+      else capsule.classList.add('visible');
+      setVoicePhase('selesai'); start60sCountdown(); syncGreetingVisibility();
+      if (voice) voiceMetricsUpdate({ answerMs: Math.round(performance.now() - turnPerfStart) });
       clearTimeout(window._doneTimer); window._doneTimer = setTimeout(() => { if (damarState === 'DONE') setDamarState('IDLE'); }, 1600);
       resetIdleTimer();
-      // Turn suara mengucapkan teks tampilan kapsul memakai Supertonic M1..M5 (BRIEF-VOICE3: ditelusuri dengan turnId).
-      // Di mode orb teks jawaban TIDAK ditampilkan (cukup suara), sedangkan di Idle Presence penuh (#aiStreamText) & Control tetap ada.
-      const displayAns = capsuleDisplayText(answer);
+      // Full text stays in the capsule. Only the final brief goes to Supertonic.
       const turnId = typeof runtime?.turnId === 'string' && runtime.turnId ? runtime.turnId : (window.__DAMAR_ACTIVE_TURN_ID__ || null);
       const surface = uiSurfaceMode === 'STANDBY_ORB' ? 'standby-orb' : 'dashboard';
       if (viaVoice) {
         if (callModeActive && callModeController) { callModeController.markSpeaking(); startCallBargeMonitor(); }
-        Promise.resolve(speakWithOrbReactivity(displayAns, true, { turnId, surface })).finally(() => {
+        else setVoicePhase('berbicara');
+        const brief = window.DamarVoiceCapture.spokenAnswer(runtime?.speech || answer);
+        Promise.resolve(speakWithOrbReactivity(brief, true, { turnId, surface })).finally(() => {
+          if (seq !== voiceRequestSeq) return;
+          const tts = window.__DAMAR_VOICE_LAST__ || {};
+          const metrics = window.__DAMAR_VOICE_METRICS__?.current || {};
+          const firstTokenMs = Number.isFinite(metrics.firstTokenMs) ? metrics.firstTokenMs : (tts.t1_firstDeltaMs ?? null);
+          const actionMs = Number.isFinite(metrics.actionMs) ? metrics.actionMs : (tts.actionMs ?? null);
+          const firstAudioMs = Number.isFinite(tts.firstAudioMs) ? tts.firstAudioMs : null;
+          voiceMetricsFinish({
+            ok: true,
+            firstTokenMs,
+            actionMs,
+            firstAudioMs,
+            firstAudioAfterTokenMs: tts.firstAudioAfterTokenMs ?? (firstAudioMs != null && firstTokenMs != null ? Math.max(0, firstAudioMs - firstTokenMs) : null),
+            ttsStartMs: tts.ttsStartMs ?? null,
+            ttsDoneMs: tts.totalDoneMs ?? null,
+            totalMs: Number.isFinite(metrics.speechEndedAt) ? Math.max(0, Date.now() - metrics.speechEndedAt) : null,
+          });
           stopCallBargeMonitor();
           wakeMuteUntilMs = performance.now() + 550;
           if (callModeActive && callModeController) {
@@ -4467,6 +4922,7 @@
               resumeCallListening(140);
             }
           } else {
+            setVoicePhase('selesai');
             scheduleWakeWordRearm(600);
           }
         });
@@ -4481,7 +4937,7 @@
     // The Authority portal decides in place (Owner 2026-11-28): track the live
     // pending permission from the same attention feed the Notch uses.
     setTimeout(() => {
-      if (!turnInFlight && !window.__damarCancelTurn && (damarState === 'PLANNING' || damarState === 'EXECUTING')) { dismissDialogueCapsule(true); setDamarState('IDLE'); }
+      if (!turnInFlight && !window.__damarCancelTurn && (damarState === 'PLANNING' || damarState === 'EXECUTING') && !String(document.getElementById('aiStreamText')?.textContent || '').trim()) { dismissDialogueCapsule(true); setDamarState('IDLE'); }
     }, 20000);
     window.addEventListener('damar-presence-attention', e => {
       const np = e.detail?.permission || null;
@@ -4536,16 +4992,22 @@
       try {
         if (!window.damarDesktop) throw new Error('Electron launcher unavailable');
         await window.damarDesktop.launchCli({ visible: !!(opts && opts.visible === true) });
+        return true;
       } catch (error) {
         showToast('DAMAR CLI tidak bisa dibuka. ' + error.message);
+        return false;
       }
     }
-    function openControlCenter() {
+    async function openControlCenter(view) {
       if (window.damarDesktop?.navigateSurface) {
-        window.damarDesktop.navigateSurface('dashboard').then(ok => { if (!ok) showToast('DAMAR Control tidak tersedia.'); }, () => showToast('DAMAR Control tidak tersedia.'));
-        return;
+        try {
+          const ok = await window.damarDesktop.navigateSurface(view ? 'dashboard:' + view : 'dashboard');
+          if (!ok) showToast('DAMAR Control tidak tersedia.');
+          return Boolean(ok);
+        } catch { showToast('DAMAR Control tidak tersedia.'); return false; }
       }
       showToast('DAMAR Control tidak tersedia.');
+      return false;
     }
 
     function teardownDeveloperModuleFrame() {
@@ -4567,10 +5029,10 @@
         if (!browserOpen) canonicalAdapter.request('/api/r9/browser/panel', 'POST', { visible: false, rectSet: false }).catch(() => {});
       }
       document.body.classList.toggle('workspace-module-open', Boolean(currentWorkspace));
-      if (currentWorkspace === 'matadewa') dismissDialogueCapsule(true);
     }
     function openWorkspace(key, cardEl) {
       if (startupState !== 'DASHBOARD' || isShuttingDown) return;
+      if (key !== currentWorkspace) invalidateVoiceContext();
       if (key === 'presence' && currentWorkspace === 'presence') { returnToOrb(); return; }
       playAcoustic('chime');
       wakeMuteUntilMs = Math.max(wakeMuteUntilMs, performance.now() + 650);
@@ -4578,6 +5040,7 @@
       if (currentWorkspace === key) { returnToOrb(); return; }
       if (currentWorkspace === 'developer' && key !== 'developer') teardownDeveloperModuleFrame();
       currentWorkspace = key;
+      window.__DAMAR_ACTIVE_WORKSPACE__ = key;
       syncWorkspaceChrome();
       if (key === 'matadewa') window.__geFailed = false;
       canonicalAdapter.refresh();
@@ -4592,7 +5055,15 @@
       renderWorkspaceContent(key);
       window.damarDesktop?.logModeTransition?.({ok:true, action:'workspace-open', to:key});
     }
+    function invalidateVoiceContext() {
+      cancelPendingVoice();
+      if (wakeVadState) { wakeVadState.epoch++; wakeVadState.queue.length = 0; wakeVadState.frames.length = 0; wakeVadState.segmenter.discardCurrent(); }
+      if (voiceTranscribing || liveMicActive) stopLiveVoicePresence();
+      window.__matadewaVoiceOpts = null;
+    }
     function returnToOrb() {
+      if (currentWorkspace) invalidateVoiceContext();
+      window.__DAMAR_ACTIVE_WORKSPACE__ = null;
       teardownDeveloperModuleFrame(); playAcoustic('click'); currentWorkspace = null; syncWorkspaceChrome();
       document.querySelectorAll('.interactive-card').forEach(c => c.classList.remove('active-card'));
       document.getElementById('moduleStage').classList.remove('active');
@@ -4609,44 +5080,361 @@
     // never toggle: asking for Cybersec while Cybersec is already open
     // keeps it open and re-renders live data. Duplicate signals (turn
     // stream + Core session file + response) are deduped by action id.
-    const __organOpenSeen = new Set();
-    function executeOrganOpen(action) {
-      if (!action || action.type !== 'open_organ' || isShuttingDown) return false;
+    const __organOpenSeen = new Map();
+    const __damarUiSeen = new Map();
+    const __damarUiAcked = new Set();
+    function __uiAck(action, ok, state, error, final = true) {
+      if (!action?.id) return Promise.resolve(false);
+      const payload = { id: action.id, ok: Boolean(ok), final: final !== false,
+        surface: state?.surface || action.surface || 'presence',
+        state: state || {}, error: error || null, at: Date.now() };
+      window.__damarLastUiAck = payload;
+      return canonicalAdapter.request('/api/ui/action-ack', 'POST', payload)
+        .then(r => Boolean(r?.ok)).catch(() => false);
+    }
+    function __uiState(extra = {}) {
+      const stage = document.getElementById('moduleStage');
+      const frame = document.getElementById('damarModuleFrame');
+      const gods = document.getElementById('godsEyeFrame');
+      const cyber = document.getElementById('cybersecFrame');
+      return { surface: 'presence', workspace: currentWorkspace || null, view: null,
+        stageActive: Boolean(stage?.classList.contains('active')),
+        orbHidden: Boolean(document.getElementById('orbSection')?.classList.contains('hidden')),
+        activeCard: document.querySelector('.interactive-card.active-card')?.dataset?.card || null,
+        moduleKey: frame?.dataset?.moduleKey || null,
+        moduleSrc: frame?.getAttribute('src') || null,
+        godsEye: Boolean(gods), godsEyeSrc: gods?.getAttribute('src') || null,
+        cybersec: Boolean(cyber), title: document.title || '', ...extra };
+    }
+    function __uiDocs() {
+      const docs = [{ doc: document, source: 'presence' }];
+      const frame = document.getElementById('damarModuleFrame');
+      try {
+        if (frame?.contentDocument?.body) docs.push({ doc: frame.contentDocument, source: 'module:' + (frame.dataset.moduleKey || currentWorkspace || '') });
+      } catch {}
+      return docs;
+    }
+    function __uiVisible(el) {
+      if (!el || el.disabled || el.getAttribute?.('aria-disabled') === 'true') return false;
+      try {
+        const r = el.getBoundingClientRect(), st = el.ownerDocument.defaultView.getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+      } catch { return false; }
+    }
+    function __uiLabel(el) {
+      const parts = [el.innerText, el.textContent, el.getAttribute?.('aria-label'), el.getAttribute?.('title'),
+        el.getAttribute?.('placeholder'), el.id, el.getAttribute?.('name'), el.dataset?.card,
+        el.dataset?.navId, el.dataset?.view, el.value && el.type !== 'password' ? el.value : ''];
+      return parts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+    }
+    function __uiInventory(limit = 80) {
+      const out = [];
+      for (const { doc, source } of __uiDocs()) {
+        const els = doc.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-card],details>summary');
+        for (const el of els) {
+          if (!__uiVisible(el)) continue;
+          out.push({ source, tag: el.tagName.toLowerCase(), type: el.type || null,
+            label: __uiLabel(el), id: el.id || null,
+            ariaLabel: el.getAttribute?.('aria-label') || null,
+            placeholder: el.getAttribute?.('placeholder') || null,
+            dataCard: el.dataset?.card || null,
+            checked: typeof el.checked === 'boolean' ? el.checked : null,
+            ariaPressed: el.getAttribute?.('aria-pressed'),
+            ariaExpanded: el.getAttribute?.('aria-expanded'),
+            value: el.type === 'password' ? '[redacted]' : (typeof el.value === 'string' ? el.value.slice(0, 120) : null) });
+          if (out.length >= limit) return out;
+        }
+      }
+      return out;
+    }
+    function __uiFind(target, selector) {
+      const docs = __uiDocs();
+      if (selector) {
+        for (const { doc, source } of docs) {
+          try { const el = doc.querySelector(selector); if (el && __uiVisible(el)) return { el, source }; } catch {}
+        }
+        return null;
+      }
+      const want = String(target || '').trim().toLowerCase();
+      if (!want) return null;
+      let best = null, bestScore = -1;
+      for (const { doc, source } of docs) {
+        const els = doc.querySelectorAll('button,input,select,textarea,a[href],[role="button"],[role="switch"],[role="tab"],[data-card],details>summary,[aria-label],[placeholder]');
+        for (const el of els) {
+          if (!__uiVisible(el)) continue;
+          const label = __uiLabel(el).toLowerCase();
+          const exactFields = [el.id, el.dataset?.card, el.getAttribute?.('aria-label'), el.getAttribute?.('placeholder')]
+            .filter(Boolean).map(x => String(x).toLowerCase());
+          let score = -1;
+          if (exactFields.includes(want)) score = 100;
+          else if (label === want) score = 95;
+          else if (label.startsWith(want)) score = 80;
+          else if (label.includes(want)) score = 60;
+          if (score > bestScore) { best = { el, source, label: __uiLabel(el) }; bestScore = score; }
+        }
+      }
+      return bestScore >= 0 ? best : null;
+    }
+    function __uiElState(found) {
+      if (!found?.el) return null;
+      const el = found.el;
+      return { source: found.source, label: __uiLabel(el), tag: el.tagName.toLowerCase(), type: el.type || null,
+        id: el.id || null, checked: typeof el.checked === 'boolean' ? el.checked : null,
+        ariaPressed: el.getAttribute?.('aria-pressed'), ariaExpanded: el.getAttribute?.('aria-expanded'),
+        className: String(el.className || '').slice(0, 160),
+        value: el.type === 'password' ? '[redacted]' : (typeof el.value === 'string' ? el.value.slice(0, 160) : null),
+        text: String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 220) };
+    }
+    const __uiSleep = ms => new Promise(r => setTimeout(r, ms));
+    async function __uiWaitWorkspace(key, timeoutMs = 5000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const stage = document.getElementById('moduleStage');
+        const frame = document.getElementById('damarModuleFrame');
+        const gods = document.getElementById('godsEyeFrame');
+        const cyber = document.getElementById('cybersecFrame');
+        let ready = currentWorkspace === key && stage?.classList.contains('active');
+        if (ready && frame && frame.dataset.moduleKey === key) {
+          try { ready = frame.contentDocument?.readyState !== 'loading' && Boolean(frame.contentDocument?.body?.children?.length); }
+          catch { ready = true; }
+        }
+        if (ready && key === 'matadewa') ready = Boolean(gods?.getAttribute('src'));
+        if (ready && key === 'dcd') ready = Boolean(cyber?.getAttribute('src'));
+        if (ready) return true;
+        await __uiSleep(120);
+      }
+      return currentWorkspace === key;
+    }
+    function __uiForceWorkspace(key) {
+      if (!key) return;
+      if (currentWorkspace === key) {
+        document.getElementById('moduleStage')?.classList.add('active');
+        document.getElementById('orbSection')?.classList.add('hidden');
+        const existing = key === 'matadewa' ? document.getElementById('godsEyeFrame')
+          : key === 'dcd' ? document.getElementById('cybersecFrame')
+          : document.getElementById('damarModuleFrame');
+        // Render ulang iframe yang sudah hidup membuang listener bridge
+        // dan membuat postMessage ack hilang. Pertahankan frame nyata.
+        if (!existing?.getAttribute?.('src')) renderWorkspaceContent(key);
+      } else {
+        openWorkspace(key);
+      }
+    }
+    async function executeDamarUi(action) {
+      if (!action || action.type !== 'damar_ui' || isShuttingDown) return false;
+      if (action.expiresAt && Date.now() >= action.expiresAt) return false;
+      if (action.id && __damarUiAcked.has(action.id)) return true;
+      if (action.id && Date.now() - (__damarUiSeen.get(action.id) || 0) < 4000) return true;
       if (action.id) {
-        if (__organOpenSeen.has(action.id)) return true;
-        __organOpenSeen.add(action.id);
-        if (__organOpenSeen.size > 24) __organOpenSeen.delete(__organOpenSeen.values().next().value);
+        __damarUiSeen.set(action.id, Date.now());
+        if (__damarUiSeen.size > 48) __damarUiSeen.delete(__damarUiSeen.keys().next().value);
       }
       resetIdleTimer();
-      const done = ok => { window.__damarLastOrganOpen = { organ: action.organ, workspace: action.workspace || null, action: action.action, ok: Boolean(ok), at: Date.now() }; return Boolean(ok); };
+      const operation = String(action.operation || 'state').toLowerCase();
+      const surface = String(action.surface || 'presence').toLowerCase();
       try {
-        if (action.action === 'orb') { enterStandbyMiniOrb(); return done(true); }
+        if (surface === 'control') {
+          const ok = await openControlCenter(action.view || null);
+          await __uiAck(action, ok, __uiState({ surface: 'control', requestedSurface: 'control', view: action.view || null }), ok ? null : 'CONTROL_OPEN_FAILED');
+          return ok;
+        }
+        if (surface === 'matadewa') {
+          if (operation === 'close') {
+            const before = __uiState({ surface: 'matadewa' });
+            returnToOrb();
+            await __uiSleep(250);
+            const state = __uiState({ surface: 'matadewa', operation, before });
+            await __uiAck(action, !currentWorkspace, state, currentWorkspace ? 'WORKSPACE_STILL_OPEN' : null);
+            return !currentWorkspace;
+          }
+          __uiForceWorkspace('matadewa');
+          const ready = await __uiWaitWorkspace('matadewa', 7000);
+          const frame = document.getElementById('godsEyeFrame');
+          if (!ready || !frame?.contentWindow) {
+            await __uiAck(action, false, __uiState({ surface: 'matadewa', workspace: currentWorkspace || null }), 'MATADEWA_FRAME_NOT_READY');
+            return false;
+          }
+          const send = () => { try { if (!__damarUiAcked.has(action.id)) frame.contentWindow.postMessage({ type: 'damar-ui-command', action }, 'http://127.0.0.1:5199'); } catch {} };
+          send(); [600, 1400, 2600, 4500, 7000].forEach(ms => setTimeout(send, ms));
+          return true;
+        }
+        if (action.workspace) {
+          __uiForceWorkspace(action.workspace);
+          await __uiWaitWorkspace(action.workspace, 7000);
+        }
+        if (operation === 'close') {
+          const before = __uiState();
+          returnToOrb();
+          await __uiSleep(250);
+          const state = __uiState({ operation, before, controls: __uiInventory(40) });
+          await __uiAck(action, !currentWorkspace, state, currentWorkspace ? 'WORKSPACE_STILL_OPEN' : null);
+          return !currentWorkspace;
+        }
+        if (operation === 'open' || operation === 'reopen' || operation === 'inventory' || operation === 'state') {
+          const ok = action.workspace ? currentWorkspace === action.workspace : true;
+          const state = __uiState({ operation, controls: __uiInventory(80) });
+          await __uiAck(action, ok, state, ok ? null : 'WORKSPACE_MISMATCH');
+          return ok;
+        }
+        if (operation === 'scroll') {
+          const stage = document.getElementById('moduleStage');
+          const frame = document.getElementById('damarModuleFrame');
+          let scroller = stage;
+          try { scroller = frame?.contentDocument?.scrollingElement || stage; } catch {}
+          const before = scroller?.scrollTop || window.scrollY || 0;
+          const dir = String(action.value || action.target || 'down').toLowerCase();
+          const amount = dir.includes('up') || dir.includes('atas') ? -600 : 600;
+          if (scroller?.scrollBy) scroller.scrollBy({ top: amount, behavior: 'instant' });
+          else window.scrollBy(0, amount);
+          await __uiSleep(250);
+          const after = scroller?.scrollTop || window.scrollY || 0;
+          const state = __uiState({ operation, before: { scrollTop: before }, after: { scrollTop: after }, controls: __uiInventory(40) });
+          await __uiAck(action, after !== before, state, after !== before ? null : 'SCROLL_UNCHANGED');
+          return after !== before;
+        }
+        const found = __uiFind(action.target, action.selector);
+        if (!found) {
+          const state = __uiState({ operation, target: action.target || null, selector: action.selector || null, controls: __uiInventory(80) });
+          await __uiAck(action, false, state, 'UI_TARGET_NOT_FOUND');
+          return false;
+        }
+        const before = __uiElState(found);
+        const el = found.el;
+        if (operation === 'fill' || operation === 'select') {
+          if (el.type === 'password') {
+            await __uiAck(action, false, __uiState({ operation, before }), 'CREDENTIAL_FIELD_REFUSED');
+            return false;
+          }
+          const value = String(action.value ?? '');
+          if (el.tagName === 'SELECT') {
+            const opt = Array.from(el.options || []).find(o => o.value === value || o.textContent.trim().toLowerCase() === value.toLowerCase());
+            if (opt) el.value = opt.value; else el.value = value;
+          } else if (el.isContentEditable) {
+            el.textContent = value;
+          } else {
+            const proto = el.ownerDocument.defaultView.HTMLInputElement?.prototype;
+            const setter = proto && Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+            if (setter && el.tagName === 'INPUT') setter.call(el, value); else el.value = value;
+          }
+          el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true }));
+          el.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true }));
+          await __uiSleep(300);
+          const after = __uiElState(found);
+          const ok = el.isContentEditable ? el.textContent === value : String(el.value ?? '') === value || after?.value === value;
+          await __uiAck(action, ok, __uiState({ operation, before, after, controls: __uiInventory(40) }), ok ? null : 'FILL_UNVERIFIED');
+          return ok;
+        }
+        el.scrollIntoView?.({ block: 'center', inline: 'center' });
+        el.click();
+        await __uiSleep(450);
+        const afterFound = __uiFind(action.target, action.selector) || found;
+        const after = __uiElState(afterFound);
+        let ok = true;
+        if (operation === 'expand') ok = after?.ariaExpanded === 'true' || before?.ariaExpanded !== after?.ariaExpanded || before?.className !== after?.className;
+        if (operation === 'collapse') ok = after?.ariaExpanded === 'false' || before?.ariaExpanded !== after?.ariaExpanded || before?.className !== after?.className;
+        if (operation === 'toggle') ok = before?.checked !== after?.checked || before?.ariaPressed !== after?.ariaPressed || before?.className !== after?.className || before?.text !== after?.text;
+        const state = __uiState({ operation, before, after, controls: __uiInventory(60) });
+        await __uiAck(action, ok, state, ok ? null : 'UI_STATE_UNCHANGED');
+        return ok;
+      } catch (e) {
+        await __uiAck(action, false, __uiState({ operation }), String(e?.message || e));
+        return false;
+      }
+    }
+    window.__damarExecuteUi = executeDamarUi;
+    window.addEventListener('message', ev => {
+      if (ev.origin !== 'http://127.0.0.1:5199') return;
+      const d = ev.data || {};
+      if (d.type === 'damar-ui-ack' && d.ack?.id) { __damarUiAcked.add(d.ack.id);
+        canonicalAdapter.request('/api/ui/action-ack', 'POST', d.ack).catch(() => {});
+      }
+    });
+    function executeOrganOpen(action) {
+      if (!action || action.type !== 'open_organ' || isShuttingDown) return false;
+      if (action.expiresAt && Date.now() >= action.expiresAt) return false;
+      if (action.id) {
+        if (__damarUiAcked.has(action.id)) return true;
+        if (Date.now() - (__organOpenSeen.get(action.id) || 0) < 4000) return true;
+        __organOpenSeen.set(action.id, Date.now());
+        if (__organOpenSeen.size > 48) __organOpenSeen.delete(__organOpenSeen.keys().next().value);
+      }
+      resetIdleTimer();
+      const done = (ok, state, error, final = true) => {
+        window.__damarLastOrganOpen = { organ: action.organ, workspace: action.workspace || null, action: action.action, ok: Boolean(ok), at: Date.now() };
+        __uiAck(action, ok, state || __uiState(), error || null, final);
+        return Boolean(ok);
+      };
+      try {
+        if (action.action === 'orb') { enterStandbyMiniOrb(); return done(true, __uiState({ mode: 'orb' })); }
         if (action.action === 'notch') {
           enterStandbyMiniOrb();
           setTimeout(() => callIslandMode('reveal', { source: 'organ-open-notch', to: 'notch' }), 950);
-          return done(true);
+          return done(true, __uiState({ mode: 'notch' }));
         }
-        if (action.action === 'control') { openControlCenter(); return done(true); }
+        if (action.action === 'control') {
+          openControlCenter(action.view || null).then(ok =>
+            done(ok, __uiState({ surface: 'control', requestedSurface: 'control', view: action.view || null }),
+              ok ? null : 'CONTROL_OPEN_FAILED'));
+          return true;
+        }
         const wasStandby = uiSurfaceMode === 'STANDBY_ORB';
         if (wasStandby) wakeFromMiniOrb();
+        // Explicit show command from Core: raise Presence in front
+        // with a bounded lease so the panel is not occluded behind
+        // the owner's foreground window (CCTV video froze there).
+        // Hover never reaches this path.
+        if (action.action === 'workspace') { try { window.damarDesktop?.raisePresence?.(180); } catch {} }
         const delay = wasStandby ? 350 : 0;
-        if (action.action === 'cli') { setTimeout(() => launchCliTerminal(), delay); return done(true); }
-        if (action.action === 'presence') { setTimeout(() => returnToOrb(), delay); return done(true); }
-        if (action.action === 'workspace' && action.workspace) {
-          setTimeout(() => {
-            if (currentWorkspace === action.workspace) {
-              document.getElementById('moduleStage').classList.add('active');
-              document.getElementById('orbSection').classList.add('hidden');
-              renderWorkspaceContent(action.workspace);
-            } else openWorkspace(action.workspace);
-          }, delay);
-          return done(true);
+        if (action.action === 'cli') {
+          setTimeout(async () => { const ok = await launchCliTerminal(); done(ok, __uiState({ mode: 'cli' }), ok ? null : 'CLI_OPEN_FAILED'); }, delay);
+          return true;
         }
-      } catch (e) { showToast('Gagal membuka ' + (action.label || action.organ) + ': ' + e.message); return done(false); }
-      return done(false);
+        if (action.action === 'presence') {
+          setTimeout(async () => { returnToOrb(); await __uiSleep(250); done(true, __uiState({ mode: 'presence' })); }, delay);
+          return true;
+        }
+        if (action.action === 'hidden') {
+          enterStandbyMiniOrb();
+          setTimeout(() => callIslandMode('hide', { source: 'organ-open-hidden', to: 'hidden' }), 950);
+          return done(true, __uiState({ mode: 'hidden' }));
+        }
+        if (action.action === 'workspace' && action.workspace) {
+          setTimeout(async () => { try {
+            if (action.expiresAt && Date.now() >= action.expiresAt) return;
+            __uiForceWorkspace(action.workspace);
+            const ready = await __uiWaitWorkspace(action.workspace, 7000);
+            const ok = ready && currentWorkspace === action.workspace;
+            if (ok && action.mata && (action.mata.kind === 'cctv' || action.mata.kind === 'tempat')) {
+              const frame = document.getElementById('godsEyeFrame');
+              const operation = action.mata.kind === 'cctv' ? 'cctv' : 'location';
+              const send = () => { try { if (!__damarUiAcked.has(action.id)) frame?.contentWindow?.postMessage({ type: 'damar-ui-command', action: { id: action.id, operation, mata: action.mata } }, 'http://127.0.0.1:5199'); } catch {} };
+              send(); [600, 1400, 2600, 4500, 7000].forEach(ms => setTimeout(send, ms));
+              window.__damarLastOrganOpen = { organ: action.organ, workspace: action.workspace, action: operation, ok: true, at: Date.now() };
+              return;
+            }
+            done(ok, __uiState({ controls: __uiInventory(60) }), ok ? null : 'WORKSPACE_NOT_READY');
+          } catch (e) { done(false, __uiState(), String(e?.message || e)); } }, delay);
+          return true;
+        }
+      } catch (e) {
+        showToast('Gagal membuka ' + (action.label || action.organ) + ': ' + e.message);
+        return done(false, __uiState(), String(e?.message || e));
+      }
+      return done(false, __uiState(), 'ORGAN_ACTION_UNKNOWN');
     }
     window.__damarExecuteOrganOpen = executeOrganOpen;
-    window.addEventListener('damar-ui-action', e => executeOrganOpen(e.detail));
+    window.addEventListener('damar-ui-action', e => { if (e.detail?.type === 'damar_ui') executeDamarUi(e.detail); else executeOrganOpen(e.detail); });
+    // Grounding lintas kanal: perintah organ dari Core (chat kanal lain,
+    // suara, CLI) tiba sebagai pending action. Presence wajib mengeksekusi
+    // dan ack dari state nyata, bukan menunggu turn dari kotak ini saja.
+    setInterval(async () => {
+      try {
+        const r = await canonicalAdapter.request('/api/ui/action-pending');
+        const a = r?.data?.data?.action || r?.data?.action || r?.action;
+        if (!a || !a.id || __damarUiAcked.has(a.id)) return;
+        if (a.type === 'damar_ui') executeDamarUi(a); else executeOrganOpen(a);
+      } catch {}
+    }, 800);
 
     // SIMULASI engine (Owner 2026-11-28, hardened): a card is REAL or it is
     // SIMULATION, never both in one view. Simulation remains only where a
@@ -4861,6 +5649,13 @@
         if (!ev.data || typeof ev.data !== 'object') return;
         if (ev.data.type === 'damar-module-action') resetIdleTimer();
         if (ev.data.type === 'damar-module-request') {
+          const modKey = ev.data.module || currentWorkspace;
+          if (['missions', 'memory', 'capabilities', 'developer', 'evolution', 'diagnostics'].includes(modKey)
+              && presenceTruth.extras?.view === 'summary') {
+            // Heavy module needs full bodies; refresh fetches full while
+            // it is the open workspace and pushes the fresh snapshot.
+            canonicalAdapter.refresh();
+          }
           const target = ev.source || document.getElementById('damarModuleFrame')?.contentWindow;
           if (target && typeof target.postMessage === 'function') {
             try { target.postMessage({ type: 'damar-module-data', module: ev.data.module || currentWorkspace, truth: buildModuleTruthSnapshot(), sentAt: Date.now() }, window.location.origin); } catch {}
@@ -5215,7 +6010,7 @@
           const detail = (c.name || c.action) + ' selalu aktif. ' + (c.candidate ? 'Backend siap. ' : 'Backend belum siap di platform ini. ') + obs + ' Akar: ' + ((c.roots || []).join(', ')) + '.';
           return `<button type="button" class="mdw-row" data-simbion-detail="${esc(detail)}" style="width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.06);color:inherit;cursor:pointer;padding:7px 2px;"><span class="mdw-row-main">${esc(c.name || c.action)}</span><span class="mdw-row-sub"> ${c.candidate ? 'siap' : 'belum siap'} - klik detail</span></button>`;
         }).join('');
-        const simWidget = `<div class="mdw-widget" style="grid-column:1/-1;"><div class="mdw-wtitle">Peta Kemampuan Simbion - selalu aktif, tanpa on/off</div><div class="mdw-note">Akar: ${esc(simRoots.join(', ') || '-')} - simpul peta ${esc(sim.map?.nodes?.length ?? '-')} - tepi ${esc(sim.map?.edges?.length ?? '-')}</div>${simRows || '<div class="mdw-note">Data Simbion belum terbaca dari Core.</div>'}<div id="simbionCardDetail" class="mdw-note" style="margin-top:8px;">Klik aplikasi Simbion untuk detail asli Core.</div></div>`;
+        const simWidget = `<div class="mdw-widget" style="grid-column:1/-1;"><div class="mdw-wtitle">Peta Kemampuan Simbion - selalu aktif, tanpa on/off</div><div class="mdw-note">Akar: ${esc(simRoots.join(', ') || '-')} - simpul peta ${esc(sim.map?.nodesCount ?? sim.map?.nodes?.length ?? '-')} - tepi ${esc(sim.map?.edgesCount ?? sim.map?.edges?.length ?? '-')}</div>${simRows || '<div class="mdw-note">Data Simbion belum terbaca dari Core.</div>'}<div id="simbionCardDetail" class="mdw-note" style="margin-top:8px;">Klik aplikasi Simbion untuk detail asli Core.</div></div>`;
         stage.innerHTML = `<div class="mod-header"><div class="mod-title-group"><h2>Capabilities</h2></div></div><div class="mod-content"><div class="mdw-grid">${stats}${simWidget}</div></div>`;
         return;
       }
@@ -5519,7 +6314,7 @@
     }, true));
     promptInput.addEventListener('input', () => {
       resetIdleTimer();
-      if (promptInput.value.trim().length > 0) dismissDialogueCapsule(true);
+      // Mengetik perintah berikutnya tidak menghapus jawaban yang belum selesai dibaca; kapsul diganti saat perintah dikirim.
       targetEnergy = 1.65; pulseWave = 0.55; syncGreetingVisibility();
       clearTimeout(window._typeTimer);
       window._typeTimer = setTimeout(() => { if (damarState === 'IDLE') targetEnergy = 1.0; syncGreetingVisibility(); }, 600);

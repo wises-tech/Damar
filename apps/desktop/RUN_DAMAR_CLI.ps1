@@ -4,8 +4,12 @@
 # -Session <Core dir> selects the private Core data directory; the profile remembers the last one.
 param([Parameter(Position=0)][string]$Verb,[Parameter(Position=1)][string]$Target,[string]$Session,[Alias('Profile')][string]$UiProfile,[string]$CoreUrl)
 $ErrorActionPreference='Stop'
-# Default profile: <DAMAR_DATA_ROOT>\profile (installed product), else the development scratch folder two levels above this checkout.
-if (-not $UiProfile) { $UiProfile=if($env:DAMAR_DATA_ROOT){Join-Path $env:DAMAR_DATA_ROOT 'profile'}else{[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\r7r3-scratch\damar-cli-profile'))} }
+# Live Core binding: data dir defaults to the installed Damar data root so the
+# TUI reads the persistent Core token and talks to Core 127.0.0.1:29623.
+$LiveDataDir=Join-Path $env:APPDATA 'Damar'
+if (-not $env:DAMAR_RUST_DATA_DIR) { $env:DAMAR_RUST_DATA_DIR=$LiveDataDir }
+if (-not $env:DAMAR_DATA_ROOT) { $env:DAMAR_DATA_ROOT=$env:DAMAR_RUST_DATA_DIR }
+if (-not $UiProfile) { $UiProfile=Join-Path $env:DAMAR_DATA_ROOT 'profile' }
 $Node=Join-Path $PSScriptRoot 'inherited-v53\node.exe'
 if (-not (Test-Path -LiteralPath $Node -PathType Leaf)) {
     $Node=Join-Path $PSScriptRoot '..\..\data\tools\node\node.exe'
@@ -17,7 +21,7 @@ if (-not (Test-Path -LiteralPath $Node -PathType Leaf)) {
 }
 $Entry=Join-Path $PSScriptRoot 'src\cli\w5-main.cjs'
 if ($Verb -and $Verb -notin @('resume','sessions')) { throw "Unknown command '$Verb'. Use: damar, damar resume [session-id], damar sessions." }
-if ($Target -and ($Verb -ne 'resume' -or $Target -notmatch '^[A-Fa-f0-9]{8,64}$')) { throw 'Invalid session id.' }
+if ($Target -and ($Verb -ne 'resume' -or $Target -notmatch '^(?:[A-Fa-f0-9]{8,64}|ctl-[0-9]{4,}|presence-rust)$')) { throw 'Invalid session id.' }
 if (-not ('DamarCliConsoleMode' -as [type])) {
  Add-Type 'using System; using System.Runtime.InteropServices; public static class DamarCliConsoleMode { [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h,out uint mode); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h,uint mode); }'
 }
@@ -31,6 +35,8 @@ $StartInfo.WorkingDirectory=$PSScriptRoot
 $StartInfo.EnvironmentVariables['DAMAR_CLI_RESTARTABLE']='1'
 # The agent's workspace is the directory DAMAR was launched from (protected sources are refused by Core).
 $StartInfo.EnvironmentVariables['DAMAR_WORKSPACE']=(Get-Location).ProviderPath
+$StartInfo.EnvironmentVariables['DAMAR_RUST_DATA_DIR']=$env:DAMAR_RUST_DATA_DIR
+$StartInfo.EnvironmentVariables['DAMAR_DATA_ROOT']=$env:DAMAR_DATA_ROOT
 if ($Session -and ($Session.Contains('"') -or $Session -match '[\r\n]')) { throw 'Invalid session path.' }
 if ($UiProfile -and ($UiProfile.Contains('"') -or $UiProfile -match '[\r\n]')) { throw 'Invalid profile path.' }
 $StartInfo.Arguments='"'+$Entry+'"'
@@ -50,7 +56,7 @@ try {
     $Marker=Join-Path $UiProfile 'cli-restart-session.json'
     if (-not (Test-Path -LiteralPath $Marker -PathType Leaf)) { throw 'CLI_RESTART_SESSION_MARKER_MISSING' }
     try { $ResumeState=Get-Content -LiteralPath $Marker -Raw | ConvertFrom-Json } catch { throw 'CLI_RESTART_SESSION_MARKER_INVALID' }
-    if ($ResumeState.sessionId -notmatch '^[a-f0-9]{64}$') { throw 'CLI_RESTART_SESSION_MARKER_INVALID' }
+    if ($ResumeState.sessionId -notmatch '^(?:[a-f0-9]{64}|ctl-[0-9]{10,})$') { throw 'CLI_RESTART_SESSION_MARKER_INVALID' }
     Remove-Item -LiteralPath $Marker -ErrorAction Stop
     $StartInfo.Arguments=$BaseArguments+' resume '+$ResumeState.sessionId
    }
@@ -59,4 +65,4 @@ try {
  if ($HasInputMode) { [DamarCliConsoleMode]::SetConsoleMode($InputHandle,$InputMode) | Out-Null }
  if ($Child) { $Child.Dispose() }
 }
-if ($Code -ne 0) { throw "CLI exited with code $Code. No service or terminal host was terminated." }
+exit $Code

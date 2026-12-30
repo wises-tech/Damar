@@ -133,6 +133,10 @@ pub(super) fn observed(name: &str, args: &Value, source: &str, f: impl FnOnce() 
         json!({"id":id,"tool":tool,"source":source,"phase":"returned","ok":ok,"file":file,"expected":out["result"]["sha256"]}),
     );
     receipt["started"] = start["at"].clone();
+    let perspective=crate::simbion::continual::mind::current();
+    if let Some(id)=perspective["binding"].as_str(){
+        receipt["perspective_binding_id"]=json!(id);
+    }
     if source == "mcp" {
         out["_meta"] = json!({"witness":receipt});
         return out;

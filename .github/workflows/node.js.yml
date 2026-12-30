@@ -1,0 +1,45 @@
+# Runtime-only public tree: no unit-test suites, prototypes, audit docs, or
+# owner data are published, so CI verifies exactly what a fresh clone ships:
+# tracked-file syntax, Finance-empty scan, and the Rust workspace tests on
+# the MSVC toolchain. `npm test` runs the same three checks locally.
+name: Fresh-clone gate
+
+on:
+  push:
+    branches: [ "main", "develop" ]
+  pull_request:
+    branches: [ "main", "develop" ]
+
+jobs:
+  fresh-clone:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js 24.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24.x
+
+    - name: Use Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Syntax check (tracked JS/CJS/MJS and Python)
+      run: node scripts/check-syntax.js
+
+    - name: Finance ships empty (tracked set scan)
+      run: python scripts/scan-finance-public.py --tracked
+
+    - name: Rust MSVC toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: stable-x86_64-pc-windows-msvc
+        targets: x86_64-pc-windows-msvc
+
+    - name: Cargo test (Rust workspace, MSVC)
+      shell: pwsh
+      run: |
+        cargo +stable-x86_64-pc-windows-msvc test --manifest-path rust/Cargo.toml --workspace --target x86_64-pc-windows-msvc -- --test-threads=1
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

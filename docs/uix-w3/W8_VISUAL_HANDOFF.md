@@ -1,0 +1,3 @@
+# W8 handoff — cross-surface continuity
+
+Use the same `damar_id`, `session_id`, `conversation_id`, `mission_id`, `task_id`, `approval_id`, `notification_id`, `device_id`, and `surface_instance_id` across Idle, Dashboard, CLI, voice, Companion, Telegram, and WhatsApp. Handoff passes IDs, auth context, target surface, read cursor, deep-link intent, and redaction scope; target reloads snapshot and resyncs ordered updates. Approval on another surface remains the same approval record. Notification delivery, device continuity, expiry, idempotency, offline reconciliation, and privacy remain policy-controlled.

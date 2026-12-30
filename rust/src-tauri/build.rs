@@ -12,6 +12,7 @@ fn main() {
                 "presence_message",
                 "notch_window",
                 "shell_sync_window_state",
+                "shell_raise_presence",
                 "shell_set_ignore_mouse",
                 "shell_set_hit_regions",
                 "shell_set_focusable",

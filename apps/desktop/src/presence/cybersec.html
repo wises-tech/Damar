@@ -1759,9 +1759,12 @@
 
     /* Custom subtle scrollbars */
     ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), 0.25); border-radius: 99px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(var(--accent-rgb), 0.5); }
+    ::-webkit-scrollbar-track { background: rgba(8,8,11,.55); }
+    ::-webkit-scrollbar-thumb { background: rgba(212,175,55,.45); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(229,193,88,.75); }
+    ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    * { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.45) rgba(8,8,11,.55); }
 
     /* =========================================================================
        MOBILE / TABLET RESPONSIVE SWITCHER (No Sidebar!)

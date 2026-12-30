@@ -1,0 +1,17 @@
+LibreOffice Calc is open on this PC with the file C:\Users\jrxid\cu-l8l14\work\l8\sales.ods (the staged sales workbook; the harness converted the source CSV so Calc opens it directly, no import dialog). The sheet has 40 sales rows under the headers: date, product, category, qty, price (data in rows 2 to 41). Work ONLY in the LibreOffice Calc GUI. Never create an account, never install anything.
+
+Technique hints (use them - they are much faster than cell-by-cell work):
+- You may return several tool calls in one reply; they execute in order and stop at the first failure, and you get one screenshot at the end. Batch mechanical sequences (e.g. Name Box jump, type value, Enter, next cell).
+- To fill a block of cells at once, use act action "paste": x/y at the block's top-left cell and text as tab-separated rows (newlines between rows). Calc will show a "Paste As" dialog - click OK (Unformatted text is preselected), and if a Text Import dialog follows, confirm it too. Formulas pasted as text starting with = become live formulas; write each row's formula with its own row number.
+
+Do these steps:
+1. Make the header row (row 1) bold.
+2. In F1 type the header: amount. In F2 enter the formula =D2*E2 and fill it down to F41 (select F2:F41 and Ctrl+D).
+3. Apply a thousands-separated number format to the price column (E2:E41) and the amount column (F2:F41): select the range, then Format > Cells (Ctrl+1) > Numbers > Number with thousands separator, 0 decimal places.
+4. Build a summary table: in A43 type "Category", in B43 type "Total Revenue" (bold both). In A44:A47 type these category names, one per row, in this order: Minuman, Makanan, Snack, Kebutuhan. In B44 enter the formula =SUMIF($C$2:$C$41, A44, $F$2:$F$41) and fill down to B47.
+5. Lookup cell: in A49 type "Price of Kopi Tubruk:" and in B49 enter a VLOOKUP formula that returns the unit price of the product Kopi Tubruk from the data table (product is column B, price is column E; use exact match FALSE).
+6. Insert a bar chart of the summary: select A43:B47, then Insert > Chart, choose a Bar/Column chart, Finish, and click outside the chart to leave edit mode.
+7. Save As (Ctrl+Shift+S) to exactly: C:\Users\jrxid\cu-l8l14\work\l8\L8-result.xlsx (keep the xlsx format if asked - "Use Excel 2007-365!").
+8. Export as PDF: File > Export As > Export as PDF, save to exactly: C:\Users\jrxid\cu-l8l14\work\l8\L8-result.pdf (Export, then in the file dialog set the name/path and Save; overwrite if asked).
+
+When both L8-result.xlsx and L8-result.pdf exist at those exact paths, reply with a plain-text message starting with DONE: and report the four category totals you see. If some step proves impossible after honest effort, reply BLOCKED: with where you stopped.

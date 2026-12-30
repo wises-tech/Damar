@@ -1,0 +1,3 @@
+# Release build output and downloaded toolchains (scripts/release/build-release.cjs)
+dist/
+.release-tools/

@@ -1,0 +1,8 @@
+GOAL (demo variant of L10 - short VS Code bug fix, same substrate): Visual Studio Code is open on the project folder C:\Users\jrxid\cu-l8l14\work\l10d\project. The project has ONE bug in pricing.js; its test suite pricing.test.js currently fails.
+
+Do this:
+1. Open the integrated terminal (Terminal > New Terminal) and run: node --test
+   Read which tests fail and why.
+2. Open pricing.js, find the bug, and fix ONLY pricing.js. NEVER edit pricing.test.js.
+3. Re-run node --test in the terminal until ALL tests pass (0 failing).
+4. Reply with a message starting with "DONE:" plus the failing test names you fixed and a one-line description of the bug, only after the terminal shows all tests passing.

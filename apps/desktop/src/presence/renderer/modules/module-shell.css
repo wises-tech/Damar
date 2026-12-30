@@ -320,12 +320,13 @@ input[type="range"] {
 }
 
 /* Scrollbar: hidden at rest, thin indicator only while hover or scrolling */
-* { scrollbar-width: auto; -ms-overflow-style: none; }
+* { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.32) rgba(8,8,11,.55); }
 *::-webkit-scrollbar { width: 4px; height: 4px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
-*.is-hovering::-webkit-scrollbar-thumb,
-*.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
+*::-webkit-scrollbar-track { background: rgba(8,8,11,.55); }
+*::-webkit-scrollbar-thumb { background: rgba(212,175,55,.32); border-radius: 4px; }
+*::-webkit-scrollbar-thumb:hover, *.is-hovering::-webkit-scrollbar-thumb, *.is-scrolling::-webkit-scrollbar-thumb { background: rgba(229,193,88,.75); }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+*::-webkit-scrollbar-corner { background: transparent; }
 
 /* Responsive collapse (very narrow stage / resized Presence window) */
 @media (max-width: 640px) {

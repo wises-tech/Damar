@@ -49,10 +49,20 @@ function Search-Window($root,$scope) {
   if($req.click -and $matches -eq 1 -and $c.IsEnabled -and !$c.IsOffscreen){
     $point=[Windows.Point]::new([Math]::Round($r.X+$r.Width/2),[Math]::Round($r.Y+$r.Height/2))
     $hit=$ae::FromPoint($point)
+    $sameWindow=$false
     for($i=0;$hit -and $i -lt 12;$i++){
       if([System.Windows.Automation.Automation]::Compare($hit,$best)){$clickable=$true;break}
+      try{
+        $hc=$hit.Current
+        if($hc.ProcessId -eq $c.ProcessId -and $hc.NativeWindowHandle -eq $fg.ToInt64()){$sameWindow=$true}
+      }catch{}
       $hit=$walker.GetParent($hit)
     }
+    # WinUI/XAML islands (e.g. Microsoft Paint) expose a DesktopChildSiteBridge
+    # pane instead of the individual ribbon button at FromPoint. Since strict
+    # lookup only searches the foreground window, a hit in that same top-level
+    # window and process means the target is not occluded.
+    if(-not $clickable -and $sameWindow){$clickable=$true}
   }
   return @{found=$true;name=$c.Name;automation_id=$c.AutomationId;control_type=$c.ControlType.ProgrammaticName.Replace('ControlType.','');
     class_name=$c.ClassName;process_id=$c.ProcessId;ambiguous=($matches -gt 1);clickable=$clickable;

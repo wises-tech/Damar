@@ -33,7 +33,9 @@ const { createCoreSessionClient } = require("./integration/coreSessionClient");
 const coreClient = createCoreSessionClient();
 if (app && app.locals) app.locals.coreClient = coreClient;
 
-const host = process.env.HOST ?? "0.0.0.0";
+// Default loopback: daemon hanya dapat dijangkau dari mesin ini.
+// Untuk membuka ke LAN, set HOST=0.0.0.0 secara sadar dan isi DAMAR_TOKEN.
+const host = process.env.HOST ?? "127.0.0.1";
 
 const {
     LIFECYCLE_STATES,

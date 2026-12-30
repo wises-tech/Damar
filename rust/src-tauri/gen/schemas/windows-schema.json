@@ -189,6 +189,12 @@
           "markdownDescription": "Enables the shell_pick_folder command without any pre-configured scope."
         },
         {
+          "description": "Enables the shell_raise_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shell-raise-presence",
+          "markdownDescription": "Enables the shell_raise_presence command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shell_set_drop_arm command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shell-set-drop-arm",
@@ -301,6 +307,12 @@
           "type": "string",
           "const": "deny-shell-pick-folder",
           "markdownDescription": "Denies the shell_pick_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shell_raise_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shell-raise-presence",
+          "markdownDescription": "Denies the shell_raise_presence command without any pre-configured scope."
         },
         {
           "description": "Denies the shell_set_drop_arm command without any pre-configured scope.",

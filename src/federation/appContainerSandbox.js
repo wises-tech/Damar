@@ -41,7 +41,7 @@ const HOST_EXE = path.resolve(__dirname, "..", "..", "native", "sandbox-host", "
 // R4-02: frozen helper binary digest. Rebuilds re-record this value via the
 // provisioning manifest check; a binary that differs from this exact digest is
 // treated as tampered/untrusted and provisioning fails closed.
-const SANDBOX_HOST_DIGEST = "d960e3365268178e6fe75bc623cce5a4ec934372c16acaa7501012629bb947b3";
+const SANDBOX_HOST_DIGEST = "11d9d87733c68cd8d0a5644a55345f8146919ba072991b7a6f9ced289439e5c6";
 
 const PROVISION_TIMEOUT_MS = 30_000;
 

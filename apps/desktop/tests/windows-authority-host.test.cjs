@@ -1,0 +1,36 @@
+'use strict';
+const { test } = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process');
+test('ServiceBase host compiles and bounded-output/hash guards execute without SCM provisioning', { skip: process.platform !== 'win32' }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'damar-service-guards-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.resolve(__dirname, '../src/core-host/windows-authority/AuthorityService.cs');
+  const exe = path.join(dir, 'authority.exe');
+  const compiler = path.join(process.env.WINDIR, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+  const compiled = spawnSync(compiler, ['/nologo', '/target:exe', '/out:' + exe, '/reference:System.ServiceProcess.dll', '/reference:System.Web.Extensions.dll', source], { encoding: 'utf8' });
+  assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+  const quote = s => s.replace(/'/g, "''");
+  const script = `$a=[Reflection.Assembly]::LoadFile('${quote(exe)}'); $t=$a.GetType('AuthorityService'); if($t.BaseType.FullName -ne 'System.ServiceProcess.ServiceBase'){throw 'NOT_SERVICEBASE'}; $r=$t.GetMethod('ReadBounded'); if($r.Invoke($null,@([IO.StringReader]::new('abc'),3)) -ne 'abc'){throw 'BOUND_BAD'}; $failed=$false; try{$r.Invoke($null,@([IO.StringReader]::new('abcd'),3))}catch{$failed=$true}; if(-not $failed){throw 'BOUND_BYPASS'}; $h=$t.GetMethod('VerifyHash'); $hash=(Get-FileHash '${quote(source)}' -Algorithm SHA256).Hash; $h.Invoke($null,@('${quote(source)}',$hash)); $failed=$false; try{$h.Invoke($null,@('${quote(source)}',('0'*64)))}catch{$failed=$true}; if(-not $failed){throw 'HASH_BYPASS'}; Write-Output 'GUARDS_PASS'`;
+  const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /GUARDS_PASS/);
+  const aclScript = `$ErrorActionPreference='Stop'; Add-Type -Path '${quote(exe)}'; $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $token=[AuthorityService]::OpenCoreToken($PID,$sid); foreach($p in @('C:\\','C:\\ProgramData')){[AuthorityService]::CheckAncestor($p,$token)}; $cases=@(@('D:(A;;WD;;;WD)',0x40000,$true),@('D:(A;IO;WD;;;WD)',0x40000,$false),@('D:(D;;WD;;;WD)(A;;WD;;;WD)',0x40000,$false),@('D:(A;;DC;;;WD)',0x40,$true),@('D:(A;;SD;;;WD)',0x10000,$true),@('D:(A;;WO;;;WD)',0x80000,$true),@('D:(A;;0x4;;;WD)',0x40,$false)); foreach($c in $cases){$sd=[Security.AccessControl.RawSecurityDescriptor]::new($c[0]); $b=New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($b,0); if([AuthorityService]::EffectiveAccess($b,$token,[uint32]$c[1]) -ne $c[2]){throw ('ACL_CASE_FAILED: '+$c[0])}}; Write-Output 'ACL_PASS'`;
+  const loadableScript = aclScript.replace("Add-Type -Path '", "[void][Reflection.Assembly]::LoadFile('").replace(quote(exe) + "';", quote(exe) + "');");
+  const aclRun = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', loadableScript.replaceAll("'D:", "'O:SYG:SYD:").replace(';;DC;', ';;0x40;')], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(aclRun.status, 0, aclRun.stdout + aclRun.stderr); assert.match(aclRun.stdout, /ACL_PASS/);
+  const bindingScript = `$ErrorActionPreference='Stop'; [void][Reflection.Assembly]::LoadFile('${quote(exe)}'); $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $ticks=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks; $token=[AuthorityService]::OpenCoreTokenBound($PID,$sid,$ticks); $failed=$false; try{[AuthorityService]::OpenCoreTokenBound($PID,$sid,$ticks+1)}catch{$failed=$_.Exception.ToString().Contains('AUTHORITY_CORE_PROCESS_REUSED')}; if(-not $failed){throw 'CREATION_TIME_BYPASS'}; $child=Start-Process powershell.exe -ArgumentList '-NoProfile -NonInteractive -Command exit' -PassThru; $child.WaitForExit(); $failed=$false; try{[AuthorityService]::OpenCoreTokenBound($child.Id,$sid,$ticks)}catch{$failed=$true}; if(-not $failed){throw 'EXITED_PROCESS_ACCEPTED'}; Write-Output 'BINDING_PASS'`;
+  const bindingRun = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', bindingScript], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(bindingRun.status, 0, bindingRun.stdout + bindingRun.stderr); assert.match(bindingRun.stdout, /BINDING_PASS/);
+  const fixture = path.join(dir, 'deployment'); fs.mkdirSync(fixture);
+  const attackRun = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'authority-deployment-handles.ps1'), '-Assembly', exe, '-Fixture', fixture], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(attackRun.status, 0, attackRun.stdout + attackRun.stderr); assert.match(attackRun.stdout, /DEPLOYMENT_HANDLES_PASS/);
+  // Startup refuses every recovery marker, including one the service cannot read or list (File.Exists said false).
+  const markers = path.join(dir, 'markers'); fs.mkdirSync(markers);
+  const markerScript = `$ErrorActionPreference='Stop'; [void][Reflection.Assembly]::LoadFile('${quote(exe)}'); $d='${quote(markers)}'; $refuse={ try{[AuthorityService]::RefuseStartupMarker($d); $false}catch{$true} };
+    if(& $refuse){throw 'CLEAN_REFUSED'}; foreach($n in 'authority-host.uncertain','admission.uncertain','admission.lock'){ $p=Join-Path $d $n; Set-Content $p 'x'; if(-not (& $refuse)){throw ('MARKER_ACCEPTED '+$n)}; Remove-Item $p };
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User; $p=Join-Path $d 'authority-host.uncertain'; Set-Content $p 'x';
+    $rule=New-Object Security.AccessControl.FileSystemAccessRule($sid,'ListDirectory,ReadAttributes,ReadData','Deny'); $frule=New-Object Security.AccessControl.FileSystemAccessRule($sid,'ReadAttributes,ReadData','Deny'); $facl=Get-Acl $p; $facl.AddAccessRule($frule); Set-Acl $p $facl; $acl=Get-Acl $d; $acl.AddAccessRule($rule); Set-Acl $d $acl;
+    try { if([IO.File]::Exists($p)){$note='visible'}else{$note='hidden'}; if(-not (& $refuse)){throw 'INACCESSIBLE_MARKER_ACCEPTED'} } finally { $acl=Get-Acl $d; [void]$acl.RemoveAccessRule($rule); Set-Acl $d $acl; $facl=Get-Acl $p; [void]$facl.RemoveAccessRule($frule); Set-Acl $p $facl };
+    Write-Output ('MARKER_PASS '+$note)`;
+  const markerRun = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', markerScript], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(markerRun.status, 0, markerRun.stdout + markerRun.stderr); assert.match(markerRun.stdout, /MARKER_PASS hidden/);
+});

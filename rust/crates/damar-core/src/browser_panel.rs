@@ -12,6 +12,15 @@ pub fn set_host(f: HostFn) {
     if let Ok(mut g) = HOST.lock() { *g = Some(f); }
 }
 
+// A small set of explicit voice equivalents of the owner's browser controls.
+// This operation is not exposed in the agent tool catalog.
+pub(super) fn voice_control(args:&Value) -> Result<Value,String> {
+    if data_dir().join("cu-disabled").is_file(){return Err("CU_DISABLED_BY_OWNER".into())}
+    if authority_mode()=="read-only" {return Err("READ_ONLY_PROFILE".into())}
+    voice_turn::check()?;
+    host_call("voice",args)
+}
+
 fn host_call(op: &str, args: &Value) -> Result<Value, String> {
     let f = HOST.lock().ok().and_then(|g| *g);
     match f {
@@ -20,7 +29,7 @@ fn host_call(op: &str, args: &Value) -> Result<Value, String> {
     }
 }
 
-const ALLOWED: &[&str] = &["open", "navigate", "back", "forward", "reload", "click",
+const ALLOWED: &[&str] = &["open", "resume", "navigate", "back", "forward", "reload", "click",
     "type", "press", "scroll", "media", "wait", "extract", "tabs", "tab-new",
     "tab-switch", "tab-close", "takeover", "release", "close", "panel", "state"];
 

@@ -13,8 +13,30 @@ SECRET = re.compile(r'(?i)password|kata sandi|rahasia|bearer\s|api[_ -]?key|toke
 STOP = set('aku gue gua gw saya lu kamu damar apa bisa ada ini itu dan untuk dari yang sama dengan tentang tadi lagi coba tolong dong mau kita ingat pernah sebelumnya sudah apakah adalah saya masih dulu pada cara'.split())
 
 
+_SECRET_CACHE = {}
+_WORDS_CACHE = {}
+
+def is_secret(text):
+    h = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
+    hit = _SECRET_CACHE.get(h)
+    if hit is not None:
+        return hit
+    value = bool(SECRET.search(text))
+    if len(_SECRET_CACHE) >= 4096:
+        _SECRET_CACHE.clear()
+    _SECRET_CACHE[h] = value
+    return value
+
 def words(text):
-    return {w for w in re.findall(r'\w+', text.lower()) if len(w) > 2 and w not in STOP}
+    h = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
+    hit = _WORDS_CACHE.get(h)
+    if hit is not None:
+        return hit
+    value = {w for w in re.findall(r'\w+', text.lower()) if len(w) > 2 and w not in STOP}
+    if len(_WORDS_CACHE) >= 4096:
+        _WORDS_CACHE.clear()
+    _WORDS_CACHE[h] = value
+    return value
 
 
 def key(text):
@@ -47,7 +69,7 @@ def legacy(root):
     for text in notes:
         h = key(text)
         record = rows.get(h, ('semantic', None))
-        if record and not SECRET.search(text):
+        if record and not is_secret(text):
             out.append(('p'+h[:20], record[0], text, record[1]))
     return out
 
@@ -69,7 +91,7 @@ def run(root, req):
         if not active and op not in ('status','forget','list'):
             return {'disabled':True,'hits':[]}
         text = req.get('text','').strip()
-        if op not in ('status','forget') and (SECRET.search(text) or SECRET.search(req.get('screen',''))):
+        if op not in ('status','forget') and (is_secret(text) or is_secret(req.get('screen',''))):
             return {'excluded':True,'hits':[]}
         if op in ('save','correct','forget'):
             db.execute('BEGIN IMMEDIATE')
@@ -118,7 +140,7 @@ def run(root, req):
                 records[key(b)] = (i, k, b, at)
             for r in legacy(root):
                 records.setdefault(key(r[2]), r)
-            rows = [r for h, r in records.items() if h not in hidden and not SECRET.search(r[2])]
+            rows = [r for h, r in records.items() if h not in hidden and not is_secret(r[2])]
             q = str(req.get('q', '') or '').strip().casefold()
             if q:
                 qw = words(q)
@@ -137,7 +159,7 @@ def run(root, req):
         records={key(r[2]):r for r in legacy(root)}
         for i,k,b,at in db.execute("SELECT 'm'||id,kind,body,datetime(created,'unixepoch') FROM notes ORDER BY id"):
             records[key(b)]=(i,k,b,at)
-        rows=[r for h,r in records.items() if h not in hidden and not SECRET.search(r[2])]
+        rows=[r for h,r in records.items() if h not in hidden and not is_secret(r[2])]
         if op=='status':
             return {'enabled':active,'counts':dict(collections.Counter(r[1] for r in rows))}
         query=words(text)
@@ -162,6 +184,20 @@ def run(root, req):
 
 
 if __name__=='__main__':
-    data=run(Path(sys.argv[1]),json.load(sys.stdin))
-    print(json.dumps(data,ensure_ascii=True))
+    root=Path(sys.argv[1])
+    if len(sys.argv)>2 and sys.argv[2]=='--serve':
+        # Keep the interpreter warm between turns; one request/response per line.
+        for line in sys.stdin:
+            line=line.strip()
+            if not line:
+                continue
+            try:
+                out=run(root,json.loads(line))
+            except Exception:
+                out={'invalid':True}
+            sys.stdout.write(json.dumps(out,ensure_ascii=True)+'\n')
+            sys.stdout.flush()
+    else:
+        data=run(root,json.load(sys.stdin))
+        print(json.dumps(data,ensure_ascii=True))
 

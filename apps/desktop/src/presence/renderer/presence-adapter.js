@@ -290,16 +290,27 @@
     voiceRaf = nativeRAF(step);
   }
   function stopCoreSpeech() {
+    const stopStartedAt = performance.now();
+    const hadSource = Boolean(activeSource);
+    const hadSession = Boolean(activeSession);
     voiceRunSeq++;
     stopVoiceLoop();
+    let sourceStopped = false, sourceStopMs = 0, sourceDisconnectMs = 0;
     if (activeSource) {
       const s = activeSource; activeSource = null;
-      try { s.onended = null; s.stop(0); } catch {}
+      try { s.onended = null; } catch {}
+      const tStop = performance.now();
+      try { s.stop(0); sourceStopped = true; } catch {}
+      sourceStopMs = performance.now() - tStop;
+      const tDisc = performance.now();
       try { s.disconnect(); } catch {}
+      sourceDisconnectMs = performance.now() - tDisc;
     }
+    let sessionCancelled = false;
     if (activeSession) {
       const prev = activeSession; activeSession = null;
       prev.cancelled = true;
+      sessionCancelled = true;
       prev.endedAt = performance.now();
       prev.endedAtIso = new Date().toISOString();
       const snap = prev.telemetry();
@@ -318,6 +329,19 @@
         }
       }
     }
+    const round3 = v => Math.round((Number(v) || 0) * 1000) / 1000;
+    const stopRecord = {
+      at: new Date().toISOString(),
+      hadSource,
+      hadSession,
+      sourceStopped,
+      sessionCancelled,
+      stopCallMs: round3(sourceStopMs),
+      disconnectMs: round3(sourceDisconnectMs),
+      totalMs: round3(performance.now() - stopStartedAt),
+    };
+    window.__DAMAR_LAST_TTS_STOP__ = stopRecord;
+    return stopRecord;
   }
 
   function splitFinalChunks(text, unchunked) {
@@ -392,13 +416,13 @@
 
   // Incremental sentence slicer on normalized streaming deltas: extracts completed sentences/clauses
   // followed by whitespace + next token, keeping Chunk 0 short (~8-40 chars) for sub-second first-audio start.
-  function takeReadyStreamingSlices(fullNormalized, consumedChars, hasFirstChunk) {
+  function takeReadyStreamingSlices(fullNormalized, consumedChars, hasFirstChunk, maxSlices = Infinity) {
     const rem = fullNormalized.slice(consumedChars);
     const minNeeded = hasFirstChunk ? 28 : 8;
     if (rem.length < minNeeded + 2) return { slices: [], nextConsumed: consumedChars };
     const slices = [];
     let offset = 0, firstDone = hasFirstChunk;
-    while (offset < rem.length) {
+    while (offset < rem.length && slices.length < maxSlices) {
       const sub = rem.slice(offset);
       const minCut = firstDone ? 28 : 8;
       if (sub.length < minCut + 2) break;
@@ -444,6 +468,7 @@
       t0At: opts.t0At || new Date().toISOString(),
       t1: typeof opts.t1 === 'number' ? opts.t1 : null,
       t2: typeof opts.t2 === 'number' ? opts.t2 : null,
+      tAction: null,
       tTtsStart: null,
       ttsStartAt: null,
       t3: null,
@@ -462,6 +487,10 @@
       nonZeroFrames: 0,
       consumedChars: 0,
       spokenNormPrefix: '',
+      streamRaw: '',
+      streamNorm: '',
+      streamedAny: false,
+      streamingUnsafe: false,
       queue: [],
       inFlightSynth: 0,
       playCursor: 0,
@@ -509,10 +538,16 @@
           endedAtIso: session.endedAtIso,
           t1_firstDeltaMs: session.t1 != null ? Math.round(session.t1 - session.t0) : null,
           t2_textDoneMs: session.t2 != null ? Math.round(session.t2 - session.t0) : null,
+          firstTokenMs: session.t1 != null ? Math.round(session.t1 - session.t0) : null,
+          actionMs: session.tAction != null ? Math.round(session.tAction - session.t0) : null,
           ttsStartMs: session.tTtsStart != null ? Math.round(session.tTtsStart - session.t0) : null,
           t3_voiceStartMs: session.t3 != null ? Math.round(session.t3 - session.t0) : null,
+          firstAudioMs: session.t3 != null ? Math.round(session.t3 - session.t0) : null,
+          firstAudioAfterTokenMs: session.t3 != null && session.t1 != null ? Math.round(session.t3 - session.t1) : null,
           totalDoneMs: session.endedAt != null ? Math.round(session.endedAt - session.t0) : null,
           voiceAfterTextDoneMs: session.t3 != null && session.t2 != null ? Math.round(session.t3 - session.t2) : null,
+          streamedFirstChunk: session.streamedAny,
+          firstAudioBeforeTextDone: session.t3 != null && session.t2 != null ? session.t3 < session.t2 : null,
           chunks: session.queue.map(c => ({ idx: c.idx, chars: c.text.length, steps: c.steps, retryCount: c.retryCount || 0, synthMs: c.synthMs, fxMs: c.fxMs, ipcMs: c.ipcMs, durationMs: c.durationMs, wavBytes: c.wavBytes, wavHash: c.wavHash })),
         };
       },
@@ -786,24 +821,8 @@
     window.stopLiveVoicePresence = (...args) => { if (!suppressDismissStop) stopCoreSpeech(); return baseStopLive(...args); };
   }
 
-  // Progressive streaming TTS hook on Presence voice-enabled turns (OE-20):
-  // Slices completed sentences as damar-chat-delta arrives so Chunk 0 synthesizes & plays before the full turn finishes.
+  // Deltas are for the screen only. Speech starts from the final brief.
   let turnVoiceSession = null;
-  window.addEventListener('damar-chat-delta', e => {
-    if (!turnVoiceSession || turnVoiceSession.cancelled || turnVoiceSession.finalized) return;
-    const rawDelta = typeof e.detail === 'string' ? e.detail : '';
-    if (!rawDelta) return;
-    if (turnVoiceSession.t1 == null) turnVoiceSession.t1 = performance.now();
-    const norm = normalizeSpeechText(rawDelta, false);
-    if (!norm) return;
-    if (turnVoiceSession.spokenNormPrefix && !norm.startsWith(turnVoiceSession.spokenNormPrefix)) return;
-    const { slices, nextConsumed } = takeReadyStreamingSlices(norm, turnVoiceSession.consumedChars, turnVoiceSession.queue.length > 0);
-    if (slices.length) {
-      turnVoiceSession.consumedChars = nextConsumed;
-      turnVoiceSession.spokenNormPrefix = norm.slice(0, nextConsumed);
-      for (const s of slices) enqueueSpeechChunk(turnVoiceSession, s);
-    }
-  });
 
   if (typeof window.sendCanonicalConversation === 'function') {
     const baseSendConv = window.sendCanonicalConversation.bind(window);
@@ -825,10 +844,16 @@
       } finally {
         suppressDismissStop = false;
       }
+      let outcome = null;
       try {
-        return await pending;
+        outcome = await pending;
+        return outcome;
       } finally {
         if (turnVoiceSession === mySession) turnVoiceSession = null;
+        if (mySession && outcome && outcome.ok === false) {
+          if (mySession.queue.length > 0) stopCoreSpeech();
+          mySession.cancelled = true;
+        }
         if (mySession && !mySession.finalized && !mySession.cancelled) {
           if (mySession.queue.length === 0) stopCoreSpeech();
           else { mySession.finalized = true; finishSessionIfComplete(mySession); }
@@ -863,7 +888,7 @@
       if (opts?.turnId && !s.turnId) s.turnId = opts.turnId;
       if (opts?.surface) s.surface = opts.surface;
       s.t2 = performance.now();
-      if (s.spokenNormPrefix && clean.startsWith(s.spokenNormPrefix)) {
+      if (!s.streamingUnsafe && s.spokenNormPrefix && clean.startsWith(s.spokenNormPrefix)) {
         const tail = clean.slice(s.consumedChars).trim();
         const tailChunks = splitFinalChunks(tail, false);
         for (const c of tailChunks) enqueueSpeechChunk(s, c);
@@ -901,6 +926,33 @@
     finishSessionIfComplete(session);
     return session.donePromise;
   };
+
+  function consumeStreamingTurnToken(delta) {
+    const s = turnVoiceSession;
+    if (!s || s.cancelled || s.finalized || s.streamingUnsafe) return;
+    const d = String(delta || '');
+    if (!d) return;
+    s.streamRaw += d;
+    const norm = normalizeSpeechText(s.streamRaw, false);
+    if (s.spokenNormPrefix && !norm.startsWith(s.spokenNormPrefix)) {
+      s.streamingUnsafe = true;
+      return;
+    }
+    if (s.t1 == null) s.t1 = performance.now();
+    s.streamNorm = norm;
+    const hasFirst = s.queue.length > 0 || s.consumedChars > 0;
+    const { slices, nextConsumed } = takeReadyStreamingSlices(norm, s.consumedChars, hasFirst, 1);
+    if (!slices.length) return;
+    for (const slice of slices) enqueueSpeechChunk(s, slice, s.queue.length === 0 ? 3 : 5);
+    s.consumedChars = nextConsumed;
+    s.spokenNormPrefix = norm.slice(0, nextConsumed);
+    s.streamedAny = true;
+    window.__DAMAR_VOICE_LAST__ = s.telemetry();
+  }
+  window.addEventListener('damar-chat-token', e => consumeStreamingTurnToken(e.detail));
+  window.addEventListener('damar-chat-stream-reset', () => {
+    if (turnVoiceSession) turnVoiceSession.streamingUnsafe = true;
+  });
   window.__DAMAR_STOP_VOICE__ = stopCoreSpeech;
   window.__DAMAR_TTS_SESSION_ACTIVE__ = () => Boolean(activeSession);
   // Voice conversation yields the notch to the orb; it ends only after recording, transcribing, turn, and TTS synthesis + playback all finish.
@@ -937,10 +989,21 @@
         window.__DAMAR_ACTIVE_TURN_ID__ = msg.turnId;
         if (turnVoiceSession && !turnVoiceSession.turnId) turnVoiceSession.turnId = msg.turnId;
       }
+      if (turnVoiceSession && turnVoiceSession.t1 == null) {
+        turnVoiceSession.t1 = performance.now();
+        window.__DAMAR_VOICE_LAST__ = turnVoiceSession.telemetry();
+      }
       window.dispatchEvent(new CustomEvent('damar-chat-delta', { detail: msg.text }));
       return;
     }
-    if (msg?.kind === 'chat-phase') { window.dispatchEvent(new CustomEvent('damar-chat-phase', { detail: msg.phase })); return; }
+    if (msg?.kind === 'chat-phase') {
+      if (turnVoiceSession) {
+        if (msg.phase === 'bertindak' && turnVoiceSession.tAction == null) turnVoiceSession.tAction = performance.now();
+        window.__DAMAR_VOICE_LAST__ = turnVoiceSession.telemetry();
+      }
+      window.dispatchEvent(new CustomEvent('damar-chat-phase', { detail: msg.phase }));
+      return;
+    }
     if (msg?.kind === 'chat-step') { window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: msg.step, key: msg.key || null } })); return; }
     if (msg?.kind === 'ui-action') { window.dispatchEvent(new CustomEvent('damar-ui-action', { detail: msg.action })); return; }
     if (msg?.config) applyConfig(msg.config);

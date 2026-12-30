@@ -1,19 +1,13 @@
-const BasePlugin = require("../../base/BasePlugin");
-const TimeTool = require("./tools/TimeTool");
-const manifest = require("./manifest.json");
+"use strict";
 
-class TimePlugin extends BasePlugin {
+/**
+ * Entry plugin legacy untuk tool waktu.
+ *
+ * Implementasi kanonik ada di `./system.time` (registry plugin memuat
+ * direktori per plugin lewat `pluginLoader`). Modul ini dipertahankan
+ * sebagai alias agar `require("./src/plugins")` tidak gagal karena
+ * berkas lama (`BasePlugin`, `./tools/TimeTool`, `./manifest.json`)
+ * sudah tidak ada.
+ */
 
-    get manifest() {
-        return manifest;
-    }
-
-    get tools() {
-        return [
-            new TimeTool()
-        ];
-    }
-
-}
-
-module.exports = new TimePlugin();
+module.exports = require("./system.time");

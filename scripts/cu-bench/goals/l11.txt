@@ -1,0 +1,26 @@
+This task spans three applications on this PC. A Microsoft Edge window is open at the official Raspberry Pi product page for the Raspberry Pi 5. LibreOffice is installed on this PC (portable copy); you can open LibreOffice apps from the Windows Start menu search (press the Windows key or click Start, type the app name, press Enter). Never create an account, never log in, never buy anything.
+
+Technique hints (use them - they are much faster than cell-by-cell work):
+- The DOM channel (computer_use_dom) is enabled for the Edge window: for Step 1 you can read the page text exactly with an expression like [...document.querySelectorAll('p,li,h1,h2,h3,td')].map(e=>e.innerText).filter(t=>/Cortex|BCM|processor/i.test(t)).join(' | ') - prefer this over scrolling screenshots to find the spec line.
+- The Edge page title contains special characters, so addressing it by its exact title can fail with WINDOW_NOT_FOUND. If that happens, address the Edge window by its window class "Chrome_WidgetWin_1" (shown in the observe result) instead.
+- You may return several tool calls in one reply; they execute in order and stop at the first failure, and you get one screenshot at the end. Batch mechanical sequences (e.g. Name Box jump, type value, Enter, next cell).
+- To fill a block of cells at once, use act action "paste": x/y at the block's top-left cell and text as tab-separated rows (newlines between rows). Calc will show a "Paste As" dialog - click OK (Unformatted text is preselected), and if a Text Import dialog follows, confirm it too. Formulas pasted as text starting with = become live formulas; write each row's formula with its own row number.
+
+STEP 1 - Research (Edge): On the Raspberry Pi 5 page, find the processor specification: the line describing the CPU (it names the chip and the Arm Cortex core). Remember the exact wording of that processor spec.
+
+STEP 2 - Chart (LibreOffice Calc): Open LibreOffice Calc. Open the staged file C:\Users\jrxid\cu-l8l14\work\l11\chart-data.csv (File > Open; if a Text Import dialog appears, accept the defaults). It lists monthly website visitors (Month, Visitors). Select the data and Insert > Chart (bar/column), Finish, click outside to leave edit mode. Click the chart once to select it and copy it (Ctrl+C). Keep Calc open.
+
+STEP 3 - Report (LibreOffice Writer): Open LibreOffice Writer (blank document). Write this short report:
+- Title line: Raspberry Pi 5 - Research Note
+- A sentence stating the processor specification you found in Step 1, quoting the chip/core wording exactly.
+- A sentence saying the chart below shows monthly website visitors from the staged data.
+- Then paste the chart (Ctrl+V).
+Save the document (Ctrl+S) as C:\Users\jrxid\cu-l8l14\work\l11\L11-report.odt (ODF format is fine - "Use ODF Format!" if asked), then export it as PDF: File > Export As > Export as PDF to exactly C:\Users\jrxid\cu-l8l14\work\l11\L11-report.pdf.
+
+STEP 4 - Email draft: In Writer, open a NEW blank document (Ctrl+N), and write a ready-to-send email draft in this exact shape:
+To: team@example.com
+Subject: Raspberry Pi 5 research note
+Body: <two or three sentences summarizing the report, including the processor specification>
+Save it (Ctrl+S) as a plain text file: in the Save dialog set the file name to email-draft.txt, the location to C:\Users\jrxid\cu-l8l14\work\l11, and the file type to Text (*.txt) - if Writer asks about the format, choose "Use Text Format!".
+
+When L11-report.pdf and email-draft.txt both exist in C:\Users\jrxid\cu-l8l14\work\l11, reply with a plain-text message starting with DONE: quoting the processor specification you found. If some step proves impossible after honest effort, reply BLOCKED: with where you stopped.

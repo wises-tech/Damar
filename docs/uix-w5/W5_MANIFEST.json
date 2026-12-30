@@ -1,0 +1,464 @@
+{
+  "wave": "UIX-W5",
+  "candidate": false,
+  "implementation_scope": "PARTIAL_HOST_CORE",
+  "baseline": "1ee46cf8cbbc982190cf955e9fb7b12cd89bf561",
+  "records": [
+    {
+      "id": "presence-host",
+      "implementation_state": "CURRENT_IMPLEMENTED",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "ReadModelClient.snapshot"
+      ],
+      "actions": [
+        "mount",
+        "collapse",
+        "expand",
+        "hide",
+        "show",
+        "exit_presence",
+        "reconnect"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_IMPLEMENTED",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "presence-core",
+      "implementation_state": "CURRENT_IMPLEMENTED",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "bindVisualState"
+      ],
+      "actions": [
+        "browser_local_summon"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_IMPLEMENTED",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "ambient-presence",
+      "implementation_state": "CURRENT_IMPLEMENTED",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "bindVisualState"
+      ],
+      "actions": [
+        "browser_local_summon"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_IMPLEMENTED",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "compact-presence",
+      "implementation_state": "CURRENT_IMPLEMENTED",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "bindVisualState"
+      ],
+      "actions": [
+        "expand",
+        "collapse"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_IMPLEMENTED",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "expanded-presence",
+      "implementation_state": "CURRENT_PARTIAL",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "allowlisted_read_model"
+      ],
+      "actions": [
+        "collapse"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_PARTIAL",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "mission-summary",
+      "implementation_state": "CURRENT_PARTIAL",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "mission_projection"
+      ],
+      "actions": [
+        "canonical_entity_handoff"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_PARTIAL",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "approval-card",
+      "implementation_state": "CURRENT_PARTIAL",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "approvalProjection"
+      ],
+      "actions": [
+        "canonical_entity_handoff",
+        "capability_gated_approval_decision"
+      ],
+      "authority_relevance": "canonical_command_delegation_only",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_PARTIAL",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "notification-item",
+      "implementation_state": "CURRENT_PARTIAL",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "notificationProjection"
+      ],
+      "actions": [],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_PARTIAL",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    },
+    {
+      "id": "security-attention",
+      "implementation_state": "CURRENT_PARTIAL",
+      "surface": "idle_presence",
+      "supported_visual_states": [
+        "DORMANT",
+        "IDLE",
+        "LISTENING",
+        "THINKING",
+        "ACTING",
+        "WAITING_FOR_USER",
+        "WAITING_FOR_AUTHORITY",
+        "VERIFYING",
+        "COMPLETED",
+        "DEGRADED",
+        "ATTENTION",
+        "SECURITY_ALERT",
+        "OFFLINE",
+        "UNKNOWN"
+      ],
+      "canonical_inputs": [
+        "security_incident_projection"
+      ],
+      "actions": [
+        "canonical_entity_handoff"
+      ],
+      "authority_relevance": "none",
+      "responsive_modes": [
+        "desktop",
+        "compact",
+        "narrow"
+      ],
+      "accessibility_status": "PARTIAL_VERIFICATION",
+      "reduced_motion_status": "PROJECTION_AND_NATIVE_CSS_VERIFIED",
+      "privacy_behavior": "collapse_removes_transcript_and_revokes_reveal",
+      "current_future_classification": "CURRENT_PARTIAL",
+      "test_status": "PARTIAL_TARGETED_AND_NATIVE_FIXTURE_PASS",
+      "state_owner": "projection_only",
+      "primitive_refs": [
+        "Button",
+        "StateIndicator"
+      ],
+      "implementation_ref": "src/presence-ui/browser/runtime.js"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "native-desktop-host",
+      "classification": "DESIGNED_FOR_IMPLEMENTATION"
+    },
+    {
+      "id": "tray",
+      "classification": "DESIGNED_FOR_IMPLEMENTATION"
+    },
+    {
+      "id": "global-keyboard-summon",
+      "classification": "DESIGNED_FOR_IMPLEMENTATION"
+    },
+    {
+      "id": "browser-local-keyboard-summon",
+      "classification": "CURRENT_IMPLEMENTED"
+    },
+    {
+      "id": "daemon-voice-state-observation",
+      "classification": "CURRENT_PARTIAL"
+    },
+    {
+      "id": "presence-voice-input-output",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "presence-wake-word",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "presence-barge-in",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "multi-monitor-placement",
+      "classification": "DESIGNED_FOR_IMPLEMENTATION"
+    },
+    {
+      "id": "continuous-awareness",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "ocr-window-capture",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "damar-browser",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    },
+    {
+      "id": "project-intelligence",
+      "classification": "FUTURE_CAPABILITY_DEPENDENT"
+    }
+  ]
+}

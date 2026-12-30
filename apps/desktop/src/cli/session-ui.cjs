@@ -65,12 +65,12 @@ function createSessionUI({ rl, history, tr, print, updateHud, isBusy }) {
   const restore = detail => {
     if (waiting) { waiting = false; rl.notice = null; }
     rl.messages.length = 0;
-    for (const m of detail.conversation) rl.messages.push({ role: m.role, text: m.text });
+    for (const m of (Array.isArray(detail.conversation) ? detail.conversation : [])) rl.messages.push({ role: m.role, text: m.text });
     rl.messages.forEach(m => synced.add(m)); titled = true; rl.scroll = 0;
     rl.usage = { snapshot: () => ({ ...detail.usage }) };
     updateHud('subagent', { state: 'READ_ONLY', namespace: 'subagent', runs: detail.subagents });
-    const parts = [tr('Sesi dilanjutkan: ', 'Session resumed: ') + detail.title + ' (' + detail.messages + tr(' pesan).', ' messages).')];
-    if (detail.unresolvedOperations.length) parts.push(tr('Operasi belum terselesaikan: ', 'Unresolved operations: ') + detail.unresolvedOperations.map(o => (o.command || 'operation') + ' ' + o.state).join(', ') + tr('. Tidak ada yang dijalankan ulang.', '. Nothing was re-run.'));
+    const parts = [tr('Sesi dilanjutkan: ', 'Session resumed: ') + (detail.title || detail.sessionId || '') + ' (' + (detail.messages || 0) + tr(' pesan).', ' messages).')];
+    if (detail.unresolvedOperations?.length) parts.push(tr('Operasi belum terselesaikan: ', 'Unresolved operations: ') + detail.unresolvedOperations.map(o => (o.command || 'operation') + ' ' + o.state).join(', ') + tr('. Tidak ada yang dijalankan ulang.', '. Nothing was re-run.'));
     if (detail.activeSubagentRuns) parts.push(tr(detail.activeSubagentRuns + ' run sub-agent masih diproses Core.', detail.activeSubagentRuns + ' sub-agent run(s) still processing in Core.'));
     if (detail.model) parts.push(tr('Model tercatat di sesi: ', 'Model recorded in this session: ') + (detail.provider ? detail.provider + '/' : '') + detail.model + tr('. Model default Anda tidak diubah.', '. Your default model is unchanged.'));
     // A transcript line, not the one-row footer: the summary is never cut and the key hints stay visible.

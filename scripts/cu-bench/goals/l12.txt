@@ -1,0 +1,16 @@
+Blender is open on this PC with the default startup scene (a cube, a camera, and a light). Work ONLY through the Blender GUI (menus, panels, and the numeric fields in the sidebar). Never use the Python console, scripting, or any macro: every change must be made by clicking and typing in the normal interface. Never create an account, never install anything.
+
+Do these steps:
+1. Select the default Cube (click it in the viewport or the Outliner). Open the sidebar (View > Sidebar, or press N in the viewport) and in the Item tab set the cube's Location to exactly X = 2, Y = -1, Z = 0.5 (click each numeric field, type the value, press Enter).
+2. Add a UV sphere: Add menu (top of the viewport) > Mesh > UV Sphere. With the sphere selected, set ITS Location in the same sidebar Item tab to exactly X = 0, Y = 2, Z = 1.
+3. Select the Cube again. In the Properties panel open the Material Properties tab (the red sphere icon), and in the Surface / Base Color field open the color picker and set the hex value to E64B32 (in the picker, switch to the Hex field, type E64B32, press Enter), then close the picker.
+4. Save the file: File > Save As to exactly: C:\Users\jrxid\cu-l8l14\work\l12\L12-scene.blend
+5. Render: Render menu > Render Image (or F12). In the rendered image window, Image > Save As, save to exactly: C:\Users\jrxid\cu-l8l14\work\l12\L12-render.png (PNG format).
+
+When both L12-scene.blend and L12-render.png exist at those exact paths, reply with a plain-text message starting with DONE: and report the cube location, sphere location, and hex color you set. If some step proves impossible after honest effort, reply BLOCKED: with where you stopped.
+
+Practical hints:
+- Work in this order and finish one object at a time: move the CUBE first (make sure "Cube" is the selected/active object - its name is highlighted in the Outliner and shown at the top of the sidebar - BEFORE typing its Location values; after pressing Enter on each field, glance at the cube in the viewport: it must visibly shift position).
+- The Add menu has look-alike entries. You need exactly: Add > Mesh > UV Sphere. "Ico Sphere" is a DIFFERENT object and does not count; "Armature" is under a different submenu and does not count either. If you added the wrong object by mistake, delete it: click its name in the Outliner, then press the Delete key (or right-click the name > Delete), and confirm, before adding the right one.
+- After adding the sphere it spawns at the 3D cursor (usually the origin) and is automatically selected - set its Location right away while it is selected.
+- The Material Properties tab is the red-and-white checkered sphere icon in the Properties panel on the right (not World Properties, which is the globe icon - that colors the background, not the cube).

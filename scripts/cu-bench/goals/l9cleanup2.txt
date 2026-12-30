@@ -1,0 +1,14 @@
+TASK L9-CLEANUP (final focused pass) - delete the contents of this CapCut cloud space from the Library page. Owner authorization: the contents are unused and must be deleted to free the over-quota cloud space (available was -6532047 B).
+
+The browser opens DIRECTLY on the CapCut Library page (capcut.com/library/project) in the owner's signed-in profile (Indonesian UI). If a sign-in dialog appears, click "Continue with Google" and pick "Jrx ID" (FIRST account). Never type a password. If Google shows a phone verification step, STOP and reply BLOCKED: google-verification-required.
+Popups: IGNORE the Edge "Restore pages" bubble completely (do not click it or its X). Close CapCut popups ("Kabar terbaru", "Mode Agen") with their X or "Mengerti". Do NOT buy/upgrade anything. Do NOT touch anything outside CapCut cloud storage.
+If the Edge window ever closes, reopen Edge from Start search, go to capcut.com/library/project, and continue - a closed window is never a reason to stop.
+Technique: NEVER right-click (it opens the useless browser menu). Item cards have a "..." button - use it. Work slowly: after every click, observe and confirm what changed before the next click.
+
+Do these in order:
+1. You are on the Library "Proyek" tab. There is a project card named "202611262340" (there may be more cards - scroll down to check). For EACH card: click the "..." button on the card (right end of the name row under the thumbnail), a small menu opens - click "Hapus" (Delete), then in the CapCut confirmation dialog click "Hapus" again to confirm. Observe: the card must be gone. Repeat until NO project cards remain. Report the names you deleted.
+2. Click the "Aset yang dihasilkan" tab. Delete anything listed there the same way ("..." > "Hapus" > confirm). Report the count.
+3. Click the "Elemen" tab. Delete anything listed there the same way. Report the count.
+4. If you see a "Sampah" (Trash) entry anywhere (sidebar or a tab), open it, select all, and permanently delete ("Hapus permanen" / "Kosongkan sampah"). Report whether a trash existed and whether you emptied it.
+5. Observe the Proyek tab one last time and confirm it is empty.
+Reply with a plain-text message starting with DONE: listing (a) project names deleted, (b) generated-asset count deleted, (c) element count deleted, (d) trash status, (e) final Proyek tab state. If a specific item cannot be deleted, say exactly which and why, but keep deleting the others.

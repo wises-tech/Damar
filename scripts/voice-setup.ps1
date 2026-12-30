@@ -84,6 +84,8 @@ if ($pyCmd -and -not (Test-Path "$base\pyenv\Scripts\python.exe")) {
 }
 if (Test-Path "$base\pyenv\Scripts\python.exe") {
     & "$base\pyenv\Scripts\python.exe" -m pip install --disable-pip-version-check supertonic
+    try { & "$PSScriptRoot\setup-speaker.ps1" }
+    catch { Write-Warning "Pemeriksaan pembicara belum aktif. $_" }
 } else {
     Write-Host 'PERINGATAN: python tidak ditemukan di PATH; venv supertonic tidak dibuat.'
 }

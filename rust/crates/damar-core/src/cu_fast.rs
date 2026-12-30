@@ -1,6 +1,24 @@
 use super::*;
 use serde_json::{json, Value};
 
+/// True when every requested action is a pure observation (no input effect).
+/// These stay usable even when the observed focus changed, because they are
+/// exactly what the agent needs to renew its observation of the desktop.
+pub(super) fn read_only(a: &Value) -> bool {
+    let Some(steps) = a["actions"].as_array() else {
+        return false;
+    };
+    !steps.is_empty()
+        && steps.iter().all(|s| {
+            let kind = s["kind"]
+                .as_str()
+                .or_else(|| s["type"].as_str())
+                .or_else(|| s["action"].as_str())
+                .unwrap_or("");
+            matches!(kind, "observe" | "screenshot" | "wait" | "wait_for")
+        })
+}
+
 pub(super) fn dry(a: &Value) -> Result<bool, String> {
     let mut mode = None;
     for k in ["dry_run", "dryRun"] {
@@ -189,6 +207,13 @@ pub(super) fn agent_steps(input: &Value) -> Value {
     let mut actions = input.clone();
     if let Some(steps) = actions.as_array_mut() {
         for step in steps {
+            // Models often emit type/action instead of kind; normalize the
+            // alias instead of failing the whole computer-use call.
+            if step.get("kind").is_none() {
+                let alias = step["type"].as_str().or_else(|| step["action"].as_str())
+                    .map(|v| if v == "press" { "key" } else { v }).map(str::to_string);
+                if let Some(kind) = alias { step["kind"] = json!(kind); }
+            }
             if step["kind"] == "screenshot" && step.get("ocr").is_none() {
                 step["ocr"] = json!(true);
             }
@@ -213,6 +238,16 @@ pub(super) fn permission_summary(actions: &Value) -> String {
         .collect::<Vec<_>>();
     format!("Computer Use - tindakan langsung: {}", kinds.join(", "))
 }
+#[test]
+fn read_only_actions_can_renew_observation() {
+    assert!(read_only(&json!({"actions":[{"kind":"observe"}]})));
+    assert!(read_only(&json!({"actions":[{"kind":"screenshot","ocr":false},{"kind":"wait"}]})));
+    assert!(read_only(&json!({"actions":[{"type":"observe"}]})));
+    assert!(!read_only(&json!({"actions":[{"kind":"observe"},{"kind":"click"}]})));
+    assert!(!read_only(&json!({"actions":[]})));
+    assert!(!read_only(&json!({"kind":"observe"})));
+}
+
 #[test]
 fn agent_capture_defaults_to_text_and_permission_is_redacted() {
     let a = json!([{"kind":"screenshot"},{"kind":"type","text":"secret"},{"kind":"screenshot","ocr":false}]);

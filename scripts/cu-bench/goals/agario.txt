@@ -1,0 +1,7 @@
+A Microsoft Edge window is open on this PC at agar.io, using an isolated test profile. Play as a GUEST: if a nickname field is shown, click it and type DAMAR (never create an account, never log in, never buy anything), then click the Play button to start.
+
+You steer your cell by moving the mouse: use computer_use_act with action "move" on the Edge window - your cell continuously follows the cursor. Eat the small colored food pellets and any cells clearly smaller than yours; steer away from bigger cells. Keep the cursor well inside the window at all times.
+
+TARGET: survive at least 60 seconds AND reach a mass of 50 or more (mass is shown in the game's HUD).
+
+Your loop is fast: after every move, the harness automatically attaches the newest frame - steer from it directly. Frames are downscaled for speed; each frame message states the scale and the exact formula to convert image coordinates to screen coordinates - always convert before acting. When you die (a death / respawn screen appears) or you stop after reaching the target, reply with a plain-text message starting with DONE: reporting your peak mass and roughly how long you survived. If agar.io will not start a game after several honest attempts, reply BLOCKED: with what the page showed instead.

@@ -72,9 +72,9 @@ class SettingsCenter {
       { id: 'streaming', card: 0, kind: 'info', label: 'Streaming Output', value: 'ON', reason: t('selalu: Core men-stream setiap giliran (SSE)', 'always: Core streams every turn (SSE)') },
       // 2. Permission & Sandbox
       { id: 'autonomy', card: 1, kind: 'select', label: t('Profil Otonomi', 'Autonomy Profile'), value: d.autonomy || 'ask', disabled: !core?.settings,
-        options: ['ask', 'workspace-auto', 'full-access', 'read-only'].map(value => ({ value, label: value })) },
-      { id: 'sandbox', card: 1, kind: 'info', label: 'Sandbox', value: sandbox ? `${t('tulis', 'writes')}: ${sandbox.writes} · ${t('jaringan', 'network')}: ${sandbox.network}` : '-',
-        reason: sandbox ? `${t('isolasi', 'containment')}: ${sandbox.containment}` : null },
+        options: [...new Set([d.autonomy || 'ask', 'nonaktif', 'ask', 'workspace-auto', 'full-access', 'read-only'])].map(value => ({ value, label: value })) },
+      { id: 'sandbox', card: 1, kind: 'info', label: 'Sandbox', value: sandbox ? (sandbox.mode ? `${sandbox.mode} · ${sandbox.enabled ? t('aktif', 'enabled') : t('nonaktif', 'disabled')}` : `${t('tulis', 'writes')}: ${sandbox.writes} · ${t('jaringan', 'network')}: ${sandbox.network}`) : '-',
+        reason: sandbox ? (sandbox.root ? `root: ${sandbox.root}` : `${t('isolasi', 'containment')}: ${sandbox.containment}`) : null },
       core?.settings ? { id: 'extraDir', card: 1, kind: 'text', label: t('Direktori Tambahan (; pemisah)', 'Extra Allowed Dirs (; separated)'), value: d.extraDirsText || '', disabled: false } : unavailable('extraDir', 1, t('Direktori Tambahan', 'Extra Allowed Dirs'), t('Core settings unavailable', 'Core settings unavailable')),
       core?.settings?.plugins?.some(p => p.key) ? { id: 'pluginKey', card: 1, kind: 'select', label: t('Plugin Proyek', 'Project Plugin'), value: d.pluginKey,
         options: core.settings.plugins.filter(p => p.key).map(p => ({ value: p.key, label: p.name + (p.changedSinceTrust ? ' (changed)' : '') })) } : unavailable('pluginKey', 1, t('Plugin Proyek', 'Project Plugin'), t('tidak ada plugin proyek yang valid', 'no valid project plugin')),

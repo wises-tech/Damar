@@ -1,0 +1,11 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {IntentStore}=require('../src/cli/intents.cjs');
+const [directory,operationId,point]=process.argv.slice(2);
+if(!['guard-fsynced','receipt-fsynced','marker-unlinked','hold-unlinked'].includes(point))throw Error('INVALID_CRASH_POINT');
+const sync=fs.fsyncSync,unlink=fs.unlinkSync;
+let syncCount=0;
+fs.fsyncSync=function(fd){sync.call(fs,fd);syncCount++;if(point==='guard-fsynced'&&syncCount===1||point==='receipt-fsynced'&&syncCount===2)process.exit(91);};
+fs.unlinkSync=function(file){unlink.call(fs,file);if(point==='marker-unlinked'&&file===path.join(directory,operationId+'.json')||point==='hold-unlinked'&&file===path.join(directory,'mutation.lock'))process.exit(91);};
+new IntentStore(directory).acknowledge(operationId,{runtimeId:'runtime',action:'verify'});
+throw Error('CRASH_POINT_NOT_REACHED');

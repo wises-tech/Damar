@@ -41,7 +41,7 @@ function parseArguments(args){
  if(profile&&(!path.isAbsolute(profile)||path.resolve(profile).toLowerCase().startsWith(path.join(require('node:os').homedir(),'.damar').toLowerCase())))throw Error('PRIVATE_PROFILE_PATH_REFUSED');
  const [verb,resumeId,...extra]=positional;
  if(extra.length||verb==='sessions'&&resumeId!==undefined)throw Error('UNEXPECTED_ARGUMENT');
- if(resumeId!==undefined&&!/^[a-f0-9]{8,64}$/i.test(resumeId))throw Error('INVALID_SESSION_ID');
+ if(resumeId!==undefined&&!/^(?:[a-f0-9]{8,64}|ctl-[0-9]{4,}|presence-rust)$/i.test(resumeId))throw Error('INVALID_SESSION_ID');
  if(verb&&command)throw Error('SUBCOMMAND_WITH_COMMAND_FLAG');
   return {directory,command,profile,verb,resumeId:resumeId?.toLowerCase()};
  }
@@ -62,7 +62,16 @@ async function run(command,{directory,signal,usage,client,language}={}){
   if(command==='usage'){if(directory){session(directory);return new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}).usage(signal);}return {...(usage||new SessionUsage()).snapshot(),sessionMode:'no private session: no Core dispatch possible, so no inference and no receipts'};}
   if(command==='help')return {support:(({issues,discussions,license})=>({issues,discussions,license}))(require('../control/support-links.js')),quickStart:['discuss <topic>  - the Pandawa team debates it; DAMAR gives a decision (team: who uses which model)','delegate janaka: task; sadewa: task  - parallel subtasks, DAMAR merges','sessions  - open a saved session (damar resume <id> from the shell)','exit  - save this session and leave; local work in progress is stopped, Core sub-agent runs keep their own state','status  - is Core online?','settings  - control center (provider, model, theme, safety)','connect  - connect a provider of your choice (OpenAI, OpenRouter, Ollama, any OpenAI-compatible endpoint)','model  - choose a model from the active provider','subagent run sadewa <task>  - delegate to a Pandawa specialist (asks your approval)','usage  - session tokens from Core receipts','help <command>  - details for one command; Tab browses all commands'],version:'cli-pre-acceptance-0.9',candidateCloseReady:false,commands,canonicalCommands:registry.entries.map(e=>e.name+'  '+e.usage+'  ['+e.kind+'; '+e.authorization+']'),compatibilityAliases:registry.aliases,unavailableCapabilities:registry.unavailable,interactiveAppearanceCommands:appearance.definitions,appearanceAliases:appearance.aliases,appearancePersistence:'Theme/banner persist only within an explicit private session profile; sidebar/details remain session-only. Original personal configuration is never imported.',interactiveServiceCommands:definitions,keymap:{Enter:'submit draft',CtrlJ:'insert newline',Esc:'interrupt foreground work; dismiss Owner confirmation or search; idle clears editor',DoubleEsc:'release and repress within 700ms escalates owned fixed diagnostic worker only; native held repeat is ignored',CtrlC:'interrupt foreground work or clear input',CtrlD:'exit empty editor, otherwise delete at cursor',UpDown:'W5 transcript scroll; engineering line mode uses history',CtrlUpDown:'W5 session-only allowlisted read-command history',CtrlHomeEnd:'W5 transcript oldest/latest',Tab:'W5 canonical command picker; selection inserts draft without executing',CtrlR:'reverse history search, Enter accepts, Esc restores draft',CtrlL:'clear visible display; terminal owns scrollback',CtrlLeftRight:'word navigation',HomeEnd:'line start/end',Paste:'Native Ctrl+V/right-click and multiline bursts remain drafts; 8192-byte maximum'},mutations:'Interactive bounded synthetic service actions require explicit private session. Owner actions require distinct confirmation. Read-only agents, MCP, Plugins, and Tools use existing Core GET routes and are projected as bounded summaries. They read the run-owned isolated Core host on 127.0.0.1:29623 using the private session console credential (START_DAMAR_CORE.ps1), or DAMAR_CORE_URL/DAMAR_TOKEN when explicitly set; a missing credential reports authorization unavailable. Skills and active orchestration are UNAVAILABLE without a verified Core contract. Live inference remains disabled; product gates incomplete.'};
  if(command==='session'){const s=session(directory);return {endpoint,authority:s.descriptor.authority,credentials:'not displayed',historyPersistence:false};}
- if(command==='doctor')return {endpoint,node:process.version,terminal:!!process.stdin.isTTY,pythonBridge:'inherited, not validated in this engineering shell',service:await run('status',{directory,signal})};
+ if(command==='doctor')return {endpoint,node:process.version,terminal:!!process.stdin.isTTY,pythonBridge:'inherited, not validated in this engineering shell',service:await run('status',{directory,signal,client})};
+ if(command==='status'){
+   const c=client||new ServiceClient(directory?{sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}:{});
+   const life=await c.r9('/api/r9/lifecycle',{signal});
+   if(!life.ok)throw Error('SERVICE_DENIED_HTTP_'+life.status);
+   const d=life.body?.data||{};
+   let provider=null,model=null;
+   try{const pr=await c.r9('/api/r9/provider',{signal});provider=pr.body?.data?.active||null;model=pr.body?.data?.model||null;}catch{}
+   return {endpoint,connection:(d.state||d.lifecycle)==='READY'?'online':'offline',lifecycle:d.state||d.lifecycle||null,corePort:d.corePort||29623,startedAt:d.startedAt||null,outstanding:d.outstanding||null,provider,model,supervisor:'ON'};
+ }
   // Model metadata comes from the Owner's own connections (model list); there is no built-in gateway catalog.
   if(command==='catalog')return {notice:'Model metadata comes from your own provider connections.',next:'model list [provider-id]'};
   const route=command==='jobs'?'/api/r6/state':command==='supervisor'?'/api/r7/supervisor/status':'/api/r7r3/overview';
@@ -77,6 +86,7 @@ async function run(command,{directory,signal,usage,client,language}={}){
 }
 async function main(args=process.argv.slice(2),{prototype=false}={}){
  let {directory,command:oneShot,profile,verb,resumeId}=parseArguments(args);
+ const explicitDirectory=directory;
  if(oneShot){console.log(JSON.stringify(await run(oneShot,{directory}),null,2));return;}
  // The profile remembers the last private Core data directory, so `damar resume <id>` and `damar sessions` need no flags.
  let stored={};if(profile){try{stored=new (require('./ui-settings.cjs').UISettings)(profile).load();}catch{}}
@@ -90,19 +100,25 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  if(!directory&&stored.core_session&&fs.existsSync(path.join(stored.core_session,'session.json')))directory=stored.core_session;
  let language=stored.language==='id'?'id':'en';
  const say=(id,en)=>language==='id'?id:en;
+ let client;
+ try{client=directory?new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}):new ServiceClient();}
+ catch(error){
+  // A remembered private session may have been deleted. Explicit --session remains strict; bare CLI falls back to live Core.
+  if(explicitDirectory)throw error;
+  directory=undefined;client=new ServiceClient();
+ }
  if(verb==='sessions'){
   // Interface language is a Core setting (cli.language, shared with DAMAR Control); the local profile is only a fallback.
-  if(directory)try{const r=await new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}).r9('/api/r9/cli/settings');const c=r.ok?r.body?.data:null;if(c)language=(c.cli||c.defaults).language==='id'?'id':'en';}catch{}
-  if(!directory){console.log(say('Tidak ada sesi Core privat. Mulai Core dengan START_DAMAR_CORE.ps1 lalu jalankan damar.','No private Core session. Start Core with START_DAMAR_CORE.ps1, then run damar.'));process.exitCode=1;return;}
-  const history=new SessionHistory(new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}));
+  try{const r=await client.r9('/api/r9/cli/settings');const c=r.ok?r.body?.data:null;if(c)language=(c.cli||c.defaults).language==='id'?'id':'en';}catch{}
+  const history=new SessionHistory(client);
   try{console.log(listText((await history.list()).sessions,say));}
   catch(error){console.log(say('Daftar sesi tidak tersedia: ','Session list unavailable: ')+safeError(error)+'\n'+(HINTS[safeError(error)]||''));process.exitCode=1;}
   return;
  }
- if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error('INTERACTIVE_TTY_REQUIRED: --help is available without a console');
+ if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error('INTERACTIVE_TTY_REQUIRED');
     let state='IDLE',active=null,worker=null,ownerPrompt=null,restartRequested=false,restartSessionId=null;const usage=new SessionUsage(),hud=hudState.createHud();
-  const coreClient=new CoreReadClient({sessionDirectory:directory});
-  const engine=directory?new CommandEngine(new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}),{coreClient}):null;
+   const coreClient=new CoreReadClient({sessionDirectory:directory});
+   const engine=new CommandEngine(client,{coreClient});
   const coreReadEngine=new CommandEngine(null,{coreClient});
     const rl=prototype?new (require('./w5-input.cjs').W5Input)({nativeInput:process.platform==='win32'}):new TerminalInput();
      rl.readCommands={...commands,...definitions,...appearance.definitions};rl.usage=usage;rl.hud=hudState.projection(hud);
@@ -110,12 +126,12 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
     const updateHud=(name,result)=>{hudState.updateHud(hud,name,result);rl.hud=hudState.projection(hud);rl.render();sessions?.model(result);};
     let syncCliSettings=async()=>{};
     const setHudState=value=>{hud.viewState=value;rl.hud=hudState.projection(hud);rl.render();};
-   if(prototype&&(profile||directory)){
+   if(prototype&&(profile||directory||client.dataDirectory)){
     // Appearance lives in Core (cli.*); the profile keeps only core_session. Reads: any CLI credential; writes: Owner + attached session.
     const cliCore=engine?{read:async()=>{const r=await engine.client.r9('/api/r9/cli/settings');if(!r.ok)throw Error(r.body?.error||'CORE_UNREACHABLE');return r.body.data;},
      write:async cli=>{const r=await engine.client.r9('/api/r9/settings',{method:'POST',role:'owner',body:{action:'update',cliSession:history.id,client:history.clientId,values:{cli}}});if(!r.ok)throw Error(r.body?.error||'CORE_SETTINGS_FAILED');return r.body.data.cli;},
      canWrite:()=>!!history?.id}:null;
-    rl.settings=new (require('./ui-settings.cjs').UISettings)(profile||directory,{core:cliCore});
+    rl.settings=new (require('./ui-settings.cjs').UISettings)(profile||directory||client.dataDirectory,{core:cliCore});
     try{const settings=rl.settings.load();rl.theme=settings.theme;rl.bannerMode=settings.animate_banner?'flame':'static';rl.language=settings.language==='id'?'id':'en';rl.hudPosition=settings.hud_position||'left';}catch{rl.print('INVALID_UI_SETTINGS; original defaults retained; private settings were not overwritten.');rl.settings=null;}
     // Pull Core's cli.* (and import a legacy local profile once), then show it. Offline: last-known values, read-only.
     syncCliSettings=async()=>{if(!rl.settings)return;const v=await rl.settings.sync();rl.theme=v.theme;rl.bannerMode=v.animate_banner?'flame':'static';rl.language=v.language==='id'?'id':'en';rl.hudPosition=v.hud_position||'left';rl.settingsOffline=rl.settings.offline;rl.render();};
@@ -155,7 +171,15 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  if(prototype)rl.notice=startupNotice;else print('DAMAR CLI pre-acceptance | 127.0.0.1:29623 | NOT REVIEW READY\n'+startupNotice);
   // Restore the last provider/model saved in the private profile (an earlier Owner-confirmed choice).
  // New session, `resume <id>` or the startup picker (`resume`); history failures are reported, never hidden.
- const sessionsReady=Promise.resolve(sessions.start({verb,resumeId,saved:{provider:stored.provider,model:stored.model}})).catch(()=>{});
+  const sessionsReady=Promise.resolve(sessions.start({verb,resumeId,saved:{provider:stored.provider,model:stored.model}})).catch(()=>{});
+  // Sidebar/HUD shows real Core data from startup, not NOT_QUERIED placeholders.
+  (async()=>{
+    const jobs=[];
+    jobs.push(run('status',{client:engine.client,language:rl.language}).then(r=>updateHud('status',r)).catch(()=>{}));
+    jobs.push(require('./subagents.cjs').providers(engine.client).then(r=>updateHud('provider',{state:'READ_ONLY',namespace:'provider',active:r.active,model:r.model,executable:r.executable})).catch(()=>{}));
+    for(const ns of ['skills','plugins','mcp','tools','agents'])jobs.push(coreReadEngine.dispatch({action:ns}).then(r=>updateHud(ns,r)).catch(()=>{}));
+    await Promise.allSettled(jobs);rl.render();
+  })().catch(()=>{});
   if(engine&&rl.settings){let seen=null;const poll=setInterval(async()=>{if(state!=='IDLE'||rl.settingsCenter||ownerPrompt)return;try{const r=await engine.client.r9('/api/r9/cli/settings');const rev=r.ok?r.body?.data?.revision:null;if(rev===null||rev===undefined)return;if(seen!==null&&rev!==seen)await syncCliSettings();seen=rev;}catch{}},4000);poll.unref?.();rl.once?.('close',()=>clearInterval(poll));}
   if(engine&&rl.settings)sessionsReady.then(syncCliSettings).then(()=>{let saved=null;try{saved=rl.settings.load();}catch{}
    if(saved?.provider)require('./subagents.cjs').select(engine.client,saved.provider,saved.model).then(r=>{
@@ -169,9 +193,10 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  const prompt=()=>{state='INPUT_EDIT';rl.prompt();};
   const cancellation=new InterruptController({acknowledge:()=>{state='INTERRUPT_REQUESTED';setHudState('INTERRUPT');if(current?.command!=='agent')print('Interrupt requested… '+cancellation.operation.id);},dispatch:()=>{if(worker)worker.cancel();else active?.abort();state='CANCELLING';if(current?.command!=='agent')print('Cancel dispatched '+cancellation.operation.id+'; waiting for confirmed outcome.');},escalate:()=>worker?.escalate()});
    const interrupt=(event={})=>{if(ownerPrompt){const resolve=ownerPrompt;ownerPrompt=null;resolve(false);rl.write(null,{ctrl:true,name:'u'});print('Owner confirmation dismissed; no privileged action sent.');}else if(active){if(typeof rl.scroll==='number')rl.scroll=0;cancellation.escape(event);}else{rl.write(null,{ctrl:true,name:'u'});print('Input cleared.');prompt();}};
+   const sigint=(event={})=>{if(ownerPrompt||active){interrupt(event);return;}if(rl.editor?.text){rl.write(null,{ctrl:true,name:'u'});print(tr('Input dibersihkan. Ctrl+C sekali lagi untuk keluar.','Input cleared. Ctrl+C again to exit.'));prompt();return;}state='EXITING';rl.close();};
  // One agent turn: Core's agent loop with workspace tools; consequential tools ask on the permission card; Esc cancels.
  const agentTurn=async text=>{
-  if(!engine){print(tr('Agen memerlukan sesi Core privat. Mulai Core dengan START_DAMAR_CORE.ps1, lalu jalankan damar.','The agent needs a private Core session. Start Core with START_DAMAR_CORE.ps1, then run damar.'));prompt();return;}
+   if(!engine){print(tr('Core tidak tersedia. Pastikan Core live di 127.0.0.1:29623, lalu coba lagi.','Core is unavailable. Ensure the live Core is running at 127.0.0.1:29623, then try again.'));prompt();return;}
   active=new AbortController();state='RUNNING';setHudState('BUSY');const operationId=require('node:crypto').randomUUID();current={operationId,command:'agent'};
   sessions.operation(operationId,'agent','RUNNING');cancellation.start({id:operationId,kind:'remote-mutation'});rl.activity=true;rl.agentActive=true;rl.turnStarted=Date.now();rl.render();
   try{
@@ -187,7 +212,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  };
  rl.on('escape',interrupt);
  rl.on('inputError',code=>print(code));
- rl.on('SIGINT',interrupt);
+  rl.on('SIGINT',sigint);
    rl.on('line',async line=>{rl.notice=null;sessions.sync();if(ownerPrompt){const resolve=ownerPrompt;ownerPrompt=null;resolve(line.trim()==='OWNER CONFIRM');return;}
    // While a Pandawa discussion runs, a typed line is the Owner's interjection (Esc stops the discussion).
    if(rl.discussion&&line.trim()){rl.discussion.interject(line.trim().slice(0,2000)).catch(e=>print(withHint(e,line)));return;}
@@ -211,7 +236,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
    const local=prototype&&localCommand(line);
    if(local){try{const r=await runLocal(local,{client:engine?.client,clientId:history?.clientId,rl,tr,profile});if(r?.turn){await agentTurn(r.turn);return;}if(r?.text)print(r.text);}catch(e){print(withHint(e,line));}prompt();return;}
    const sessionsLine=/^\/?sessions(?:\s+(.{1,40}))?$/.exec(line.trim());
-   if(sessionsLine){if(!history)print(tr('Riwayat sesi memerlukan sesi Core privat. Mulai Core dengan START_DAMAR_CORE.ps1.','Session history needs a private Core session. Start Core with START_DAMAR_CORE.ps1.'));else try{await sessions.openPicker(sessionsLine[1]||'');}catch(e){print(withHint(e,line));}prompt();return;}
+    if(sessionsLine){if(!history)print(tr('Core live tidak tersedia untuk riwayat sesi.','Live Core is unavailable for session history.'));else try{await sessions.openPicker(sessionsLine[1]||'');}catch(e){print(withHint(e,line));}prompt();return;}
    let command,mode,serviceCommand;try{const topic=registry.contextualHelp(line);if(topic){print(show(topic,'help'));prompt();return;}const visual=appearance.parseAppearance(line);if(visual){if(!prototype)throw Error('W5_INTERACTIVE_REQUIRED');const applied=appearance.applyAppearance(rl,visual);
     // Settings and pickers open visually; applied appearance is confirmed in the footer instead of dumping JSON.
     const saved=applied.state==='APPLIED_PRIVATE_SESSION_PROFILE';
@@ -279,10 +304,11 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
 }
 function safeError(error){return typeof error?.message==='string'&&/^[A-Z][A-Z0-9_]{0,95}$/.test(error.message)?error.message:'CLI_FAILED: check runtime and private session; diagnostic details suppressed';}
 // Beginner-facing recovery: a next step for common errors and closest-command suggestions. Text only.
-const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This needs a running private Core session: start START_DAMAR_CORE.ps1 -Session <dir>, then RUN_DAMAR_CLI.ps1 -Session <same dir>.',
+const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This action needs its explicit private session. For the normal CLI, ensure live Core is running at 127.0.0.1:29623 and retry.',
+ INTERACTIVE_TTY_REQUIRED:'Run damar in an interactive terminal. Non-interactive commands: damar status, damar skills, damar doctor, damar chat <text>.',
  SESSION_NOT_ATTACHED:'This session expired. Use damar resume <id> to reconnect before continuing.',
  SESSION_ATTACHED_ELSEWHERE:'Another terminal holds this session. Close it before retrying.',
- SERVICE_RESPONSE_UNAVAILABLE:'Core did not answer. Check damar core status and the session history before repeating work.',RUNTIME_OFFLINE:'Core is offline. Start it with START_DAMAR_CORE.ps1, then retry.',
+  SERVICE_RESPONSE_UNAVAILABLE:'Core did not answer. Ensure live Core is running at 127.0.0.1:29623 before repeating work.',RUNTIME_OFFLINE:'Core is offline. Ensure the live Core is running at 127.0.0.1:29623, then retry.',LIVE_CORE_CREDENTIAL_UNAVAILABLE:'Live Core credentials are unavailable in the Damar data directory. Core may be stopped or this CLI is using the wrong data directory.',INVALID_LIVE_CORE_CREDENTIAL:'Live Core credentials are invalid. No request was sent.',
  OWNER_CONFIRMATION_CANCELLED:'Nothing was changed.',TURN_STREAM_LOST:'Core stopped answering this turn. It may still be running in Core: type /continue once Core is reachable, or `damar resume` after a restart. Nothing was run twice.',TURN_LOST:'Core no longer knows this turn (its records were not found). Nothing was run twice.',CORE_CATALOG_LIST_ONLY:'Use the listed form, e.g. tools list, safety status, memory stats, context status.',
  SUBAGENT_USAGE:'Usage: subagent run <puntadewa|werkudara|janaka|nakula|sadewa> <task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
  PROVIDER_USAGE:'Usage: provider status | provider use <provider-id> [model-id] | provider allow <provider-id> [days] | provider rename <provider-id> <label> | provider remove <provider-id>',CONNECT_USAGE:'Usage: connect | connect <name-or-preset> [base-url] [--key-env VARIABLE]  (e.g. connect openai --key-env OPENAI_API_KEY, connect ollama)',

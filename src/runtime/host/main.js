@@ -28,7 +28,7 @@ async function main() {
     let bridge = null;
     try {
         bridge = createChannelBridge({ bus: host.core.bus, channels: ["telegram"] });
-        const telemetry = require("../../../services/telemetryService");
+        const telemetry = require("../../services/telemetryService");
         bridge.attachEmitter(telemetry);
     } catch { /* host tetap jalan tanpa bridge */ }
 

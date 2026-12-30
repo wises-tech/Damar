@@ -1,0 +1,15 @@
+{
+  "schema_version":"uix-w3.acceptance-scenarios.v1",
+  "scenarios":[
+    {"id":"S1","name":"calm wake listen think respond","steps":["DORMANT/IDLE","LISTENING","THINKING only when source says processing","response available"],"acceptance":["core is minimal when calm","listening is distinct","thinking is indeterminate and not acting","response state is truthful"]},
+    {"id":"S2","name":"approval elsewhere execute verify complete","steps":["request consequential action","WAITING_FOR_AUTHORITY","approve on alternate surface","ACTING","VERIFYING","COMPLETED only when permitted"],"acceptance":["same approval_id/mission_id","approval fields complete","no execution before authority","verification not conflated with completion"]},
+    {"id":"S3","name":"voice mission dashboard telegram continuity","steps":["start mission on voice","inspect in dashboard","completion notification on Telegram"],"acceptance":["mission survives surface closure","canonical IDs persist","delivery does not invent completion","redaction/urgency policy applied"]},
+    {"id":"S4","name":"provider failure and fallback","steps":["provider becomes degraded/unreachable","routing fallback if source supports","show resolved model/provider evidence"],"acceptance":["provider != model","fallback != authority","degraded reason visible","llamacpp partial not shown healthy without evidence"]},
+    {"id":"S5","name":"DCD incident during activity","steps":["ACTING or THINKING","security signal/incident arrives","SECURITY_ALERT precedence"],"acceptance":["critical attention wins per policy","detection not response authorization","evidence and uncertainty visible"]},
+    {"id":"S6","name":"device offline during mission","steps":["mission references device","device heartbeat becomes offline","mission projection shows actual wait/degrade"],"acceptance":["offline != untrusted","last-known timestamp visible","mission not silently complete"]},
+    {"id":"S7","name":"Mata Dewa observation stale","steps":["fresh observation shown","freshness threshold passes","observation becomes stale"],"acceptance":["stale token and timestamp","not presented as current perception","source/provenance available"]},
+    {"id":"S8","name":"authority denial","steps":["approval pending","authority denies","show DENIED"],"acceptance":["denied distinct from provider/runtime failure","no retry implies approval bypass","reason/evidence available when permitted"]},
+    {"id":"S9","name":"uncertain verification","steps":["execution occurs","verification returns UNCERTAIN_RESULT"],"acceptance":["not COMPLETED/verified green","compensation/next inspection visible","uncertainty text and evidence visible"]},
+    {"id":"S10","name":"forensic dashboard","steps":["NORMAL","enter POWER","enter FORENSIC"],"acceptance":["visibility increases only","IDs/provenance/audit/routing shown","authority unchanged","graph/timeline accessible as text fallback"]}
+  ]
+}

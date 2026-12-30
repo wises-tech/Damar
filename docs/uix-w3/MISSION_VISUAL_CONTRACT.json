@@ -1,0 +1,7 @@
+{
+  "schema_version":"uix-w3.mission-visual.v1",
+  "entities":{"mission":"long-lived canonical goal/workflow identified by mission_id","task":"unit belonging to exactly one mission","step":"ordered or dependency-defined work item when source supports it","progress":"determinate only with real value; otherwise phase/status","blocked":"explicit wait reason","waiting":"user/authority/provider/device/verification reason","completion":"canonical outcome plus verification level"},
+  "states":["QUEUED","RUNNING","WAITING_FOR_USER","WAITING_FOR_AUTHORITY","WAITING_FOR_PROVIDER","WAITING_FOR_DEVICE","VERIFYING","COMPLETED","FAILED","DEGRADED","CANCELLED","UNKNOWN"],
+  "visual_rules":["mission_id is visible/inspectable in POWER/FORENSIC and stable across surfaces","long-running mission shows current state, where it runs, wait reason, last change, last verified state","task progress never implies mission completion","blocked and waiting show cause and next possible action","unknown/partial/degraded are distinct from failed/completed","surface closure does not stop mission"],
+  "representations":{"idle_presence":"current mission focus and next required action","web_dashboard":"mission overview, timeline, task dependency, inspector","cli":"status plus machine-readable events","telegram_whatsapp":"compact status and actionable wait/approval","companion":"mission continuity and device relevance"}
+}

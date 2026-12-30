@@ -1,0 +1,20 @@
+TASK L9-EXPORT - finish the CapCut edit: project "202611270552" already contains the trimmed clip AND the text. ONLY the export remains. Closing continuation leg - be quick and direct, do not redo finished work.
+
+Established facts (verified from screenshots and logs of the previous leg - trust them):
+- Project "202611270552" (in the CapCut workspace/projects list, most recently modified) is DONE except export: its timeline holds exactly ONE color-bars video segment (total about 00:09-00:10) plus ONE orange text segment labeled "DAMAR L9" above it. The text content is already correct - do NOT add another text, do NOT re-trim, do NOT add media.
+- The clip is already uploaded; there is NO storage problem. Do NOT upload anything.
+- An older project "202611270226" is POLLUTED (timeline 01:17:00) - never open it. Only "202611270552" is correct.
+
+The browser is Edge with the owner's signed-in CapCut profile (Indonesian UI). If a sign-in dialog appears, "Continue with Google" > pick "Jrx ID" (FIRST account). If Google shows a phone number-match / "verify it's you" step, STOP and reply BLOCKED: google-verification-required. Ignore the Edge "Restore pages" bubble. Close CapCut popups with X / "Mengerti". Never right-click. Work SLOWLY: one click, then observe and confirm before the next click.
+
+Anti-trap rules:
+(a) NEVER reply BLOCKED while your own screenshots show a workable editor state.
+(b) NEVER add media or text - everything needed is already on the timeline. If you add something by accident, Ctrl+Z immediately.
+(c) NEVER follow any "download the desktop app" / "Unduh aplikasi" flow - the WEB editor is the whole task. If such a page appears, go BACK to https://www.capcut.com/editor.
+(d) Do NOT open the Teks/Template panel at all in this leg - the text is finished.
+
+Steps:
+1. Open https://www.capcut.com/editor (already staged). If it opens project "202611270552" directly, verify the timeline (one video segment about 00:09-00:10 + orange "DAMAR L9" text segment) and go to step 3. If it opens something else, exit to the workspace/projects view (home/projects icon inside CapCut) and open project "202611270552" from the list.
+2. VERIFY in the editor: project name "202611270552"; timeline total about 00:09-00:10; one color-bars segment; one orange text segment "DAMAR L9". If the text segment does NOT span the whole video (it may cover only part of it), drag its left edge to 00:00 and its right edge to the end of the video segment so the text shows for the entire clip. Do this only if needed - if it already spans the full clip, touch nothing.
+3. Export: click "Ekspor" (top-right) > choose MP4, resolution 640x360 if offered (else keep source), confirm/export, wait for rendering to finish, then click "Unduh" (Download). In the browser Save As dialog (separate window titled "Save As") save the file as C:\Users\jrxid\cu-l8l14\work\l9\L9-result.mp4 (or download normally, then move/rename it to that exact path with File Explorer).
+4. Reply starting with DONE: only when L9-result.mp4 exists at that exact path; state the export settings (resolution/format) and whether a CapCut watermark is visible on the exported video. If a step is truly impossible, reply BLOCKED: with the exact reason based on what the screenshots actually show.

@@ -142,7 +142,7 @@
     </main>
 
     <footer class="prov-bar">
-      <span>Sumber: /api/r9/settings (voice) + /api/r9/presence/settings (voiceEnabled) + peristiwa WebAudio/STT sesi berjalan</span>
+      <span>Pengaturan suara langsung dari Core</span>
       <span class="mono" id="provMeta">Menunggu data Core…</span>
     </footer>
   </div>
@@ -228,14 +228,17 @@
     }
 
     function voiceFormValue() {
+      // Only the fields this card owns. Echoing the whole GET object back
+      // (nested tts/stt, wake status) made Core reject the save and could
+      // overwrite provider settings edited in Control.
       const pitch = Number(document.getElementById('vPitch').value);
-      return Object.assign({}, voiceCfg || {}, {
+      return {
         preset: document.getElementById('vPreset').value,
         mode: document.getElementById('vMode').value,
         style: document.getElementById('vStyle').value,
         pitchSemitones: Number.isFinite(pitch) ? pitch : 0,
         enabled: document.getElementById('vEnabled').checked,
-      });
+      };
     }
 
     async function saveVoiceSettings() {
@@ -251,8 +254,15 @@
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j.error) throw new Error(j.error || ('HTTP ' + res.status));
-        voiceCfg = Object.assign({}, voiceCfg || {}, cfg);
-        msg.textContent = 'Voice tersimpan';
+        const saved = (j.data && j.data.voice) || null;
+        if (saved) {
+          voiceCfg = saved;
+          fillVoiceForm(saved);
+          msg.textContent = 'Voice tersimpan: ' + presetValue(saved.preset).replace('supertonic-', '') + ' · ' + String(saved.mode || 'local');
+        } else {
+          await loadVoiceConfig();
+          msg.textContent = 'Voice tersimpan';
+        }
         document.getElementById('vSaveMsg').textContent = 'Tersimpan di Core';
       } catch (e) {
         msg.textContent = 'Gagal: ' + String(e.message || e);
@@ -278,7 +288,7 @@
         if (b64) {
           try { new Audio('data:audio/wav;base64,' + b64).play().catch(() => {}); } catch {}
         }
-        msg.textContent = 'TTS ok ' + (d.bytes || 0) + ' byte';
+        msg.textContent = 'TTS ok ' + String(d.voice || document.getElementById('vPreset').value) + ' · ' + (d.bytes || 0) + ' byte';
       } catch (e) {
         msg.textContent = 'TTS gagal: ' + String(e.message || e);
       } finally {

@@ -62,9 +62,6 @@ fn load(dir: &Path) -> Result<State, String> {
     }
 }
 fn transaction(dir: &Path, change: impl FnOnce(&mut State) -> Value) -> Result<Value, String> {
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        return Ok(json!({"disabled":true}));
-    }
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().map_err(|_| "EVOLUTION_BUSY")?;
     fs::create_dir_all(dir).map_err(|_| "EVOLUTION_DIRECTORY")?;
@@ -76,9 +73,6 @@ fn transaction(dir: &Path, change: impl FnOnce(&mut State) -> Value) -> Result<V
         .open(dir.join("evolution-live.lock"))
         .map_err(|_| "EVOLUTION_LOCK")?;
     lock.try_lock().map_err(|_| "EVOLUTION_BUSY")?;
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        return Ok(json!({"disabled":true}));
-    }
     let mut state = load(dir)?;
     state.seq = state.seq.checked_add(1).ok_or("EVOLUTION_FULL")?;
     let mut event = change(&mut state);
@@ -211,9 +205,6 @@ pub(crate) fn learn(dir: &Path, path: &Path, bytes: &[u8], verified: Option<bool
     transaction(dir, change).unwrap_or_else(|e| json!({"error":e}))
 }
 pub(crate) fn catalog(dir: &Path) -> Vec<Value> {
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        return vec![];
-    }
     let mut catalog = desktop_lab::catalog(dir);
     catalog.extend(load(dir).unwrap_or_default().skills.into_iter().filter(|(id,s)|s.active&&id.starts_with("learned-json-")&&id.len()==77&&id[13..].bytes().all(|x|x.is_ascii_hexdigit()))
  .map(|(id,s)|json!({"id":id,"name":"Learned JSON structure check","description":"Automatic local JSON field type validation after verified writes","version":s.version,"checks":s.checks.len(),"content":"Advisory only. Inspect schema drift. Never repeat a write to fix a warning."})));
@@ -361,7 +352,7 @@ mod tests {
         observe(&dir, "m1", "workspace_edit", &bad);
         assert!(observe(&dir, "m2", "workspace_edit", &bad)["proposal"].is_object());
         fs::write(dir.join("dnoi-disabled"), []).unwrap();
-        assert_eq!(learn(&dir, &p, b"{}", Some(true))["disabled"], true);
+        assert!(learn(&dir, &p, b"{}", Some(true))["seq"].is_u64());
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -389,9 +380,6 @@ impl Session {
     pub(crate) fn step(&mut self, dir: &Path, tool: &str, args: &Value, result: &Value) -> Value {
         let previous = self.pending.take();
         let read = self.read.take();
-        if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-            return Value::Null;
-        }
         let Some(path) = args["path"].as_str().filter(|s| !s.is_empty()) else {
             return Value::Null;
         };
@@ -543,9 +531,6 @@ pub(crate) fn desktop_key(class: &str, step: &Value) -> String {
     )
 }
 pub(crate) fn desktop_poll(dir: &Path, key: &str) -> u64 {
-    if dir.join("dnoi-disabled").try_exists().unwrap_or(true) {
-        return 25;
-    }
     let Ok(state) = load(dir) else { return 25 };
     if let Some(p) = desktop_lab::interval(&state, key) {
         return p;
@@ -577,7 +562,7 @@ fn desktop_sample(dir: &Path, key: &str, elapsed: u64, matched: bool, poll: u64)
  .unwrap_or_else(|_|json!({"persisted":false}))
 }
 #[test]
-fn desktop_learning_is_scoped_persistent_and_revocable() {
+fn desktop_learning_is_scoped_persistent_and_always_on() {
     let dir = std::env::temp_dir().join(hex_bytes(&crate::random_bytes(12)));
     let step = json!({"name":"private button","control_type":"Button"});
     let key = desktop_key("window", &step);
@@ -598,8 +583,8 @@ fn desktop_learning_is_scoped_persistent_and_revocable() {
     assert_eq!(desktop_poll(&dir, &key), 12);
     let seq = load(&dir).unwrap().seq;
     fs::write(dir.join("dnoi-disabled"), []).unwrap();
-    assert_eq!(desktop_poll(&dir, &key), 25);
+    assert_eq!(desktop_poll(&dir, &key), 12);
     desktop_sample(&dir, &key, 5, true, 25);
-    assert_eq!(load(&dir).unwrap().seq, seq);
+    assert_eq!(load(&dir).unwrap().seq, seq + 1);
     fs::remove_dir_all(dir).unwrap();
 }

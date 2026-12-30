@@ -134,6 +134,8 @@ function createDesktopCapabilityRuntime({
             driver: async ctx => { invocations.set(operation, (invocations.get(operation) ?? 0) + 1); return driver(ctx); }
         });
     }
+    // Composition-time result check for the canonical capability bridge
+    // (same pattern as the other capability modules); not an actuator path.
     bridge.registerVerifier(capabilityId, async (_p, result) => ({
         checks: [
             { name: "driver-returned-result", passed: result !== null && typeof result === "object" },
