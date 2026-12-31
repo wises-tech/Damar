@@ -287,33 +287,33 @@ Every consequential tool call is evaluated and recorded. The mode set in Control
       </div>
       <br />
       <strong>Idle Presence</strong><br />
-      <sub>Ambient desktop console with neural particle orb, voice interaction, and command dock.</sub>
+      <sub>Idle Presence with the particle greeting, workspace and control cards, and the command input.</sub>
     </td>
     <td width="50%" valign="top">
       <div align="center">
-        <img src="docs/assets/readme/showcase-damar-notch.gif" alt="Damar Notch" width="100%" />
+        <img src="docs/assets/readme/showcase-damar-notch.gif" alt="Damar Notch expanding on hover at the top of the screen" width="100%" />
       </div>
       <br />
       <strong>Damar Notch</strong><br />
-      <sub>The desktop console, collapsed into a compact floating notch companion.</sub>
+      <sub>Recorded live: the Notch pill at the top of the screen expands on hover to the Presence session card, Core READY.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <div align="center">
-        <img src="docs/assets/readme/showcase-damar-cli.svg" alt="Damar CLI" width="100%" />
+        <img src="docs/assets/readme/showcase-damar-cli.gif" alt="Damar CLI live status, MCP, and help commands" width="100%" />
       </div>
       <br />
       <strong>Damar CLI</strong><br />
-      <sub>Terminal agent with live task progress, diff overlays, and sub-agent cards.</sub>
+      <sub>Recorded from the live CLI: damar status, damar mcp, and damar help against the running Core.</sub>
     </td>
     <td width="50%" valign="top">
       <div align="center">
-        <img src="docs/assets/readme/showcase-damar-hid.svg" alt="Damar HID" width="100%" />
+        <img src="docs/assets/readme/showcase-damar-hid.gif" alt="Damar HID Gold Ember UIX pager with Mata Dewa and OTA" width="100%" />
       </div>
       <br />
       <strong>Damar HID</strong><br />
-      <sub>Companion hardware research (DMR-01): DAMAR beyond the desktop.</sub>
+      <sub>Gold Ember UIX HID pager: home, chat, Mata Dewa, and OTA screens. <a href="docs/assets/readme/showcase-damar-hid.mp4">Full video</a>.</sub>
     </td>
   </tr>
 </table>
