@@ -23,7 +23,6 @@
     "learn": "node scripts/learn.js",
     "check": "node scripts/check-syntax.js",
     "model:pull": "node scripts/pull-model.js",
-    "vision:gemini": "node scripts/gemini-webapi.js",
     "mcp:stdio": "node scripts/mcp-stdio.js",
     "test:runtime": "node scripts/run-runtime-tests.cjs",
     "test:safety": "node --test --test-concurrency=1 --require ./tests/helpers/testEnv.js \"tests/safety/*.test.js\"",
