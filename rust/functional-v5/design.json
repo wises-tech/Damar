@@ -1,0 +1,8 @@
+{
+  "version": "functional-5.0",
+  "fit_seed": 581221,
+  "holdout": [729311,729312,729313],
+  "triples_per_cell": 16,
+  "primary": "same choices, pooled ECE <= 0.10, fewer Brier errors than raw confidence, false positive rate <= 0.05",
+  "scope": "synthetic_orientation_only"
+}

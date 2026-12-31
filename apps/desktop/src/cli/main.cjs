@@ -38,8 +38,13 @@ function parseArguments(args){
   const value=args[++i];if(!value||value.startsWith('--'))throw Error('MISSING_FLAG_VALUE');result[flag]=value;
  }
  const directory=result['--session'];if(directory&&!path.isAbsolute(directory))throw Error('ABSOLUTE_SESSION_REQUIRED');
- const command=result['--command']?parse(result['--command']).command:undefined;
-  if(['exit','diagnostic','clear','reload','restart'].includes(command))throw Error('COMMAND_REQUIRES_INTERACTIVE_SESSION');
+ let command,serviceCommand;
+ if(result['--command']){
+  const service=parseServiceCommand(result['--command']);
+  if(service){command=service.action;serviceCommand=service;}
+  else command=parse(result['--command']).command;
+ }
+  if(!serviceCommand&&['exit','diagnostic','clear','reload','restart'].includes(command))throw Error('COMMAND_REQUIRES_INTERACTIVE_SESSION');
  // Private cross-session profile (appearance + last provider/model). Never the original W5 ~/.damar state.
  const profile=result['--profile'];
  if(profile&&(!path.isAbsolute(profile)||path.resolve(profile).toLowerCase().startsWith(path.join(require('node:os').homedir(),'.damar').toLowerCase())))throw Error('PRIVATE_PROFILE_PATH_REFUSED');
@@ -47,7 +52,7 @@ function parseArguments(args){
  if(extra.length||verb==='sessions'&&resumeId!==undefined)throw Error('UNEXPECTED_ARGUMENT');
  if(resumeId!==undefined&&!/^(?:[a-f0-9]{8,64}|ctl-[0-9]{4,}|presence-rust)$/i.test(resumeId))throw Error('INVALID_SESSION_ID');
  if(verb&&command)throw Error('SUBCOMMAND_WITH_COMMAND_FLAG');
-  return {directory,command,profile,verb,resumeId:resumeId?.toLowerCase()};
+  return {directory,command,serviceCommand,profile,verb,resumeId:resumeId?.toLowerCase()};
  }
 function reloadProfile(rl){
   if(!rl.settings)throw Error('PRIVATE_PROFILE_REQUIRED');
@@ -58,26 +63,73 @@ function reloadProfile(rl){
   rl.render();return saved;
 }
 function session(directory){if(!directory||!path.isAbsolute(directory))throw Error('EXPLICIT_PRIVATE_SESSION_REQUIRED');let descriptor;try{descriptor=JSON.parse(fs.readFileSync(path.join(directory,'session.json'),'utf8'));}catch{throw Error('INVALID_PRIVATE_SESSION');}if(descriptor.address!==endpoint)throw Error('SESSION_ENDPOINT_MISMATCH');if(descriptor.authority!=='isolated-test')throw Error('SESSION_AUTHORITY_MISMATCH');return {directory,descriptor};}
+// Live Rust Core clients have a dataDirectory and no explicit private sessionDirectory.
+const isLiveClient=client=>Boolean(client&&client.dataDirectory&&!client.sessionDirectory);
+const safeText=(value,max)=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').slice(0,max):null;
+const safeCount=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+const clientFor=directory=>directory?new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}):new ServiceClient();
 async function run(command,{directory,signal,usage,client,language}={}){
   if(command==='reload'||command==='restart')throw Error('COMMAND_REQUIRES_INTERACTIVE_SESSION');
   // A session-bound client reads usage for the current session; otherwise the directory's own client.
   if(command==='usage'&&client)return client.usage(signal);
   if(command==='help'&&language==='id')return {...await run('help',{}),quickStart:QUICK_START_ID};
   if(command==='usage'){if(directory){session(directory);return new ServiceClient({sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}).usage(signal);}return {...(usage||new SessionUsage()).snapshot(),sessionMode:'no private session: no Core dispatch possible, so no inference and no receipts'};}
-  if(command==='help')return {support:(({issues,discussions,license})=>({issues,discussions,license}))(require('../control/support-links.js')),quickStart:['discuss <topic>  - the Pandawa team debates it; DAMAR gives a decision (team: who uses which model)','delegate janaka: task; sadewa: task  - parallel subtasks, DAMAR merges','sessions  - open a saved session (damar resume <id> from the shell)','exit  - save this session and leave; local work in progress is stopped, Core sub-agent runs keep their own state','status  - is Core online?','settings  - control center (provider, model, theme, safety)','connect  - connect a provider of your choice (OpenAI, OpenRouter, Ollama, any OpenAI-compatible endpoint)','model  - choose a model from the active provider','subagent run sadewa <task>  - delegate to a Pandawa specialist (asks your approval)','usage  - session tokens from Core receipts','help <command>  - details for one command; Tab browses all commands'],version:'cli-pre-acceptance-0.9',candidateCloseReady:false,commands,canonicalCommands:registry.entries.map(e=>e.name+'  '+e.usage+'  ['+e.kind+'; '+e.authorization+']'),compatibilityAliases:registry.aliases,unavailableCapabilities:registry.unavailable,interactiveAppearanceCommands:appearance.definitions,appearanceAliases:appearance.aliases,appearancePersistence:'Theme/banner persist only within an explicit private session profile; sidebar/details remain session-only. Original personal configuration is never imported.',interactiveServiceCommands:definitions,keymap:{Enter:'submit draft',CtrlJ:'insert newline',Esc:'interrupt foreground work; dismiss Owner confirmation or search; idle clears editor',DoubleEsc:'release and repress within 700ms escalates owned fixed diagnostic worker only; native held repeat is ignored',CtrlC:'interrupt foreground work or clear input',CtrlD:'exit empty editor, otherwise delete at cursor',UpDown:'W5 transcript scroll; engineering line mode uses history',CtrlUpDown:'W5 session-only allowlisted read-command history',CtrlHomeEnd:'W5 transcript oldest/latest',Tab:'W5 canonical command picker; selection inserts draft without executing',CtrlR:'reverse history search, Enter accepts, Esc restores draft',CtrlL:'clear visible display; terminal owns scrollback',CtrlLeftRight:'word navigation',HomeEnd:'line start/end',Paste:'Native Ctrl+V/right-click and multiline bursts remain drafts; 8192-byte maximum'},mutations:'Interactive bounded synthetic service actions require explicit private session. Owner actions require distinct confirmation. Read-only agents, MCP, Plugins, and Tools use existing Core GET routes and are projected as bounded summaries. They read the run-owned isolated Core host on 127.0.0.1:29623 using the private session console credential (START_DAMAR_CORE.ps1), or DAMAR_CORE_URL/DAMAR_TOKEN when explicitly set; a missing credential reports authorization unavailable. Skills and active orchestration are UNAVAILABLE without a verified Core contract. Live inference remains disabled; product gates incomplete.'};
- if(command==='session'){const s=session(directory);return {endpoint,authority:s.descriptor.authority,credentials:'not displayed',historyPersistence:false};}
+  if(command==='help')return {support:(({issues,discussions,license})=>({issues,discussions,license}))(require('../control/support-links.js')),quickStart:['discuss <topic>  - the Pandawa team debates it; DAMAR gives a decision (team: who uses which model)','delegate janaka: task; sadewa: task  - parallel subtasks, DAMAR merges','sessions  - open a saved session (damar resume <id> from the shell)','exit  - save this session and leave; local work in progress is stopped, Core sub-agent runs keep their own state','status  - is Core online?','settings  - control center (provider, model, theme, safety)','connect  - connect a provider of your choice (OpenAI, OpenRouter, Ollama, any OpenAI-compatible endpoint)','model  - choose a model from the active provider','subagent run sadewa <task>  - delegate to a Pandawa specialist (asks your approval)','usage  - session tokens from Core receipts','help <command>  - details for one command; Tab browses all commands'],version:'cli-pre-acceptance-0.9',candidateCloseReady:false,commands,canonicalCommands:registry.entries.map(e=>e.name+'  '+e.usage+'  ['+e.kind+'; '+e.authorization+']'),compatibilityAliases:registry.aliases,unavailableCapabilities:registry.unavailable,interactiveAppearanceCommands:appearance.definitions,appearanceAliases:appearance.aliases,appearancePersistence:'Theme/banner persist only within an explicit private session profile; sidebar/details remain session-only. Original personal configuration is never imported.',interactiveServiceCommands:definitions,keymap:{Enter:'submit draft',CtrlJ:'insert newline',Esc:'interrupt foreground work; dismiss Owner confirmation or search; idle clears editor',DoubleEsc:'release and repress within 700ms escalates owned fixed diagnostic worker only; native held repeat is ignored',CtrlC:'interrupt foreground work or clear input',CtrlD:'exit empty editor, otherwise delete at cursor',UpDown:'W5 transcript scroll; engineering line mode uses history',CtrlUpDown:'W5 session-only allowlisted read-command history',CtrlHomeEnd:'W5 transcript oldest/latest',Tab:'W5 canonical command picker; selection inserts draft without executing',CtrlR:'reverse history search, Enter accepts, Esc restores draft',CtrlL:'clear visible display; terminal owns scrollback',CtrlLeftRight:'word navigation',HomeEnd:'line start/end',Paste:'Native Ctrl+V/right-click and multiline bursts remain drafts; 8192-byte maximum'},mutations:'Interactive bounded synthetic service actions require explicit private session. Owner actions require distinct confirmation. Read-only agents, MCP, Plugins, Tools, Skills, Safety, Memory, and Context use Core GET routes and are projected as bounded summaries. Live Core reads use the console credential from the Damar data directory (core-tokens.json); legacy private sessions read the run-owned isolated Core host on 127.0.0.1:29623 (START_DAMAR_CORE.ps1), or DAMAR_CORE_URL/DAMAR_TOKEN when explicitly set; a missing credential reports authorization unavailable. Legacy /api/r6 plan, approve and execute, provider allow/rename/revoke and team editing are UNAVAILABLE on live Core (use DAMAR Control); live inference remains governed by Core model grants; product gates incomplete.'};
+ if(command==='session'){
+   const c=client||clientFor(directory);
+   if(isLiveClient(c)){
+    const r=await c.r9('/api/r9/sessions',{signal});
+    if(!r.ok)throw Error('SERVICE_DENIED_HTTP_'+r.status);
+    const d=r.body?.data||{};
+    if(!Array.isArray(d.sessions))throw Error('UNRECOGNIZED_READBACK');
+    const rows=d.sessions.slice(0,50).map(row=>({
+     sessionId:safeText(row?.sessionId,64),title:safeText(row?.title,80),provider:safeText(row?.provider,32),model:safeText(row?.model,128),
+     surface:safeText(row?.surface,24),messages:safeCount(row?.messages),subagentRuns:safeCount(row?.subagentRuns),
+     archived:row?.archived===true,attached:row?.attached===true,closed:row?.closed===true,
+     createdAt:safeCount(row?.createdAt),updatedAt:safeCount(row?.updatedAt),
+     tokens:row?.tokens&&typeof row.tokens==='object'?{input:safeCount(row.tokens.input),output:safeCount(row.tokens.output),total:safeCount(row.tokens.total),complete:row.tokens.complete===true}:null,
+     unresolvedOperations:Array.isArray(row?.unresolvedOperations)?row.unresolvedOperations.length:safeCount(row?.unresolvedOperations)
+    }));
+    return {endpoint,authority:'Core session ledger (live readback)',mode:'live-core',activeSessionId:safeText(d.activeSessionId,64),
+     ledger:{corruptLines:Array.isArray(d.ledger?.corruptLines)?d.ledger.corruptLines.length:null,tornTail:d.ledger?.tornTail===true},
+     total:safeCount(d.sessions.length),sessions:rows,credentials:'not displayed',historyPersistence:true};
+   }
+   const s=session(directory);return {endpoint,authority:s.descriptor.authority,credentials:'not displayed',historyPersistence:false};
+ }
  if(command==='doctor')return {endpoint,node:process.version,terminal:!!process.stdin.isTTY,pythonBridge:'inherited, not validated in this engineering shell',service:await run('status',{directory,signal,client})};
  if(command==='status'){
-   const c=client||new ServiceClient(directory?{sessionDirectory:directory,intentDirectory:path.join(directory,'cli-intents')}:{});
+   const c=client||clientFor(directory);
    const life=await c.r9('/api/r9/lifecycle',{signal});
    if(!life.ok)throw Error('SERVICE_DENIED_HTTP_'+life.status);
    const d=life.body?.data||{};
    let provider=null,model=null;
    try{const pr=await c.r9('/api/r9/provider',{signal});provider=pr.body?.data?.active||null;model=pr.body?.data?.model||null;}catch{}
-   return {endpoint,connection:(d.state||d.lifecycle)==='READY'?'online':'offline',lifecycle:d.state||d.lifecycle||null,corePort:d.corePort||29623,startedAt:d.startedAt||null,outstanding:d.outstanding||null,provider,model,supervisor:'ON'};
+   let supervisor='NOT_REPORTED';
+   if(isLiveClient(c)){try{const sr=await c.r9('/api/v1/console/safety',{signal});if(sr.ok&&typeof sr.body?.data?.stopped==='boolean')supervisor=sr.body.data.stopped?'STOPPED':'NOT_REPORTED';}catch{}}
+   const lifecycle=typeof d.state==='string'?d.state:(d.state?.state||d.lifecycle||null);
+   return {endpoint,connection:lifecycle==='READY'?'online':'offline',lifecycle:d.state||d.lifecycle||null,corePort:d.corePort||29623,startedAt:d.startedAt||null,outstanding:d.outstanding||null,provider,model,supervisor};
  }
   // Model metadata comes from the Owner's own connections (model list); there is no built-in gateway catalog.
   if(command==='catalog')return {notice:'Model metadata comes from your own provider connections.',next:'model list [provider-id]'};
+ if(command==='jobs'||command==='supervisor'){
+   const c=client||clientFor(directory);
+   if(isLiveClient(c)){
+    if(command==='jobs'){
+     const r=await c.r9('/api/r9/lifecycle',{signal});
+     if(!r.ok)throw Error('SERVICE_DENIED_HTTP_'+r.status);
+     const o=r.body?.data?.outstanding;
+     if(!o||typeof o!=='object')throw Error('UNRECOGNIZED_READBACK');
+     return {outstanding:{activeJobs:safeCount(o.activeJobs),activePandawaRuns:safeCount(o.activePandawaRuns),activeTurns:safeCount(o.activeTurns),pendingPermissions:safeCount(o.pendingPermissions),queuedPandawaRuns:safeCount(o.queuedPandawaRuns),jobStateAvailable:o.jobStateAvailable===true},
+      jobListAvailable:false,authority:'Core lifecycle outstanding counts (read-only)',note:'Live Core does not expose /api/r6 job or plan lists.'};
+    }
+    const r=await c.r9('/api/v1/console/safety',{signal});
+    if(!r.ok)throw Error('SERVICE_DENIED_HTTP_'+r.status);
+    const d=r.body?.data||{};
+    if(typeof d.stopped!=='boolean')throw Error('UNRECOGNIZED_READBACK');
+    return {supervisor:'NOT_REPORTED',stopped:d.stopped,autonomy:safeText(d.autonomy,40),verdict:safeText(d.verdict,64),
+     authority:'Core readback only; no supervisor mutation dispatched',source:'GET /api/v1/console/safety'};
+   }
+ }
   const route=command==='jobs'?'/api/r6/state':command==='supervisor'?'/api/r7/supervisor/status':'/api/r7r3/overview';
  const headers={accept:'application/json'};
  if(command==='jobs'){session(directory);const credentials=JSON.parse(fs.readFileSync(path.join(directory,'credentials.json'),'utf8'));headers.authorization='Bearer '+credentials.requester;}
@@ -89,9 +141,22 @@ async function run(command,{directory,signal,usage,client,language}={}){
  return body;
 }
 async function main(args=process.argv.slice(2),{prototype=false}={}){
- let {directory,command:oneShot,profile,verb,resumeId}=parseArguments(args);
+ let {directory,command:oneShot,serviceCommand,profile,verb,resumeId}=parseArguments(args);
  const explicitDirectory=directory;
- if(oneShot){console.log(JSON.stringify(await run(oneShot,{directory}),null,2));return;}
+ if(oneShot||serviceCommand){
+  if(serviceCommand){
+   const client=clientFor(directory);
+   const coreClient=new CoreReadClient({sessionDirectory:directory,dataDirectory:client.dataDirectory});
+   const engine=new CommandEngine(client,{coreClient});
+   const result=await engine.dispatch(serviceCommand,{confirmOwner:async()=>false});
+   console.log(JSON.stringify(result,null,2));
+   if(result&&['REJECTED','OUTCOME_UNKNOWN','OUTCOME_UNKNOWN_HELD'].includes(result.state))process.exitCode=1;
+   return;
+  }
+  const result=await run(oneShot,{directory,...(oneShot==='usage'?{}:{client:clientFor(directory)})});
+  console.log(JSON.stringify(result,null,2));
+  return;
+ }
  // The profile remembers the last private Core data directory, so `damar resume <id>` and `damar sessions` need no flags.
  let stored={};if(profile){try{stored=new (require('./ui-settings.cjs').UISettings)(profile).load();}catch{}}
  if(!directory && process.env.DAMAR_DATA_ROOT){
@@ -121,7 +186,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
  }
  if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error('INTERACTIVE_TTY_REQUIRED');
     let state='IDLE',active=null,worker=null,ownerPrompt=null,restartRequested=false,restartSessionId=null;const usage=new SessionUsage(),hud=hudState.createHud();
-   const coreClient=new CoreReadClient({sessionDirectory:directory});
+   const coreClient=new CoreReadClient({sessionDirectory:directory,dataDirectory:client.dataDirectory});
    const engine=new CommandEngine(client,{coreClient});
   const coreReadEngine=new CommandEngine(null,{coreClient});
     const rl=prototype?new (require('./w5-input.cjs').W5Input)({nativeInput:process.platform==='win32'}):new TerminalInput();
@@ -306,7 +371,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
    });});
  prompt();
 }
-function safeError(error){return typeof error?.message==='string'&&/^[A-Z][A-Z0-9_]{0,95}$/.test(error.message)?error.message:'CLI_FAILED: check runtime and private session; diagnostic details suppressed';}
+function safeError(error){const message=typeof error?.message==='string'?error.message:'';if(/^[A-Z][A-Z0-9_]{0,95}$/.test(message)||/^[A-Z][A-Z0-9_]{0,95}: [A-Za-z0-9 _-]{1,80}$/.test(message))return message;return 'CLI_FAILED: check runtime and private session; diagnostic details suppressed';}
 // Beginner-facing recovery: a next step for common errors and closest-command suggestions. Text only.
 const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This action needs its explicit private session. For the normal CLI, ensure live Core is running at 127.0.0.1:29623 (start it with START_DAMAR_CORE.ps1) and retry.',
  INTERACTIVE_TTY_REQUIRED:'Run damar in an interactive terminal. Non-interactive commands: damar status, damar skills, damar doctor, damar chat <text>.',
@@ -314,10 +379,19 @@ const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This action needs 
  SESSION_ATTACHED_ELSEWHERE:'Another terminal holds this session. Close it before retrying.',
   SERVICE_RESPONSE_UNAVAILABLE:'Core did not answer. Ensure live Core is running at 127.0.0.1:29623 before repeating work.',RUNTIME_OFFLINE:'Core is offline. Ensure the live Core is running at 127.0.0.1:29623, then retry.',LIVE_CORE_CREDENTIAL_UNAVAILABLE:'Live Core credentials are unavailable in the Damar data directory. Core may be stopped or this CLI is using the wrong data directory.',INVALID_LIVE_CORE_CREDENTIAL:'Live Core credentials are invalid. No request was sent.',
  OWNER_CONFIRMATION_CANCELLED:'Nothing was changed.',TURN_STREAM_LOST:'Core stopped answering this turn. It may still be running in Core: type /continue once Core is reachable, or `damar resume` after a restart. Nothing was run twice.',TURN_LOST:'Core no longer knows this turn (its records were not found). Nothing was run twice.',CORE_CATALOG_LIST_ONLY:'Use the listed form, e.g. tools list, safety status, memory stats, context status.',
- SUBAGENT_USAGE:'Usage: subagent run <puntadewa|werkudara|janaka|nakula|sadewa> <task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
- PROVIDER_USAGE:'Usage: provider status | provider use <provider-id> [model-id] | provider allow <provider-id> [days] | provider rename <provider-id> <label> | provider remove <provider-id>',CONNECT_USAGE:'Usage: connect | connect <name-or-preset> [base-url] [--key-env VARIABLE]  (e.g. connect openai --key-env OPENAI_API_KEY, connect ollama)',
+ SUBAGENT_USAGE:'Usage: subagent run <puntadewa|werkudara|janaka|nakula|sadewa|council> <task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
+ PROVIDER_USAGE:'Usage: provider status | provider use <provider-id> [model-id] | provider remove <provider-id> | legacy private session only: provider allow <provider-id> [days] | provider rename <provider-id> <label>',CONNECT_USAGE:'Usage: connect | connect <name-or-preset> [base-url] [--key-env VARIABLE]  (e.g. connect openai --key-env OPENAI_API_KEY, connect ollama)',
  MODEL_USAGE:'Usage: model | model list [provider-id] | model pick [provider-id] | model use <model-id>',SYNTHETIC_TEXT_REQUIRED:'Add a short task text (no control characters, max 2000 characters).',
- PLAN_ID_AND_VERSION_REQUIRED:'Usage: <command> <plan-id> <version>. See plan ids with: jobs',LIVE_SESSION_APPROVAL_REQUIRED:'Approve the plan first in this CLI: approve <plan-id> <version>.'});
+ PLAN_ID_AND_VERSION_REQUIRED:'Usage: <command> <plan-id> <version>. See plan ids with: jobs',LIVE_SESSION_APPROVAL_REQUIRED:'Approve the plan first in this CLI: approve <plan-id> <version>.',
+ PLAN_COMMAND_UNAVAILABLE_ON_LIVE_CORE:'Live Core has no /api/r6 plan workflow. Plan, approve and execute are unavailable on live Core; nothing was sent.',
+ CONNECT_INPUT_INVALID:'Connect needs a valid provider id, base URL and API key. Remote providers require https://; plain http:// is only for 127.0.0.1, localhost or [::1].',
+ CONNECT_PROVIDER_INVALID:'Connection names use lowercase letters, digits and single dashes (max 32), e.g. my-router.',
+ PROVIDER_REQUIRED:'Choose a provider id, e.g. provider use 9router omop/model.',
+ MODEL_INVALID:'The model id is empty or contains characters Core does not accept (max 200 characters).',
+ PROVIDER_ALLOW_UNAVAILABLE_ON_LIVE_CORE:'Live Core has no CLI model-grant POST route. Manage grants in DAMAR Control > Providers > Grant. Nothing was changed.',
+ PROVIDER_RENAME_UNAVAILABLE_ON_LIVE_CORE:'Live Core has no provider rename route. Nothing was changed.',
+ PROVIDER_REVOKE_UNAVAILABLE_ON_LIVE_CORE:'Live Core revoke would delete the whole provider record; use DAMAR Control > Providers instead. Nothing was changed.',
+ PROVIDER_NOT_FOUND_IN_REGISTRY:'Core reported that no provider record matched that id; nothing was removed.'});
 function suggest(word){
  const names=[...new Set([...Object.keys(commands),...Object.keys(definitions),...Object.keys(appearance.definitions),...Object.keys(registry.aliases)])];
  const dist=(a,b)=>{const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length];};

@@ -30,6 +30,7 @@ pub(crate) mod continual;
 pub(super) mod cli;
 mod editor;
 mod graph;
+mod honeypot;
 mod hostgraph;
 mod instinct;
 mod intent;
@@ -37,6 +38,7 @@ pub(super) mod host;
 mod meme;
 mod pack;
 mod proc;
+mod redteam;
 mod remote;
 mod rhythm;
 mod sense;
@@ -119,9 +121,12 @@ pub(crate) fn action_observational(a: &Value) -> bool {
         "simbion.wire" => op == "status",
         "simbion.pack" => op == "list",
         "simbion.skill" => op == "list",
-        "simbion.twin" => matches!(op, "status" | "list" | "diff"),
+        "simbion.twin" => matches!(op, "status" | "list" | "diff" | "replay" | "drift"),
+        "simbion.companion" => op == "status",
         "simbion.instinct" => op != "reset",
         "simbion.undo" => op == "list",
+        "simbion.redteam" => matches!(op, "status" | "report" | "list" | "checks"),
+        "simbion.honeypot" => matches!(op, "status" | "events" | "list"),
         "simbion.intent" => op == "compile",
         "simbion.act" => a["dry_run"].as_bool() == Some(true),
         _ => false,
@@ -359,6 +364,11 @@ pub(crate) fn bootstrap() -> Value {
     json!(steps)
 }
 
+/// Compact 24h drift summary for Presence and Companion.
+pub(crate) fn presence_drift() -> Option<Value> {
+    twin::presence_drift()
+}
+
 /// `simbion.health`: one read-only view of every host organ.
 pub(crate) fn self_check() -> Value {
     let session = state().ok();
@@ -370,7 +380,7 @@ pub(crate) fn self_check() -> Value {
         "attach": attach::status(),
         "workers": workers::list(),
         "sense": sense::status_value(),
-        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health"],
+        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health","intent","pack","skill","twin","instinct","undo","redteam","honeypot","companion"],
     })
 }
 
@@ -622,6 +632,9 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         "simbion.twin" => return twin::control(a),
         "simbion.instinct" => return instinct::control(a),
         "simbion.undo" => return undo::control(a),
+        "simbion.redteam" => return redteam::control(a),
+        "simbion.honeypot" => return honeypot::control(a),
+        "simbion.companion" => return crate::companion::control(a),
         "simbion.health" => return Ok(self_check()),
         _ => {}
     }

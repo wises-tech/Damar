@@ -26,6 +26,7 @@ pub fn cmd_new<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
 }
 mod dnoi;
 mod self_model;
+mod companion;
 mod simbion;
 mod media_receipt;
 #[cfg(test)]
@@ -167,6 +168,8 @@ pub struct PresenceView {
     pub media: Option<serde_json::Value>,
     pub provider: PresenceProvider,
     pub pc_activity: Option<serde_json::Value>,
+    /// Rolling host drift summary from Simbion's twin (24h window).
+    pub drift: Option<serde_json::Value>,
     pub permission: Option<serde_json::Value>,
     pub approval_history: Vec<serde_json::Value>,
     pub ui_action: Option<serde_json::Value>,
@@ -2121,6 +2124,7 @@ pub fn presence_message() -> PresenceMessage {
                 PresenceProvider { connected: ps.connected, label: ps.label, model: ps.model }
             },
             pc_activity: None,
+            drift: simbion::presence_drift(),
             permission: pending_permission(),
             approval_history: approval_history_snapshot(),
             ui_action: pending_ui_action_value(),
@@ -3795,6 +3799,144 @@ fn automations_value() -> serde_json::Value {
     })
 }
 
+
+// ---------- DCD daemon supervision + posture binding ----------
+// The DCD detection engine lives exactly once, composed in the Node
+// daemon (src/cyber via riProductionComposition). Rust Core supervises
+// that daemon like the organ sidecar (spawn if absent, kill-job so it
+// dies with Damar, watchdog revival) and reads its posture projection
+// over loopback with the install credential, the same pattern the old
+// JS binding used (apps/desktop/src/core-host/cyber.cjs). The token is
+// read server-side on every call, sent only to a loopback listener
+// proven to be a Damar daemon, and never returned or logged. Every
+// failure degrades to an honest unavailable reason; nothing is
+// invented when the daemon cannot be reached.
+fn dcd_env_value(root: &Path, key: &str) -> Option<String> {
+    let raw = fs::read_to_string(root.join(".env")).ok()?;
+    for line in raw.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix(key) else { continue };
+        let Some(v) = rest.trim_start().strip_prefix('=') else { continue };
+        let mut v = v.trim();
+        if v.len() >= 2 && ((v.starts_with('"') && v.ends_with('"')) || (v.starts_with('\'') && v.ends_with('\''))) {
+            v = &v[1..v.len() - 1];
+        }
+        if !v.is_empty() && v.len() <= 512 && !v.chars().any(|c| c.is_whitespace()) {
+            return Some(v.to_string());
+        }
+        return None;
+    }
+    None
+}
+fn dcd_daemon_port(root: &Path) -> u16 {
+    if let Ok(u) = std::env::var("DAMAR_CYBER_DAEMON_URL") {
+        if let Some(port) = u.rsplit(':').next().and_then(|t| t.trim_end_matches('/').parse::<u16>().ok()) {
+            if u.contains("127.0.0.1") || u.contains("localhost") { return port; }
+        }
+    }
+    dcd_env_value(root, "PORT").and_then(|v| v.parse::<u16>().ok()).filter(|p| *p > 0).unwrap_or(3000)
+}
+fn dcd_is_damar_daemon(port: u16) -> bool {
+    // Identity check BEFORE the token is sent: the daemon public root
+    // answers {success:true,message:'Welcome to Damar',data:{status:'online'}}.
+    let Ok(resp) = ureq::get(&format!("http://127.0.0.1:{port}/"))
+        .set("accept", "application/json")
+        .timeout(Duration::from_millis(2500)).call() else { return false };
+    let Ok(body) = resp.into_json::<serde_json::Value>() else { return false };
+    body["success"] == true && body["message"] == "Welcome to Damar" && body["data"]["status"] == "online"
+}
+fn dcd_daemon_slot() -> &'static Mutex<Option<std::process::Child>> {
+    static C: OnceLock<Mutex<Option<std::process::Child>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+fn dcd_daemon_started() -> &'static Mutex<Option<std::time::Instant>> {
+    static C: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+pub fn ensure_dcd_daemon() -> serde_json::Value {
+    let root = repo_root();
+    let port = dcd_daemon_port(&root);
+    if port_open(port) {
+        return serde_json::json!({"running": true, "port": port, "source": "daemon DCD loopback"});
+    }
+    if let Ok(mut slot) = dcd_daemon_slot().lock() {
+        let alive = slot.as_mut().map(|c| c.try_wait().ok().flatten().is_none()).unwrap_or(false);
+        if !alive {
+            let script = root.join("src/server.js");
+            if !script.is_file() {
+                return serde_json::json!({"running": false, "port": port, "reason": "DCD_DAEMON_SCRIPT_MISSING"});
+            }
+            let node = std::env::var("DAMAR_NODE").unwrap_or_else(|_| "node".into());
+            let log_path = data_dir().join("dcd-daemon.log");
+            let _ = fs::create_dir_all(data_dir());
+            let stdout = fs::OpenOptions::new().create(true).append(true).open(&log_path)
+                .map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null());
+            let stderr = fs::OpenOptions::new().create(true).append(true).open(&log_path)
+                .map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null());
+            match cmd_new(&node)
+                .arg("--use-system-ca").arg(&script)
+                .current_dir(&root)
+                .env("HOST", "127.0.0.1")
+                .env("PORT", port.to_string())
+                .stdout(stdout).stderr(stderr)
+                .spawn()
+            {
+                Ok(child) => {
+                    assign_sidecar_to_kill_job(&child);
+                    *slot = Some(child);
+                    if let Ok(mut started) = dcd_daemon_started().lock() {
+                        *started = Some(std::time::Instant::now());
+                    }
+                }
+                Err(e) => return serde_json::json!({"running": false, "port": port,
+                    "reason": format!("DCD_DAEMON_SPAWN_FAILED: {e}")}),
+            }
+        }
+    }
+    let up = port_open(port);
+    serde_json::json!({"running": up, "port": port,
+        "reason": if up { serde_json::Value::Null } else { serde_json::json!("DCD_DAEMON_STARTING") },
+        "source": "daemon DCD loopback"})
+}
+fn dcd_daemon_posture() -> serde_json::Value {
+    let root = repo_root();
+    let port = dcd_daemon_port(&root);
+    let unavailable = |reason: &str| serde_json::json!({
+        "available": false, "daemonReachable": false, "reason": reason,
+        "engine": "dcd", "counts": {"total": 0, "active": 0, "byState": {}},
+        "openIncidents": 0, "incidents": [], "source": "daemon DCD loopback"});
+    let Some(token) = dcd_env_value(&root, "DAMAR_TOKEN") else {
+        return unavailable("KREDENSIAL_TIDAK_TERSEDIA");
+    };
+    if !dcd_is_damar_daemon(port) {
+        let _ = ensure_dcd_daemon();
+        return unavailable("PROYEKSI_BELUM_AKTIF");
+    }
+    let resp = ureq::get(&format!("http://127.0.0.1:{port}/api/ui/cyber/posture"))
+        .set("accept", "application/json")
+        .set("authorization", &format!("Bearer {token}"))
+        .timeout(Duration::from_millis(4000)).call();
+    let resp = match resp {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => return unavailable("PROYEKSI_BELUM_AKTIF"),
+        Err(ureq::Error::Status(_, _)) => return unavailable("DAEMON_MENOLAK"),
+        Err(_) => return unavailable("DAEMON_TIDAK_TERJANGKAU"),
+    };
+    let Ok(body) = resp.into_json::<serde_json::Value>() else {
+        return unavailable("PROYEKSI_TIDAK_VALID");
+    };
+    let data = &body["data"];
+    if !data.is_object() { return unavailable("PROYEKSI_TIDAK_VALID"); }
+    let mut out = data.clone();
+    out["available"] = serde_json::json!(true);
+    out["daemonReachable"] = serde_json::json!(true);
+    out["source"] = serde_json::json!("daemon");
+    out["openIncidents"] = data["counts"]["active"].clone();
+    if out["posture"].is_null() { out["posture"] = serde_json::json!("NOMINAL"); }
+    if out["status"].is_null() { out["status"] = serde_json::json!("MONITORING"); }
+    out
+}
+
 fn cyber_value() -> serde_json::Value {
     static CACHE: OnceLock<Mutex<Option<(std::time::Instant, serde_json::Value)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
@@ -3811,8 +3953,9 @@ fn cyber_value() -> serde_json::Value {
         "summary": format!("Listener {} pada {}", f["port"], f["address"]),
         "severity": "WARN", "at": patrol["checkedAtMs"]
     })).collect();
+    let dcd = dcd_daemon_posture();
     let value = serde_json::json!({
-        "available": true, "modePatroli": if werkudara_patrol_enabled() {"berkala"} else {"nonaktif"},
+        "available": true, "generatedAt": now_ms(), "dcd": dcd, "modePatroli": if werkudara_patrol_enabled() {"berkala"} else {"nonaktif"},
         "patrolEnabled": werkudara_patrol_enabled(),
         "patrolStatus": werkudara_patrol_status(),
         "jadwalPatroli": {"sistemMenit": 15, "jaringanMenit": 15},
@@ -15629,8 +15772,11 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                                 } else {
                                     format!("Belum terbukti tampil: acknowledgement Mata Dewa tidak cocok untuk {}.", p["name"].as_str().unwrap_or(place))
                                 }
-                            } else if place.is_empty(){"Data Mata Dewa sudah diambil dan organ Mata Dewa dibuka di Damar.".to_string()}
-                            else{format!("Data Mata Dewa untuk {place} sudah diambil dan organ Mata Dewa dibuka di Damar.")}
+                            } else {
+                                // Query data (petir, cuaca, gempa, dst) dijawab
+                                // dari hasil tool asli: nilai, sumber, waktu.
+                                local_reason::render(std::slice::from_ref(item))
+                            }
                         }
                         _=>format!("Tindakan {name} sudah dijalankan."),
                     };
@@ -16048,6 +16194,7 @@ fn spawn_watchdog() {
     thread::spawn(|| loop {
         thread::sleep(Duration::from_secs(60));
         let _ = ensure_organ_sidecar();
+        let _ = ensure_dcd_daemon();
     });
 }
 fn watchdog_status() -> serde_json::Value {

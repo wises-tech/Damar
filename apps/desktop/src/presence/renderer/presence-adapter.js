@@ -9,7 +9,7 @@
   const island = () => window.__DAMAR_ISLAND__;
   const I18N = window.DAMAR_I18N, T = (k, ...a) => (I18N ? I18N.t(k, ...a) : k);
   const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let config = null, lastSeq = -1, lastCapSeq = -1, lastUiActionId = '', ticker = null;
+  let config = null, lastSeq = -1, lastCapSeq = -1, lastUiActionId = '', ticker = null, lastDriftKey = '';
 
   const style = document.createElement('style');
   style.textContent = `
@@ -179,6 +179,12 @@
     window.dispatchEvent(new CustomEvent('damar-presence-media', { detail: view.media || null }));
     window.dispatchEvent(new CustomEvent('damar-presence-provider', { detail: view.provider || null }));
     window.dispatchEvent(new CustomEvent('damar-presence-behavior', { detail: { pcActivity: view.pcActivity || null } }));
+    const drift = view.drift || null;
+    const driftKey = drift ? JSON.stringify([drift.atMs, drift.changed, drift.level]) : '';
+    if (driftKey !== lastDriftKey) {
+      lastDriftKey = driftKey;
+      window.dispatchEvent(new CustomEvent('damar-presence-drift', { detail: drift }));
+    }
     if (view.lang) I18N?.setLang(view.lang);
     try {
       if (typeof canonicalAdapter !== 'undefined') canonicalAdapter.refresh().then(() => {

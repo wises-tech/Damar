@@ -221,7 +221,14 @@ function findEntry(entries, feedId, f, place, radiusKm, cfg) {
       const lat = Number(parts[0]), lon = Number(parts[1]);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const d = q.haversineKm(place.lat, place.lon, lat, lon);
-      if (!Number.isFinite(d) || d > MAX_GRID_DISTANCE_KM) continue;
+      // Petir adalah titik sambaran yang disaring ulang terhadap lokasi
+      // query, jadi cache radius 100 km di Jakarta sah menjawab Bogor
+      // (44 km) selama titik query masih di dalam radius cache itu.
+      const entryRadiusKm = Number(parts[2]);
+      const maxGridKm = feedId === 'lightning' && Number.isFinite(entryRadiusKm)
+        ? Math.max(MAX_GRID_DISTANCE_KM, entryRadiusKm)
+        : MAX_GRID_DISTANCE_KM;
+      if (!Number.isFinite(d) || d > maxGridKm) continue;
       if (!best || d < best.gridDistanceKm) best = { key, entry, gridDistanceKm: Math.round(d * 10) / 10 };
     }
     return best;

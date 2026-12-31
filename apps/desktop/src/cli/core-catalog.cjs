@@ -58,7 +58,13 @@ function project(namespace,body){
  }
  // Counts and states only: host names, database paths, URLs and personal rows are never projected.
  if(namespace==='safety'){
-  const d=body.data;if(typeof d.stopped!=='boolean'||typeof d.engaged!=='boolean'||!count(d.risk?.total)||!count(d.risk?.destructive)||!count(d.risk?.safe))throw Error('UNRECOGNIZED_CORE_CATALOG');
+  const d=body.data;
+  // Live Rust Core (/api/v1/console/safety) reports autonomy/stopped/verdict/findings/risk.destructive only.
+  if(typeof d.stopped==='boolean'&&Array.isArray(d.findings)&&d.engaged===undefined){
+   if(d.findings.length>1024||!count(d.risk?.destructive))throw Error('UNRECOGNIZED_CORE_CATALOG');
+   return {killSwitch:d.stopped?'STOPPED':'RUNNING',verdict:safeLabel(d.verdict)?d.verdict.trim():null,autonomy:safeLabel(d.autonomy)?d.autonomy.trim():null,findingsCount:d.findings.length,riskyFindings:d.findings.filter(f=>f?.risky===true).length,toolRisk:{destructive:d.risk.destructive},standingAuthorizations:null,cliApprovalPolicy:'default Deny; each mutation needs separate Owner confirmation; no session-wide grant'};
+  }
+  if(typeof d.stopped!=='boolean'||typeof d.engaged!=='boolean'||!count(d.risk?.total)||!count(d.risk?.destructive)||!count(d.risk?.safe))throw Error('UNRECOGNIZED_CORE_CATALOG');
   return {killSwitch:d.stopped?'STOPPED':'RUNNING',engaged:d.engaged,enforcement:d.policy?.enforcement?.enabled===true?'ENABLED':'DISABLED',standingAuthorizations:Object.keys(d.policy?.authorizations||{}).length,toolRisk:{total:d.risk.total,destructive:d.risk.destructive,safe:d.risk.safe},cliApprovalPolicy:'default Deny; each mutation needs separate Owner confirmation; no session-wide grant'};
  }
  if(namespace==='memory'){
@@ -73,13 +79,15 @@ function project(namespace,body){
  if(namespace==='skills'){
   const {total,counts,items}=body.data;
   if(!count(total)||!counts||!count(counts.owner)||!count(counts.builtin)||!count(counts.local)||!Array.isArray(items)||items.length>1000||total<items.length)throw Error('UNRECOGNIZED_CORE_CATALOG');
+  const origins=['builtin','local','profile','workspace'];
   const skills=items.map(row=>{
-   const origin=['builtin','local','profile','workspace'].includes(row?.origin)?row.origin:(row?.source==='builtin'||row?.source==='bundled'?'builtin':row?.source==='local'?'local':'builtin');
+   const source=typeof row?.source==='string'&&safeId(row.source)?row.source:null;
+   const origin=origins.includes(row?.origin)?row.origin:(source==='bundled'?'builtin':source&&origins.includes(source)?source:source||'builtin');
    const name=typeof row?.name==='string'?row.name.replace(/^'+|'+$/g,''):row?.name;
    if(!safeId(name)||typeof row.enabled!=='boolean')throw Error('UNRECOGNIZED_CORE_CATALOG');
    return {name,origin,enabled:row.enabled};
   });
-  return {total,counts:{owner:counts.owner,builtin:counts.builtin,local:counts.local},skills};
+  return {total,shown:skills.length,truncated:total>skills.length,counts:{owner:counts.owner,builtin:counts.builtin,local:counts.local,...(count(counts.disk)?{disk:counts.disk}:{})},skills};
  }
  throw Error('CORE_CATALOG_CONTRACT_ABSENT');
 }

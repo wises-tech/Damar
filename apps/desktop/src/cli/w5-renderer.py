@@ -219,7 +219,7 @@ def main():
                 described = {
                     "subagent run": (L("Jalankan sub-agent " + target + " pada provider aktif", "Start sub-agent " + target + " on the active provider"),
                                      L("satu run Core Pandawa", "one Core Pandawa run"),
-                                     L("Hanya provider offline fixture; provider live ditolak", "Offline fixture providers only; live providers are refused"), "Core Pandawa (agentHub)"),
+                                     L("Butuh persetujuan Owner; hasil dibaca dari Core", "Owner approval required; result comes from Core"), "Core Pandawa (agentHub)"),
                     "subagent cancel": (L("Batalkan run sub-agent " + target, "Cancel sub-agent run " + target), L("satu run Core Pandawa", "one Core Pandawa run"),
                                         L("Pembatalan dikonfirmasi lewat readback Core", "Cancellation is confirmed by Core readback"), "Core Pandawa (agentHub)"),
                     "provider use": (L("Ganti provider/model ke " + target, "Switch provider/model to " + target), L("pilihan provider Core dan profil privat", "Core provider selection and private profile"),
@@ -629,7 +629,7 @@ def main():
                 body.append(Text(L("build pra-penerimaan · NOT REVIEW READY", "pre-acceptance build · NOT REVIEW READY"), style=module.T_MUTED))
                 # Indonesian card labels are the approved design's own wording.
                 cards = [("/connect", "Setup AI URL & Key", True), ("/plan", L("Susun To-Do Plan", "Build a to-do plan"), True),
-                         ("/skills", L("belum tersedia", "not available yet"), False)]
+                         ("/skills", L("Katalog skill Core", "Skills from Core"), True)]
                 card_w = 22
                 tops, cmds, descs, bots = Text(""), Text(""), Text(""), Text("")
                 for position, (cmd, desc, available) in enumerate(cards):

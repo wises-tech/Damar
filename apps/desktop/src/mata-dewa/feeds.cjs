@@ -287,7 +287,7 @@ const FEEDS = Object.freeze({
   // (client id + secret) lights this layer up: the standard lightning access
   // serves the past 5 minutes via `closest`, radius capped at 100 km.
   lightning: {
-    label: 'Sambaran petir (Vaisala Xweather)', host: 'data.api.xweather.com', perArea: true, minRefreshSec: 60, defaultRefreshSec: 300, maxBytes: 1024 * 1024,
+    label: 'Sambaran petir (Vaisala Xweather)', host: 'data.api.xweather.com', perArea: true, minRefreshSec: 1800, defaultRefreshSec: 300, maxBytes: 1024 * 1024,
     credential: { fields: ['clientId', 'clientSecret'], signupUrl: 'https://www.xweather.com/' },
     attribution: 'Vaisala Xweather (lightning data: Vaisala GLD360 / NLDN)', license: 'Xweather terms of service (subscription)', commercial: 'per Xweather plan', limits: 'App key (client id + secret). Standard access: strikes of the past 5 minutes, radius up to 100 km, up to 1,000 strikes per query.',
     async load(a, _cfg, ctx) {

@@ -5582,8 +5582,11 @@ function createLightningDataFetcher(opts = {}) {
       if (!activeCreds) return;
       let okCount = 0;
       let primaryCenterOk = false;
-      for (let i = 0; i < centers.length; i++) {
-        const c = centers[i];
+      const roundCenters = centers.length > 1
+        ? [centers[queriesToday % centers.length]]
+        : centers;
+      for (let i = 0; i < roundCenters.length; i++) {
+        const c = roundCenters[i];
         const reqNow = nowFn();
         syncQuotaDay(reqNow);
         queriesToday += 1;
@@ -5605,7 +5608,7 @@ function createLightningDataFetcher(opts = {}) {
             }
           }
           okCount += 1;
-          if (i === 0) primaryCenterOk = true;
+          primaryCenterOk = true;
         } catch {
           // ignore individual center error; handled by okCount/stale flag
         }

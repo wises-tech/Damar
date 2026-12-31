@@ -759,6 +759,14 @@ pub(crate) fn spawn() {
                 if tick % 60 == 0 {
                     let _ = super::workers::supervise();
                 }
+                // Time machine: keep a rolling 24h of snapshots (every 10 min,
+                // 144 kept) and refresh the drift report every 5 min.
+                if tick % 600 == 0 {
+                    super::twin::scheduled_snapshot();
+                }
+                if tick % 300 == 0 {
+                    super::twin::scheduled_drift();
+                }
             }
             std::thread::sleep(Duration::from_millis(1000));
         }

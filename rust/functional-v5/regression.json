@@ -1,0 +1,69 @@
+{
+  "build": "07a74bc53c6e9762f162b216a5307715b080cf605daedb178c5d554c909b3cae",
+  "repeat_matches": [
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "inventory",
+    "scripts"
+  ],
+  "regression": [
+    {
+      "seed": 817041,
+      "passed": 22,
+      "total": 22,
+      "missing": 0,
+      "before_ece": 0.19010416666666666,
+      "after_ece": 0.017361111111111112
+    },
+    {
+      "seed": 817042,
+      "passed": 22,
+      "total": 22,
+      "missing": 0,
+      "before_ece": 0.1918402777777778,
+      "after_ece": 0.04600694444444445
+    },
+    {
+      "seed": 817043,
+      "passed": 22,
+      "total": 22,
+      "missing": 0,
+      "before_ece": 0.2508680555555556,
+      "after_ece": 0.06163194444444445
+    },
+    {
+      "seed": 817044,
+      "passed": 22,
+      "total": 22,
+      "missing": 0,
+      "before_ece": 0.2170138888888889,
+      "after_ece": 0.050347222222222224
+    },
+    {
+      "seed": 817045,
+      "passed": 22,
+      "total": 22,
+      "missing": 0,
+      "before_ece": 0.2230902777777778,
+      "after_ece": 0.046875
+    }
+  ],
+  "rust": {
+    "final": [
+      "test simbion::continual::body::tests::file_map_detects_changes_without_paths ... ok",
+      "test simbion::continual::mind::tests::profile_v3_focus_ablation_and_rescue ... ok",
+      "test simbion::continual::visual_probe::pilot_scale_distinguishes_weak_blank_from_line ... ok",
+      "test simbion::v2_tests::twin_snapshot_and_instinct_score_run ... ok",
+      "test result: ok. 425 passed; 0 failed; 14 ignored; 0 measured; 0 filtered out; finished in 31.53s"
+    ],
+    "serial": [
+      "test simbion::continual::body::tests::file_map_detects_changes_without_paths ... ok",
+      "test simbion::continual::mind::tests::profile_v3_focus_ablation_and_rescue ... ok",
+      "test simbion::continual::visual_probe::pilot_scale_distinguishes_weak_blank_from_line ... ok",
+      "test simbion::v2_tests::twin_snapshot_and_instinct_score_run ... ok",
+      "test result: ok. 425 passed; 0 failed; 14 ignored; 0 measured; 0 filtered out; finished in 78.49s"
+    ]
+  }
+}

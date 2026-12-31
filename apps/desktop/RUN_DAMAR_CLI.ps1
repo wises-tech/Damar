@@ -1,8 +1,9 @@
 # damar                    new session
 # damar resume [id]        session picker, or resume one session (full id or unique 8+ character prefix)
 # damar sessions           list saved sessions
+# -Command "<command>"    run one CLI command (e.g. -Command "status" or -Command "provider status") and exit
 # -Session <Core dir> selects the private Core data directory; the profile remembers the last one.
-param([Parameter(Position=0)][string]$Verb,[Parameter(Position=1)][string]$Target,[string]$Session,[Alias('Profile')][string]$UiProfile,[string]$CoreUrl)
+param([Parameter(Position=0)][string]$Verb,[Parameter(Position=1)][string]$Target,[string]$Command,[string]$Session,[Alias('Profile')][string]$UiProfile,[string]$CoreUrl)
 $ErrorActionPreference='Stop'
 # Live Core binding: data dir defaults to the installed Damar data root so the
 # TUI reads the persistent Core token and talks to Core 127.0.0.1:29623.
@@ -20,8 +21,11 @@ if (-not (Test-Path -LiteralPath $Node -PathType Leaf)) {
     }
 }
 $Entry=Join-Path $PSScriptRoot 'src\cli\w5-main.cjs'
-if ($Verb -and $Verb -notin @('resume','sessions')) { throw "Unknown command '$Verb'. Use: damar, damar resume [session-id], damar sessions." }
-if ($Target -and ($Verb -ne 'resume' -or $Target -notmatch '^(?:[A-Fa-f0-9]{8,64}|ctl-[0-9]{4,}|presence-rust)$')) { throw 'Invalid session id.' }
+if (-not $Command) {
+ if ($Verb -and $Verb -notin @('resume','sessions')) { throw "Unknown command '$Verb'. Use: damar, damar resume [session-id], damar sessions." }
+ if ($Target -and ($Verb -ne 'resume' -or $Target -notmatch '^(?:[A-Fa-f0-9]{8,64}|ctl-[0-9]{4,}|presence-rust)$')) { throw 'Invalid session id.' }
+}
+if ($Command -and ($Command.Contains('"') -or $Command -match '[\r\n]')) { throw 'Invalid command text.' }
 if (-not ('DamarCliConsoleMode' -as [type])) {
  Add-Type 'using System; using System.Runtime.InteropServices; public static class DamarCliConsoleMode { [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h,out uint mode); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h,uint mode); }'
 }
@@ -44,8 +48,9 @@ if ($Session) { $StartInfo.Arguments+=' --session "'+$Session.TrimEnd('\')+'"' }
 # Private cross-session profile: theme, banner and last provider/model (never credentials).
 if ($UiProfile) { New-Item -ItemType Directory -Force $UiProfile | Out-Null; $StartInfo.Arguments+=' --profile "'+$UiProfile.TrimEnd('\')+'"' }
 if ($CoreUrl) { $u=$null;if(-not [Uri]::TryCreate($CoreUrl,[UriKind]::Absolute,[ref]$u) -or $u.Scheme -ne 'http' -or $u.Host -ne '127.0.0.1' -or $u.AbsolutePath -ne '/' -or $u.Query -or $u.Fragment){throw 'Invalid loopback Core URL.'};$StartInfo.EnvironmentVariables['DAMAR_CORE_URL']=$u.GetLeftPart([UriPartial]::Authority) }
+if ($Command) { $StartInfo.Arguments+=' --command "'+$Command+'"' }
 $BaseArguments=$StartInfo.Arguments
-if ($Verb) { $StartInfo.Arguments+=' '+$Verb; if ($Target) { $StartInfo.Arguments+=' '+$Target.ToLowerInvariant() } }
+if (-not $Command -and $Verb) { $StartInfo.Arguments+=' '+$Verb; if ($Target) { $StartInfo.Arguments+=' '+$Target.ToLowerInvariant() } }
 try {
   do {
    $Child=[System.Diagnostics.Process]::Start($StartInfo)

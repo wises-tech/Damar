@@ -7,8 +7,8 @@ const definitions=Object.freeze({
   reconcile:'reconcile <operation-id>',pending:'pending',agents:'agents list',
   mcp:'mcp list',plugins:'plugins list',tools:'tools list',skills:'skills list',
   safety:'safety status',memory:'memory stats',context:'context status',
-  subagent:'subagent run <worker> <synthetic task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
- provider:'provider status | provider use <provider-id> [model-id] | provider allow <provider-id> [days] | provider rename <provider-id> <label> | provider remove <provider-id>',
+  subagent:'subagent run <worker|council> <synthetic task> | subagent list | subagent cancel <run-id> | subagent reconcile <request-id>',
+ provider:'provider status | provider use <provider-id> [model-id] | provider remove <provider-id> | legacy private session only: provider allow <provider-id> [days] | provider rename <provider-id> <label>',
  core:'core status | core restart',
   connect:'connect | connect <name-or-preset> [base-url] [--key-env VARIABLE]',
   model:'model | model list [provider-id] | model pick [provider-id] | model use <model-id>',
@@ -20,7 +20,7 @@ function isMutation(command){
  if(command&&typeof command==='object'){if(typeof command.mutating==='boolean')return command.mutating;command=command.action;}
  return Object.hasOwn(definitions,command)&&!readActions.includes(command);
 }
-const WORKERS='puntadewa|werkudara|janaka|nakula|sadewa';
+const WORKERS='puntadewa|werkudara|janaka|nakula|sadewa|council';
 function parseServiceCommand(line){
  const trimmed=line.trim().replace(/^\//,'');
  const match=/^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
@@ -31,8 +31,8 @@ function parseServiceCommand(line){
   if(text==='list')return {action,op:'list',mutating:false};
   const run=new RegExp('^run\\s+('+WORKERS+')\\s+([\\s\\S]+)$').exec(text);
   if(run){if(!run[2].trim()||run[2].length>2000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(run[2]))throw Error('SYNTHETIC_TEXT_REQUIRED');return {action,op:'run',worker:run[1],task:run[2],mutating:true};}
-  const cancel=/^cancel\s+(run_[a-f0-9]{32})$/.exec(text);if(cancel)return {action,op:'cancel',runId:cancel[1],mutating:true};
-  const rec=/^reconcile\s+(req_[a-f0-9]{32})$/.exec(text);if(rec)return {action,op:'reconcile',requestId:rec[1],mutating:false};
+  const cancel=/^cancel\s+((?:run_[a-f0-9]{32}|council-[0-9]{10,}|delegate-[0-9]{10,}))$/.exec(text);if(cancel)return {action,op:'cancel',runId:cancel[1],mutating:true};
+  const rec=/^reconcile\s+((?:req_[a-f0-9]{32}|council-[0-9]{10,}|delegate-[0-9]{10,}))$/.exec(text);if(rec)return {action,op:'reconcile',requestId:rec[1],mutating:false};
   throw Error('SUBAGENT_USAGE');
  }
  // Provider/model ids are validated for shape here; whether they exist is decided by Core's provider registry.
@@ -93,13 +93,15 @@ class CommandEngine{
     }
     if(!await confirmOwner({action:'core restart',change:'gracefully restart Core',scope:'same isolated Core session',risk:'Active work is preserved; restart is refused while jobs, turns, permissions, or Pandawa runs are outstanding'}))throw Error('OWNER_CONFIRMATION_CANCELLED');
     const r=await this.client.r9('/api/r9/lifecycle/restart',{method:'POST',role:'owner',body:{},signal});
-    if(!r.ok||r.body?.success!==true)throw Error(r.body?.error||'CORE_RESTART_REJECTED');
+    if(!r.ok||!(r.body?.success===true||r.body?.data?.restarting===true))throw Error(r.body?.error||'CORE_RESTART_REJECTED');
     return {state:'CORE_RESTART_ACCEPTED',restart:r.body.data};
    }
    if(action==='pending')return {pending:this.client.intents.list()};
     if(Object.hasOwn(CATALOG_ARG,action))return require('./core-catalog.cjs').readCatalog(this.coreClient,action,{signal});
   if(['subagent','provider','connect','model'].includes(action)){if(!this.client)throw Error('EXPLICIT_PRIVATE_SESSION_REQUIRED');return require('./subagents.cjs').dispatch(this.client,parsed,{signal,confirmOwner});}
   if(action==='reconcile')return this.client.reconcile(parsed.operationId,{signal});
+  // The live Rust Core has no /api/r6 plan workflow; refuse before any request or Owner prompt.
+  if(this.client&&this.client.dataDirectory&&!this.client.sessionDirectory)throw Error('PLAN_COMMAND_UNAVAILABLE_ON_LIVE_CORE');
   const role=['approve','revoke'].includes(action)?'owner':'requester';
   if(role==='owner'&&!await confirmOwner({action,planId:body.planId,version:body.version}))throw Error('OWNER_CONFIRMATION_CANCELLED');
   let request=body;

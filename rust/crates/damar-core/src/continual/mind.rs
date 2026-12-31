@@ -461,6 +461,36 @@ mod tests {
         .unwrap();
     }
     #[test]
+    fn profile_v3_focus_ablation_and_rescue() {
+        for domain in FIELDS {
+            let db = db();
+            let now = now_ms();
+            for i in 1..=6 {
+                insert(&db, domain, now - i, "pass");
+            }
+            let model = read_model(&db, now).unwrap();
+            let observer = json!({"affect":{"KHAWATIR":1.0}});
+            let mut slots = vec![];
+            let mut mind = integrate(&model, &observer, domain, &mut slots);
+            let forecast = mind["imagination"].clone();
+            assert_eq!(slots.len(), 1);
+            for (connected, expected) in [
+                (true, "verify_first"),
+                (false, "normal"),
+                (true, "verify_first"),
+            ] {
+                focus(&mut mind, if connected { &slots } else { &[] });
+                assert_eq!(mind["strategy"], expected, "{domain}");
+                assert_eq!(mind["imagination"], forecast);
+            }
+            let mut neutral_slots = vec![];
+            let mut neutral = integrate(&model, &json!({}), domain, &mut neutral_slots);
+            focus(&mut neutral, &neutral_slots);
+            assert_eq!(neutral["strategy"], "normal");
+            assert_eq!(read_model(&db, now).unwrap(), model);
+        }
+    }
+    #[test]
     fn history_is_bounded_and_simulation_is_not_memory() {
         let db = db();
         let now = now_ms();

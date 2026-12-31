@@ -108,3 +108,21 @@ Rencana integrasi:
   lazy-load di belakang idle.
 - Sprint C/F menyentuh host lain → butuh izin host-level eksplisit dari owner.
 - Sprint H (robotics/IoT) = hardware; tidak bisa diuji di mesin ini saja.
+
+---
+
+## 7. Status eksekusi
+
+| Sprint | Status | Bukti utama |
+|---|---|---|
+| S1 | selesai | `simbion.intent` (compile|run), `simbion.pack` (list|export|import); test `intent_compiles_dsl_and_runs_through_bus`, `pack_export_import_roundtrip` |
+| S1' | selesai | `presence/renderer/damar-iron.html` + `damar-iron.js`; Playwright `loaded:true hasWebGL:true canvas:true` |
+| S2 | selesai | `simbion.skill` (list|compile), `simbion.graph op=sql` read-only; test `skill_compiles_from_procedure`, `hostgraph_sql_is_read_only_and_returns_rows` |
+| S2' | selesai | damar-iron state machine `idle|listen|speak|think`, emosi `neutral|happy|angry|focus|curious`, lip-sync (`setAmplitude`/`attachAudio`), hook di `damar-island.js` saat voice aktif |
+| S3 | selesai | `simbion.twin` (status|snapshot|diff), `simbion.undo` (list|restore) + backup sebelum write di bus; test `twin_snapshot_and_instinct_score_run`, `undo_restores_previous_file_version` |
+| S4 | selesai | `simbion.instinct` (score|reset) baseline startup/network/apps/processes; test `twin_snapshot_and_instinct_score_run` |
+| S5 | selesai | `simbion.remote` (exec|add|remove|list|fleet|a2a.start|stop|status|call); test `remote_fleet_and_a2a_roundtrip` |
+| S6 | selesai | `simbion.redteam` (status|run|report|list|checks) self-red-team host + gate probes + laporan bergradasi; `simbion.honeypot` (status|start|stop|events|clear, loopback default, LAN wajib `confirm_lan`); test `redteam_report_is_grounded_and_persisted`, `honeypot_logs_connections` |
+| S7-S12 | belum | lanjut sesuai tabel sprint di atas |
+
+Test terakhir: `cargo +stable-x86_64-pc-windows-msvc test -p damar-core --target x86_64-pc-windows-msvc simbion::` -> 228 passed; 0 failed; 9 ignored.

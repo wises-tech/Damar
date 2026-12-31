@@ -27,9 +27,12 @@
       margin: 0;
       padding: 0;
       user-select: none;
-      -webkit-font-smoothing: antialiased;
+      -webkit-font-smoothing: auto;
+      text-rendering: optimizeLegibility;
     }
 
+    svg { shape-rendering: geometricPrecision; }
+    img { image-rendering: auto; }
     html, body {
       width: 100vw;
       height: 100vh;
@@ -204,16 +207,32 @@
 
     .solid-card.interactive-card:hover {
       transition-delay: 0s !important;
-      border-color: rgba(249, 228, 152, 0.5);
-      transform: translateY(-1px);
-      box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.14);
+      border-color: rgba(249, 228, 152, 0.72);
+      transform: translateY(-2px) scale(1.015);
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.96), 0 0 28px rgba(212, 175, 55, 0.28), inset 0 1px 0 rgba(249, 228, 152, 0.45);
     }
 
     /* Design pass 2026-11-28: the mouse spotlight (::before) and the gradient
        border mask (::after) are retired. One quiet border plus one soft shadow
        carries the card; the JS --mx/--my updates become harmless no-ops. */
-    .solid-card::before { display: none; }
-    .solid-card::after { display: none; }
+    .solid-card::before {
+      content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+      background: radial-gradient(340px circle at var(--mx) var(--my), rgba(249, 228, 152, 0.24), rgba(212, 175, 55, 0.09) 42%, transparent 72%);
+      opacity: 0; transition: opacity 0.25s ease;
+    }
+    .solid-card:hover::before { opacity: 1; }
+    .main-window::before {
+      content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(212, 175, 55, 0.10), rgba(212, 175, 55, 0.03) 45%, transparent 70%);
+      opacity: 0; transition: opacity 0.4s ease;
+    }
+    .main-window:hover::before { opacity: 1; }
+    .solid-card::after {
+      content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+      background: linear-gradient(135deg, rgba(249, 228, 152, 0.65) 0%, rgba(212, 175, 55, 0.2) 28%, rgba(20, 20, 24, 0.2) 62%, rgba(179, 135, 40, 0.4) 100%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 2;
+    }
 
     .solid-card.interactive-card { cursor: pointer; }
     .solid-card.interactive-card.active-card {
@@ -222,6 +241,29 @@
       box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.18);
     }
 
+    body[data-presence-transition='active'] :is(.interactive-card, .main-window, .side-panel, .orb-wrapper) { will-change: transform, opacity; }
+    body.presence-wake-prep .workspace { opacity: 0 !important; visibility: hidden !important; transition: none !important; }
+    /* During native expand the WebView can paint one frame with the
+       small standby layout anchored top-left, flashing the dock orb
+       at the old small-window centre. Hide it until the morph opens
+       at the real orb position. */
+    body.presence-wake-prep .siri-orb-dock { opacity: 0 !important; transition: none !important; }
+    body[data-presence-transition='active'] #damarIsland { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+    body.presence-morph-prep .workspace, body.presence-morph-prep .workspace * { transition: none !important; }
+    body.presence-morph-from-orb .workspace {
+      transform-origin: var(--presence-morph-origin-x, 50%) var(--presence-morph-origin-y, 118%);
+      will-change: transform, opacity;
+    }
+    body.presence-morph-from-orb:not(.presence-morph-open) .workspace {
+      opacity: 0 !important;
+      transform: translateY(18px) scale(0.04) !important;
+      transition: none !important;
+    }
+    body.presence-morph-from-orb.presence-morph-open .workspace {
+      opacity: 1 !important;
+      transform: translateY(0) scale(1) !important;
+      transition: transform 0.62s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease !important;
+    }
     .side-panel {
       display: flex;
       flex-direction: column;
@@ -229,8 +271,8 @@
       transform-style: preserve-3d;
       transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     }
-    .side-panel.left { transform: perspective(1350px) rotateY(6deg); transform-origin: left center; }
-    .side-panel.right { transform: perspective(1350px) rotateY(-6deg); transform-origin: right center; }
+    .side-panel.left { transform: perspective(1350px) rotateY(11deg) translateZ(0); transform-origin: left center; backface-visibility: hidden; }
+    .side-panel.right { transform: perspective(1350px) rotateY(-11deg) translateZ(0); transform-origin: right center; backface-visibility: hidden; }
 
     .panel-header {
       height: 24px;
@@ -244,7 +286,7 @@
       gap: 8px;
       letter-spacing: 0.08em;
       padding: 0 4px;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
       transition: opacity 0.5s ease, transform 0.5s ease;
     }
     .panel-header.right-align { justify-content: flex-end; }
@@ -339,8 +381,8 @@
       justify-content: space-between;
       padding: clamp(16px, 2.2vh, 22px) clamp(20px, 2vw, 30px);
       position: relative;
-      background: radial-gradient(120% 90% at 50% 0%, rgba(212, 175, 55, 0.07), transparent 55%), linear-gradient(180deg, rgba(18, 17, 22, 0.88) 0%, rgba(10, 10, 13, 0.93) 58%, rgba(6, 6, 8, 0.97) 100%);
-      border: 1px solid rgba(212, 175, 55, 0.30);
+      background: radial-gradient(circle at 50% 38%, #1c160c 0%, #0d0b09 48%, #060608 100%);
+      border: 1px solid rgba(212, 175, 55, 0.38);
       box-shadow: inset 0 1px 0 rgba(249, 228, 152, 0.10);
       transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -479,10 +521,16 @@
     html.damar-reduced-motion body:not(.startup-pending) .side-panel.right .interactive-card:nth-child(5) { transition-delay: 0.20s !important; }
     html.damar-reduced-motion body:not(.startup-pending) .side-panel.left .interactive-card:nth-child(6),
     html.damar-reduced-motion body:not(.startup-pending) .side-panel.right .interactive-card:nth-child(6) { transition-delay: 0.25s !important; }
+    .side-panel.left .interactive-card:nth-child(7), .side-panel.right .interactive-card:nth-child(7) { transition-delay: 0.30s; }
+    html.damar-reduced-motion body:not(.startup-pending) .side-panel.left .interactive-card:nth-child(7),
+    html.damar-reduced-motion body:not(.startup-pending) .side-panel.right .interactive-card:nth-child(7) { transition-delay: 0.30s !important; }
 
     /* Retire the folded dashboard only after the fly-out. Opacity alone
        keeps animated SVGs and filtered layers alive in the small window. */
     body.siri-dock-active.orb-shell-collapsed:not([data-presence-transition]) .workspace { display:none; }
+    body:not(.computer-use-active) .siri-orb-dock {
+      transition: transform 0.52s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.42s ease !important;
+    }
     body.siri-dock-active .siri-orb-dock {
       opacity: 1;
       transform: translate(-50%, -50%) scale(1);
@@ -625,7 +673,7 @@
       display: block;
       border-radius: 50%;
       pointer-events: none;
-      background: transparent;
+      background: radial-gradient(circle at center, rgba(58,42,5,0.6) 0%, rgba(7,7,9,0) 70%);
       box-shadow: none;
       filter: none;
       transform: scale(var(--siri-voice-scale, 1));
@@ -742,7 +790,9 @@
       transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s ease;
     }
     .orb-wrapper:active { cursor: grabbing; }
-    #orbGlCanvas, #orbParticleCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #orbGlCanvas, #orbParticleCanvas { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; }
+    .orb-wrapper:has(#orbGlCanvas.gl-lost)::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(58,42,5,0.6) 0%, rgba(7,7,9,0) 70%); pointer-events: none; }
+    #orbGlCanvas.gl-lost, #siriGlCanvas.gl-lost { opacity: 0 !important; visibility: hidden !important; }
     #orbParticleCanvas { pointer-events: none; }
     @media (max-width: 2100px) {
       .workspace {
@@ -756,8 +806,8 @@
         gap: 18px;
       }
       .side-panel { min-width: 0; }
-      .side-panel.left { transform: perspective(1350px) rotateY(6deg); }
-      .side-panel.right { transform: perspective(1350px) rotateY(-6deg); }
+      .side-panel.left { transform: perspective(1350px) rotateY(11deg) translateZ(0); }
+      .side-panel.right { transform: perspective(1350px) rotateY(-11deg) translateZ(0); }
       .center-column { min-width: 0; }
       .main-window, .workspace.maximized-mode .main-window { max-width: min(820px, 100%); }
       .hologram-box { width: clamp(56px, 4.8vw, 76px); }
@@ -788,8 +838,11 @@
       font-family: var(--font-cinzel);
       font-size: clamp(22px, 2vw, 30px);
       font-weight: 700;
-      letter-spacing: 0.01em;
-      color: #f3ead3;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #d4af37 0%, #fff6d6 50%, #e5c158 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
       margin-bottom: 6px;
     }
     .greeting p { font-family: var(--font-body); font-size: clamp(11px, 0.9vw, 13.5px); font-weight: 400; color: #c8bfb0; letter-spacing: 0.01em; }
@@ -963,7 +1016,7 @@
     .input-bar { width: 94%; height: 48px; border-radius: 24px; background: #050507; border: 1px solid rgba(212, 175, 55, 0.35); display: flex; align-items: center; padding: 0 8px; box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.95); }
     .input-bar:focus-within { border-color: rgba(249, 228, 152, 0.78); box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.95); }
 
-    .mic-orb-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(249, 228, 152, 0.85); background: radial-gradient(circle at 50% 35%, rgba(249, 228, 152, 0.75), rgba(179, 135, 40, 0.4) 65%, #090806 100%); color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 0 10px rgba(212, 175, 55, 0.45), inset 0 0 6px rgba(255, 246, 214, 0.45); transition: transform 0.2s, box-shadow 0.2s; }
+    .mic-orb-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(249, 228, 152, 0.9); background: radial-gradient(circle at 50% 32%, #ffeda9 0, #e5c158 42%, #a87c1e 74%, #2a1d04 100%); color: #171204; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 0 12px rgba(212, 175, 55, 0.5), inset 0 1px 2px rgba(255, 246, 214, 0.9), inset 0 -3px 6px rgba(42, 29, 4, 0.55); transition: transform 0.2s, box-shadow 0.2s; } .mic-orb-btn .mic-icon { display: block; shape-rendering: geometricPrecision; }
     .mic-orb-btn:hover, .mic-orb-btn.live-mic { transform: scale(1.08); box-shadow: 0 0 16px rgba(249, 228, 152, 0.65), inset 0 0 9px rgba(255, 246, 214, 0.6); }
     .input-bar input { flex: 1; background: #0d0d11 !important; border: none; outline: none; color: #faf6ee; caret-color: #e5c158; color-scheme: dark; font-size: 12.5px; padding: 0 14px; border-radius: 18px; } .input-bar input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #0d0d11 inset; -webkit-text-fill-color: #faf6ee; caret-color: #e5c158; }
     .input-bar input::placeholder { color: #a69d8e; opacity: 1; }
@@ -977,7 +1030,7 @@
 
     .cli-action { border: 0; background: none; color: inherit; font-size: inherit; }
 
-    .bottom-hint { font-family: var(--font-body); line-height: 16px; letter-spacing: 0.02em; margin-top: 14px; text-align: center; font-size: 11px; color: #d6cbb9; display: flex; flex-direction: column; align-items: center; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95); transition: opacity 0.5s ease; pointer-events: none; }
+    .bottom-hint { font-family: var(--font-body); line-height: 16px; letter-spacing: 0.02em; margin-top: 14px; text-align: center; font-size: 11px; color: #d6cbb9; display: flex; flex-direction: column; align-items: center; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); transition: opacity 0.5s ease; pointer-events: none; }
     /* Design pass 2026-11-28: the flare is now a static hairline with a quiet
        diamond (breathing, traveling highlight, and pulse animations retired). */
     .anamorphic-flare { margin-top: 8px; position: relative; width: clamp(280px, 34vw, 450px); height: 2px; background: linear-gradient(90deg, transparent 0%, #8a641b 20%, #d4af37 44%, #ffffff 50%, #d4af37 56%, #8a641b 80%, transparent 100%); box-shadow: 0 0 8px 1px rgba(212, 175, 55, 0.35); opacity: .6; display: flex; justify-content: center; align-items: center; }
@@ -1227,7 +1280,7 @@
 
         <div class="orb-section" id="orbSection">
           <div class="orb-wrapper" id="orbWrapper" title="Geser atau klik untuk berinteraksi dengan Orb Damar">
-            <canvas id="orbGlCanvas" width="420" height="217"></canvas>
+            <canvas id="orbGlCanvas" width="600" height="310"></canvas>
             <canvas id="orbParticleCanvas" width="600" height="310"></canvas>
           </div>
 
@@ -1266,7 +1319,7 @@
         <div class="prompt-area">
           <div class="input-bar">
             <button class="mic-orb-btn" id="micBtn" title="Klik untuk Interaksi Suara Presence Langsung">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#08080a" stroke-width="2.2"><rect x="9" y="2" width="6" height="11" rx="3" fill="#fff6d6"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" stroke="#fff6d6"/></svg>
+              <svg class="mic-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><defs><linearGradient id="damarMicBody" x1="8.7" y1="1.8" x2="15.3" y2="13.2" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3d2c09"/><stop offset="0.55" stop-color="#171204"/><stop offset="1" stop-color="#050403"/></linearGradient></defs><rect x="8.7" y="1.8" width="6.6" height="11.4" rx="3.3" fill="url(#damarMicBody)" stroke="#fff1c2" stroke-width="0.9"/><path d="M10.4 5.2h3.2M10.4 7.7h3.2M10.4 10.2h3.2" stroke="#e5c158" stroke-width="1.05" stroke-linecap="round"/><path d="M5.6 10.4v1.1a6.4 6.4 0 0 0 12.8 0v-1.1" stroke="#171204" stroke-width="1.9" stroke-linecap="round"/><path d="M12 18.2v2.6M8.9 21.4h6.2" stroke="#171204" stroke-width="1.9" stroke-linecap="round"/></svg>
             </button>
             <input type="text" id="promptInput" autocomplete="off" spellcheck="false" aria-label="Ketik pesan untuk DAMAR" placeholder="Menghubungkan ke DAMAR Core..." />
             <button class="send-btn" id="sendBtn" title="Kirim Instruksi (Enter)">
@@ -1756,7 +1809,8 @@
     let siriGl = null, siriProg = null, sTimeLoc, sSpecPhaseLoc, sVoiceLoc, sBandsLoc, sStateLoc;
     try { siriGl = siriCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); } catch (e) {}
 
-    if (siriGl) {
+    function initSiriGl() {
+      if (!siriGl) return;
       const vs = `attribute vec2 a_p; varying vec2 v_uv; void main(){ v_uv = a_p; gl_Position = vec4(a_p, 0.0, 1.0); }`;
       const fs = `
         precision highp float;
@@ -1842,10 +1896,10 @@
           vec2 lensUv = sUv * mix(1.0, 0.86, zSurf * zSurf);
 
           vec3 cVoid      = vec3(0.018, 0.008, 0.003);
-          vec3 cEmberDeep = vec3(0.76, 0.16, 0.02);
-          vec3 cEmberHot  = vec3(1.00, 0.38, 0.04);
+          vec3 cEmberDeep = vec3(0.55, 0.34, 0.06);
+          vec3 cEmberHot  = vec3(0.92, 0.62, 0.16);
           vec3 cAmberGold = vec3(0.98, 0.68, 0.14);
-          vec3 cHoloWarm  = vec3(1.00, 0.54, 0.18);
+          vec3 cHoloWarm  = vec3(1.00, 0.72, 0.28);
           vec3 cChampagne = vec3(1.00, 0.91, 0.58);
 
           vec3 col = cVoid * (0.75 + 0.45 * zSurf);
@@ -1964,6 +2018,9 @@
         sStateLoc = siriGl.getUniformLocation(siriProg, 'u_state');
       }
     }
+    initSiriGl();
+    siriCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); siriProg = null; siriCanvas.classList.add('gl-lost'); });
+    siriCanvas.addEventListener('webglcontextrestored', () => { try { siriGl = siriCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); initSiriGl(); } catch (e) {} siriCanvas.classList.remove('gl-lost'); });
 
     let siriTime = 0;
     let lastSiriFrameMs = 0;
@@ -2944,6 +3001,7 @@
       for (const t of presenceTransitionTimers) clearTimeout(t);
       presenceTransitionTimers = [];
       delete document.body.dataset.presenceTransition;
+      document.body.classList.remove('presence-wake-prep', 'presence-morph-prep', 'presence-morph-from-orb', 'presence-morph-open');
     }
 
     function enterStandbyMiniOrb() {
@@ -2981,37 +3039,23 @@
       clearTimeout(idleTimerHandle);
 
       positionSiriOrbForStandby();
-      document.body.classList.remove('computer-use-active', 'orb-launching-to-dock', 'siri-dock-active');
-      // Tahan jendela di ukuran full selama rangkaian collapse outro:
-      // 1) Ke-12 kartu terlipat berurutan (staggered 3D) masuk ke Orb utama,
-      // 2) Orb utama meluncur turun mengecil ke posisi dock bawah,
-      // 3) Orb idle gold ember mekar di titik fisik yang sama (1280, 1343),
-      // 4) Barulah ukuran jendela disusutkan ke standby-orb (480x180) tanpa memotong animasi.
+      document.body.classList.remove('computer-use-active');
+      // Persis prototype: ketiga kelas ditambah dalam frame yang sama.
+      // Dataset hanya menahan jendela full selama morph berjalan; sesudah
+      // kartu terakhir selesai (0,30 + 0,62 detik) jendela menyusut ke
+      // standby-orb tanpa mengubah posisi fisik dock.
       document.body.dataset.presenceTransition = 'active';
-      document.body.classList.add('orb-shell-collapsed');
-      targetOrbScale = 1.16;
-      targetEnergy = 2.1;
-      pulseWave = 1.2;
+      document.body.classList.add('orb-shell-collapsed', 'orb-launching-to-dock', 'siri-dock-active');
 
       presenceTransitionTimers.push(setTimeout(() => {
         if (uiSurfaceMode !== 'STANDBY_ORB' || isShuttingDown) return;
-        targetOrbScale = 0.82;
-        document.body.classList.add('orb-launching-to-dock');
-      }, 240));
-
-      presenceTransitionTimers.push(setTimeout(() => {
-        if (uiSurfaceMode !== 'STANDBY_ORB' || isShuttingDown) return;
-        document.body.classList.add('siri-dock-active');
-      }, 460));
-
-      presenceTransitionTimers.push(setTimeout(() => {
-        if (uiSurfaceMode !== 'STANDBY_ORB' || isShuttingDown) return;
-        clearPresenceTransitionTimers();
-        targetOrbScale = 1.0;
-        if (damarState === 'IDLE') targetEnergy = 1.0;
         callIslandMode('syncWindowState', { source: 'enterStandbyMiniOrb', to: 'orb' });
-        scheduleWakeWordRearm(80);
-      }, 880));
+        presenceTransitionTimers.push(setTimeout(() => {
+          if (uiSurfaceMode !== 'STANDBY_ORB' || isShuttingDown) return;
+          clearPresenceTransitionTimers();
+          scheduleWakeWordRearm(80);
+        }, 180));
+      }, 930));
     }
 
     function wakeFromMiniOrb() {
@@ -3042,33 +3086,88 @@
         return;
       }
       clearPresenceTransitionTimers();
+      // Prototype jendelanya selalu full. Di live, lebarkan jendela dulu
+      // selagi dock masih tampil di posisi fisik yang sama, tunggu layout
+      // full benar-benar terpasang, baru jalankan urutan wake prototype.
       document.body.dataset.presenceTransition = 'active';
+      document.body.classList.add('orb-shell-collapsed', 'presence-wake-prep');
       callIslandMode('hide', { source: 'wakeFromMiniOrb', to: 'presence' });
       playOrbIntroSound();
       wakeMuteUntilMs = Math.max(wakeMuteUntilMs, performance.now() + 950);
       uiSurfaceMode = 'DASHBOARD';
       cuActive = false;
+      callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-expand', to: 'presence' });
 
-      document.body.classList.remove('siri-dock-active', 'computer-use-active', 'orb-launching-to-dock');
-      document.body.classList.add('orb-shell-collapsed');
-      orbScale = 0.08;
-      targetOrbScale = 1.22;
-      pulseWave = 1.35;
-      targetEnergy = 2.4;
-      callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-start', to: 'presence' });
-
-      presenceTransitionTimers.push(setTimeout(() => {
+      const runWake = () => {
         if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
-        targetOrbScale = 1.0;
+        const cockpit = document.getElementById('workspaceCockpit');
+        const dock = document.getElementById('siriOrbDock');
+        // Materialise panel and cards NOW, inside the still-hidden
+        // workspace, with transitions off. Leaving orb-shell-collapsed
+        // on for the first 350ms made the growing workspace invisible
+        // (transparent panel, hidden cards); Presence only appeared
+        // once it was already large near screen centre. Snapping
+        // transitions off also settles workspace width/grid instantly
+        // so the origin measured below is the final geometry, centred
+        // on the orb, not a mid-resize rect shifted left.
+        document.body.classList.add('presence-morph-prep');
         document.body.classList.remove('orb-shell-collapsed');
-      }, 240));
-
-      presenceTransitionTimers.push(setTimeout(() => {
-        if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
-        clearPresenceTransitionTimers();
-        if (damarState === 'IDLE') targetEnergy = 1.0;
-        callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-settled', to: 'presence' });
-      }, 920));
+        cockpit.style.transform = '';
+        void cockpit.offsetWidth;
+        const wr = cockpit.getBoundingClientRect();
+        const dr = dock.getBoundingClientRect();
+        cockpit.style.setProperty('--presence-morph-origin-x', `${dr.left + dr.width / 2 - wr.left}px`);
+        cockpit.style.setProperty('--presence-morph-origin-y', `${dr.top + dr.height / 2 - wr.top}px`);
+        try { window.damarDesktop?.logModeTransition?.({ ok: true, action: 'morph-origin', detail: `win=${window.innerWidth}x${window.innerHeight} ws=${Math.round(wr.left)},${Math.round(wr.top)},${Math.round(wr.width)}x${Math.round(wr.height)} dock=${Math.round(dr.left + dr.width / 2)},${Math.round(dr.top + dr.height / 2)} origin=${Math.round(dr.left + dr.width / 2 - wr.left)},${Math.round(dr.top + dr.height / 2 - wr.top)}` }); } catch {}
+        document.body.classList.add('presence-morph-from-orb');
+        document.body.classList.remove('presence-wake-prep', 'computer-use-active', 'orb-launching-to-dock');
+        void cockpit.offsetWidth;
+        requestAnimationFrame(() => {
+          if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+          document.body.classList.remove('presence-morph-prep');
+          document.body.classList.add('presence-morph-open');
+          document.body.classList.remove('siri-dock-active');
+          orbScale = 0.12;
+          targetOrbScale = 1.18;
+          pulseWave = 1.3;
+          targetEnergy = 2.2;
+          presenceTransitionTimers.push(setTimeout(() => {
+            if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+            targetOrbScale = 1.0;
+          }, 350));
+          presenceTransitionTimers.push(setTimeout(() => {
+            if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+            if (damarState === 'IDLE') targetEnergy = 1.0;
+          }, 560));
+          presenceTransitionTimers.push(setTimeout(() => {
+            if (uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+            clearPresenceTransitionTimers();
+            cockpit.style.transform = '';
+            callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-settled', to: 'presence' });
+          }, 700));
+        });
+      };
+      {
+        let done = false;
+        let lastW = 0, lastH = 0, stable = 0;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          runWake();
+        };
+        const tick = () => {
+          if (done || uiSurfaceMode !== 'DASHBOARD' || isShuttingDown) return;
+          const w = window.innerWidth, h = window.innerHeight;
+          if (w > 800 && h > 400 && w === lastW && h === lastH) {
+            stable += 1;
+            if (stable >= 2) { finish(); return; }
+          } else { stable = 0; }
+          lastW = w; lastH = h;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        presenceTransitionTimers.push(setTimeout(finish, 600));
+      }
 
       resetIdleTimer();
       scheduleWakeWordRearm(260);
@@ -3783,41 +3882,8 @@
       synCtx.setTransform(1, 0, 0, 1, -left, -top);
       synTick += 0.016;
       synCtx.save(); synCtx.globalCompositeOperation = 'lighter';
-      // Owner 2026-12-24: transparent gaps must not tint or blur a
-      // fullscreen app behind Presence. Clip every filament/glow to the
-      // exact transformed quads of the main panel and cards.
-      const clipPanel = (el, radius) => {
-        let quad = null;
-        try {
-          const q = el.getBoxQuads ? el.getBoxQuads({ box: 'border' }) : null;
-          if (q && q.length) quad = [[q[0].p1.x, q[0].p1.y], [q[0].p2.x, q[0].p2.y], [q[0].p3.x, q[0].p3.y], [q[0].p4.x, q[0].p4.y]];
-        } catch {}
-        if (!quad) {
-          const r = el.getBoundingClientRect();
-          quad = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
-        }
-        for (let i = 0; i < 4; i++) {
-          const prev = quad[(i + 3) % 4], cur = quad[i], next = quad[(i + 1) % 4];
-          const cut = (a, b) => {
-            const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-            const t = Math.min(radius, len / 2) / len;
-            return [a[0] + dx * t, a[1] + dy * t];
-          };
-          const a = cut(cur, prev), b = cut(cur, next);
-          if (i === 0) synCtx.moveTo(a[0], a[1]); else synCtx.lineTo(a[0], a[1]);
-          for (const t of [0.25, 0.5, 0.75]) {
-            const u = 1 - t;
-            synCtx.lineTo(u * u * a[0] + 2 * u * t * cur[0] + t * t * b[0], u * u * a[1] + 2 * u * t * cur[1] + t * t * b[1]);
-          }
-          synCtx.lineTo(b[0], b[1]);
-        }
-        synCtx.closePath();
-      };
-      synCtx.beginPath();
-      clipPanel(centerWin, 20);
-      cards.forEach(card => clipPanel(card, 12));
-      synCtx.clip();
-
+      // Serabut sutra optik prototype: filamen dan partikel mengalir
+      // dari tiap kartu ke panel utama melintasi celah transparan.
       cards.forEach((card, idx) => {
         const r = rects[idx], isLeft = (r.left + r.width / 2) < (cRect.left + cRect.width / 2), isActive = card.classList.contains('active-card') || card === hoveredCardEl;
         const p0 = { x: isLeft ? r.right - 2 : r.left + 2, y: r.top + r.height / 2 };
@@ -3918,10 +3984,11 @@
     // ============================================================================
     const glCanvas = document.getElementById('orbGlCanvas'), pCanvas = document.getElementById('orbParticleCanvas'), pCtx = pCanvas.getContext('2d');
     let gl = null;
-    try { gl = glCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); } catch (e) {}
+    try { gl = glCanvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false }); } catch (e) {}
     let glProg = null, uTime, uRes, uMouse, uEnergy, uMode, uPulse, uOrbScale, uVoiceAmp, uPalDeep, uPalMid, uPalHigh;
 
-    if (gl) {
+    function initOrbGl() {
+      if (!gl) return;
       const vsSource = `attribute vec2 a_pos; varying vec2 v_uv; void main() { v_uv = a_pos; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
       const fsSource = `
         precision highp float; varying vec2 v_uv;
@@ -4010,40 +4077,19 @@
         uPalDeep = gl.getUniformLocation(glProg, 'u_palDeep'); uPalMid = gl.getUniformLocation(glProg, 'u_palMid'); uPalHigh = gl.getUniformLocation(glProg, 'u_palHigh');
       } else { glProg = null; }
     }
+    initOrbGl();
+    glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glProg = null; glCanvas.classList.add('gl-lost'); });
+    glCanvas.addEventListener('webglcontextrestored', () => { try { gl = glCanvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false }); initOrbGl(); } catch (e) {} glCanvas.classList.remove('gl-lost'); });
 
     const goldSparks = Array.from({ length: 85 }, () => ({
       angle: Math.random() * Math.PI * 2, elev: (Math.random() - 0.5) * Math.PI, r: 45 + Math.random() * 135,
       speed: (0.002 + Math.random() * 0.006) * (Math.random() > 0.5 ? 1 : -1), size: 0.6 + Math.random() * 1.6, phase: Math.random() * Math.PI * 2, bright: Math.random() > 0.35
     }));
 
-    // Rasterize each spark with its original soft halo once, at 2x.
-    // Motion, depth and twinkle still run independently for all 85 sparks.
-    function sparkTexture(radius, bright, error) {
-      const tile = document.createElement('canvas');
-      tile.width = tile.height = 48;
-      const ctx = tile.getContext('2d');
-      ctx.shadowColor = error ? '#ef4444' : '#d4af37';
-      ctx.shadowBlur = 12;
-      ctx.fillStyle = error ? (bright ? '#fecaca' : '#ef4444') : (bright ? '#fff6d6' : '#d4af37');
-      ctx.beginPath();
-      ctx.arc(24, 24, radius * 2, 0, Math.PI * 2);
-      ctx.fill();
-      return tile;
-    }
-    const sparkTiles = new Map();
-    function drawSpark(s, x, y, error, twinkle) {
-      const radius = Math.round(s.size * Math.min(1.2, orbScale) * 4);
-      if (!radius || twinkle <= 0) return;
-      const key = radius * 4 + Number(s.bright) * 2 + Number(error);
-      if (!sparkTiles.has(key)) sparkTiles.set(key, sparkTexture(radius / 4, s.bright, error));
-      pCtx.globalAlpha = twinkle * (s.bright ? 0.9 : error ? 0.8 : 0.75);
-      pCtx.drawImage(sparkTiles.get(key), x - 12, y - 12, 24, 24);
-    }
-
     let simTime = 0, lastOrbFrame = 0;
     function animateOrb(now = performance.now()) {
       // Preserve the original travel speed when fewer idle frames are drawn.
-      const step = lastOrbFrame ? Math.min(2, (now - lastOrbFrame) / 50) : 1;
+      const step = lastOrbFrame ? Math.min(3, (now - lastOrbFrame) / (1000 / 60)) : 1;
       lastOrbFrame = now;
       if (liveMicActive && micAnalyser && micDataArray && damarState === 'LISTENING') {
         micAnalyser.getByteFrequencyData(micDataArray);
@@ -4063,9 +4109,7 @@
 
       const orbScaleLerp = (
         startupState === 'INTRO_ORB' ||
-        isShuttingDown ||
-        document.body.dataset.presenceTransition === 'active' ||
-        Math.abs(targetOrbScale - orbScale) > 0.025
+        isShuttingDown
       ) ? 0.24 : 0.09;
       orbScale += (targetOrbScale - orbScale) * orbScaleLerp;
       if (introSettled && targetOrbScale === 1.0 && Math.abs(orbScale - targetOrbScale) < 0.012) introSettled();
@@ -4101,9 +4145,13 @@
             const x = cx + Math.cos(s.angle) * Math.cos(s.elev) * radScale * 1.35 + mouseX * 12;
             const y = cy + Math.sin(s.elev) * radScale * 0.82 + Math.sin(s.angle * 2) * 8 - mouseY * 10;
             const twinkle = 0.35 + 0.65 * Math.sin(simTime * 3.0 + s.phase);
-            drawSpark(s, x, y, isErr, twinkle);
+            pCtx.beginPath(); pCtx.arc(x, y, s.size * Math.min(1.2, orbScale), 0, Math.PI * 2);
+            pCtx.fillStyle = isErr
+              ? (s.bright ? `rgba(254, 202, 202, ${twinkle * 0.9})` : `rgba(239, 68, 68, ${twinkle * 0.8})`)
+              : (s.bright ? `rgba(255, 246, 214, ${twinkle * 0.9})` : `rgba(212, 175, 55, ${twinkle * 0.75})`);
+            pCtx.shadowColor = isErr ? '#ef4444' : '#d4af37'; pCtx.shadowBlur = 6; pCtx.fill();
           });
-          pCtx.globalAlpha = 1;
+          pCtx.shadowBlur = 0;
         }
       }
     }
@@ -5636,7 +5684,7 @@
         if (!lastW || (frames++ & 31) === 0) { lastW = c.clientWidth; lastH = c.clientHeight; }
         const W = lastW, H = lastH;
         if (!W || !H) { requestAnimationFrame(frame); return; }
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
         if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
         ctx.setTransform(bw / 760, 0, 0, bh / vH, 0, 0);
@@ -6309,7 +6357,7 @@
     }, true);
 
     window.addEventListener('mousemove', e => {
-      if (startupState !== 'DASHBOARD' || !parallaxOn || document.body.classList.contains('orb-shell-collapsed')) return;
+      if (startupState !== 'DASHBOARD' || !parallaxOn || document.body.classList.contains('orb-shell-collapsed') || document.body.classList.contains('presence-morph-from-orb')) return;
       const nx = (e.clientX / window.innerWidth - 0.5) * 2, ny = (e.clientY / window.innerHeight - 0.5) * 2;
       document.getElementById('workspaceCockpit').style.transform = `rotateY(${nx * 1.6}deg) rotateX(${-ny * 1.2}deg)`;
     });
@@ -6506,7 +6554,7 @@
         window.addEventListener(type, noteActivity, { passive: true });
       }
       // Standby reaches 60fps during voice response and transitions.
-      const frameBudget = { orb: 1000 / 20, gossamer: 1000 / 20, decorative: 1000 / 20, siri: 1000 / 60, computerUse: 1000 / 20, voice: 1000 / 20 };
+      const frameBudget = { orb: 1000 / 60, gossamer: 1000 / 60, decorative: 1000 / 20, siri: 1000 / 60, computerUse: 1000 / 20, voice: 1000 / 20 };
       const nextJobFrame = { orb: 0, gossamer: 0, decorative: 0, siri: 0, computerUse: 0, voice: 0 };
       // Sample looping SVG keyframes on the existing dashboard clock.
       // Let hover, fold and island transitions keep their native timing.
@@ -6558,8 +6606,9 @@
           // Voice/recording and transitions retain the full 60 Hz response.
           const idleDock = name === 'siri' && siriSpectrumAmp < 0.001 && !liveMicActive &&
             !damarIsSpeaking && !document.body.dataset.presenceTransition;
-          const background = quiet && (name === 'orb' || name === 'decorative');
-          const budget = idleDock ? 1000 / 30 : background ? 1000 / 10 : frameBudget[name];
+          const background = quiet && name === 'decorative';
+          const smooth = document.body.dataset.presenceTransition === 'active' || timestamp < activeUntil;
+          const budget = idleDock ? 1000 / 30 : background ? 1000 / 10 : (smooth && (name === 'orb' || name === 'gossamer')) ? 1000 / 60 : frameBudget[name];
           if (budget) {
             if (timestamp + 1.5 < nextJobFrame[name]) continue;
             nextJobFrame[name] = Math.max(timestamp + budget - 1.5, nextJobFrame[name] + budget);
@@ -6598,7 +6647,7 @@
           // synapse canvas is bounded to the filament region and
           // cleared every frame; Notch/Orb keep it hidden and cleared.
           if (cuActive && getComputedStyle(cuCanvas).display !== 'none') wanted.add('computerUse');
-          if (dashboard && !collapsed && getComputedStyle(synCanvas).display !== 'none') wanted.add('gossamer');
+          if ((dashboard || inTransition) && getComputedStyle(synCanvas).display !== 'none') wanted.add('gossamer');
           if ((dashboard || inTransition) && !document.getElementById('orbSection').classList.contains('hidden')) wanted.add('orb');
           if (dashboard && !collapsed && document.getElementById('presenceVoiceHud').classList.contains('visible') && !document.getElementById('orbSection').classList.contains('hidden')) wanted.add('voice');
           if ((cardsVisible || performance.now() < cardGraceUntil) && getComputedStyle(micCanvas).display !== 'none') wanted.add('decorative');

@@ -276,10 +276,10 @@
     #damarIsland .di-chat-bar { display:flex; align-items:center; gap:8px; padding:5px 8px 5px 10px; background:rgba(255,255,255,.07); border-radius:12px; }
     #damarIsland .di-chat-input { flex:1; min-width:0; border:0; outline:0; background:transparent; color:#f5f6f8; font:400 13px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
     #damarIsland .di-chat-input::placeholder { color:#6b7079; }
-    #damarIsland button.di-chat-mic { width:20px; height:20px; padding:0; border:0; border-radius:50%; background:transparent; color:#8e939c; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:none; transition:color .15s ease; }
-    #damarIsland button.di-chat-mic:hover { color:#f5f6f8; }
+    #damarIsland button.di-chat-mic { width:20px; height:20px; padding:0; border:0; border-radius:50%; background:transparent; color:#a69d8e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:none; transition:color .15s ease; }
+    #damarIsland button.di-chat-mic:hover { color:#e5c158; }
     #damarIsland button.di-chat-mic[data-recording="true"] { color:#f4505e; }
-    #damarIsland button.di-chat-mic svg { width:12px; height:12px; display:block; }
+    #damarIsland button.di-chat-mic svg { width:13px; height:13px; display:block; shape-rendering:geometricPrecision; }
     #damarIsland button.di-chat-send { width:26px; height:26px; padding:0; border:0; border-radius:50%; background:#f5f6f8; color:#0b0c0e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:none; }
     #damarIsland button.di-chat-send:disabled { opacity:.35; cursor:default; }
     #damarIsland button.di-chat-send svg { width:11px; height:11px; }
@@ -324,7 +324,7 @@
     #damarIsland[data-state="expanded"][data-view="settings"] .di-bot-glow { display:none; }
 
     /* Standby orb exclusivity (OE-16): zero coexistence even on frame 0 */
-    body.siri-dock-active #siriOrbDock { transition: top .5s cubic-bezier(.16,1,.3,1), width .4s ease, height .4s ease, transform .5s cubic-bezier(.16,1,.3,1), opacity .4s ease; }
+    body.siri-dock-active #siriOrbDock { transition: left 0.72s cubic-bezier(0.16, 1, 0.3, 1), top 0.72s cubic-bezier(0.16, 1, 0.3, 1), width 0.3s ease, height 0.3s ease, transform 0.52s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.42s ease, filter 0.35s ease; }
     body.siri-dock-active[data-island-notch="morph"] #siriOrbDock,
     body.siri-dock-active[data-island-notch="compact"] #siriOrbDock,
     body.siri-dock-active[data-island-notch="expanded"] #siriOrbDock,
@@ -478,8 +478,8 @@
           <div class="di-chat-bar">
             <input type="text" class="di-chat-input" placeholder="Tanyakan apa saja..." autocomplete="off" spellcheck="false">
             <button type="button" class="di-chat-mic" data-recording="false" aria-label="Dikte suara">
-              <svg class="di-ic-mic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
-              <svg class="di-ic-mic-on" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <svg class="di-ic-mic-off" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8.7" y="1.8" width="6.6" height="11.4" rx="3.3" stroke="currentColor" stroke-width="1.7"/><path d="M10.4 5.2h3.2M10.4 7.7h3.2M10.4 10.2h3.2" stroke="currentColor" stroke-width="1.05" stroke-linecap="round"/><path d="M5.6 10.4v1.1a6.4 6.4 0 0 0 12.8 0v-1.1M12 18.2v2.6M8.9 21.4h6.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <svg class="di-ic-mic-on" viewBox="0 0 24 24" fill="none" aria-hidden="true" hidden><rect x="8.7" y="1.8" width="6.6" height="11.4" rx="3.3" fill="currentColor"/><path d="M10.4 5.2h3.2M10.4 7.7h3.2M10.4 10.2h3.2" stroke="#0d0d11" stroke-width="1.05" stroke-linecap="round"/><path d="M5.6 10.4v1.1a6.4 6.4 0 0 0 12.8 0v-1.1M12 18.2v2.6M8.9 21.4h6.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
             </button>
             <button type="button" class="di-chat-send" aria-label="Kirim" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -1584,7 +1584,15 @@
     if (standby && fsm.state === 'hidden' && !orbPhaseDone) fsm.enterOrb();
     // Owner: waking from the orb goes to the EXPANDED intro, never to
     // hiding or straight to the idle bar (orb -> morph -> expanded).
-    else if (!standby && standbyChanged && fsm.state === 'orb') fsm.wakeFromOrb();
+    else if (!standby && standbyChanged && fsm.state === 'orb') {
+      // Orb -> Presence morph: the dock class is removed mid-morph to
+      // crossfade the standby orb out. That is not an orb -> notch
+      // wake; waking the FSM here put it in expanded, so the settled
+      // syncWindowState shrank the window to notch size for a frame
+      // (Presence squeezed at the top, then back full). Hide instead.
+      if (document.body.dataset.presenceTransition === 'active') fsm.hide();
+      else fsm.wakeFromOrb();
+    }
     else if (!standby && (fsm.state === 'compact' || fsm.state === 'expanded' || fsm.state === 'morph')) fsm.hide();
     if (!standby && fsm.state === 'hidden') { orbPhaseDone = false; delete document.body.dataset.islandNotch; }
     syncWindowState();

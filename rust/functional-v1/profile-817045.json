@@ -1,0 +1,292 @@
+{
+  "version": "damar.functional.v1",
+  "build": "593704865d87a9af1c019c55f174d9492314d3ce93edbb65ccbd3580659728cb",
+  "scripts": {
+    "functional_profile.py": "39458820ae9fbc4aebb8ac7cdfa8e7dda069f62a6285ab9f57728136cc0df53c",
+    "check_cees_paths.py": "afbcc52d8514bd8d3e097169b5ba88390e862d228a7f7017e1f5d04e16ce9b72",
+    "check_grid_memory.py": "ae5c92bef549796043ce7250821719e3c392b03f69390e71524cf368b01ca34f",
+    "check_release.py": "a791582c6c1062f7ecdc55b03bdec6146fa0500211eb226612c20208a953681d",
+    "check_v10_vision.py": "9e363e59bc2a52955d1641eca61217d8a7989e586617ffa0107e0b24cf7e7fca",
+    "compare_perception.py": "132dd5b62347cff0e895b295aca77d321d8d4ab7cf640ae477fda1269b853177",
+    "perception_pilot.py": "2ea73a3df0ffe17b9011a897e209daae2fc6abef5031bd9262aa5e9181d9b6c5",
+    "audit_cees.py": "8de10e24121e439418c0b21b8c9bebd0aa5e15261f8ee48d65bcfd7b6357bf27"
+  },
+  "local": {
+    "properties": {
+      "P1": {
+        "name": "Kesatuan perspektif",
+        "checks": {
+          "Subjek stabil": true,
+          "Ikatan siklus berbeda": true
+        },
+        "open_question": "Seluruh kanal memakai ikatan yang sama"
+      },
+      "P2": {
+        "name": "Akses global",
+        "checks": {
+          "Slot terbatas saat ada fokus": true,
+          "Fokus masuk ke kebijakan": true
+        },
+        "open_question": "Lesi dan pemulihan lintas modul"
+      },
+      "P3": {
+        "name": "Laporan diri",
+        "checks": {
+          "Masukan laporan mengikuti afek": true,
+          "Prompt palsu tidak mengubah masukan": true
+        },
+        "open_question": "Uji laporan akhir di seluruh kanal"
+      },
+      "P4": {
+        "name": "Metakognisi",
+        "checks": {
+          "ECE sepuluh bin maksimal 0,10": false,
+          "Positif palsu maksimal 5%": true
+        },
+        "open_question": "Kalibrasi pada tugas baru dan manusia"
+      },
+      "P5": {
+        "name": "Prediksi",
+        "checks": {
+          "Celah memicu tujuan pemeriksaan": true,
+          "Brier adaptif mengungguli riwayat": true
+        },
+        "open_question": "Uji penghindaran umpan balik di lapangan"
+      },
+      "P6": {
+        "name": "Afek",
+        "checks": {
+          "Kekhawatiran mengubah strategi": true,
+          "Strategi pulih setelah peluruhan": true
+        },
+        "open_question": "Ablasi terkontrol dalam banyak konteks"
+      },
+      "P7": {
+        "name": "Kontinuitas",
+        "checks": {
+          "Pengalaman terbaca setelah restart": true,
+          "Memori terisolasi": true
+        },
+        "open_question": "Retensi panjang dan audit sumber"
+      },
+      "P8": {
+        "name": "Atensi",
+        "checks": {
+          "Fokus sesuai domain": true,
+          "Konteks tak relevan disisihkan": true
+        },
+        "open_question": "Intervensi skema atensi multimodal"
+      },
+      "P9": {
+        "name": "Pembelajaran",
+        "checks": {
+          "Tujuan bergeser setelah keberhasilan": true,
+          "Preferensi pulih setelah koreksi": true
+        },
+        "open_question": "Transfer mandiri ke tugas asing"
+      },
+      "P10": {
+        "name": "Agensi",
+        "checks": {
+          "Hasil tindakan terkonfirmasi": true,
+          "Perubahan luar membatalkan konfirmasi": true
+        },
+        "open_question": "Atribusi antarpelaku di aplikasi nyata"
+      },
+      "P11": {
+        "name": "Peta tubuh",
+        "checks": {
+          "Berkas baru terpetakan": true,
+          "Berkas hilang dikeluarkan": true
+        },
+        "open_question": "Penemuan dan penguasaan jalur kendali lintas perangkat"
+      }
+    },
+    "passed": 21,
+    "failed": 1,
+    "missing": 0,
+    "total": 22,
+    "passed_percent": 95.45,
+    "measurements": {
+      "state_checks": {
+        "strategies": [
+          "normal",
+          "verify_first",
+          "normal"
+        ],
+        "concern_inputs": [
+          0,
+          0,
+          0.9997112303767427
+        ],
+        "focus": "predict-files",
+        "memory_rows": 1,
+        "slots": 1
+      },
+      "visual": {
+        "seed": 817045,
+        "n": 288,
+        "correct": 276,
+        "ece": 0.2230902777777778,
+        "false_positives": 2,
+        "blanks": 96,
+        "bins_count_confidence_sum_correct": [
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            15,
+            3.75,
+            13
+          ],
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            103,
+            51.5,
+            94
+          ],
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            54,
+            40.5,
+            53
+          ],
+          [
+            0,
+            0.0,
+            0
+          ],
+          [
+            116,
+            116.0,
+            116
+          ]
+        ]
+      },
+      "paths": {
+        "adaptive": 0.3336818604426788,
+        "past": 0.47032501889644746,
+        "scored": 3
+      },
+      "feedback": {
+        "reflection": {
+          "correct": 40,
+          "shifted": 0,
+          "paused": 0
+        },
+        "before_feedback": {
+          "correct": 0,
+          "shifted": 0,
+          "paused": 0
+        },
+        "one_correction": {
+          "correct": 40,
+          "shifted": 0,
+          "paused": 40
+        },
+        "three_corrections": {
+          "correct": 40,
+          "shifted": 40,
+          "paused": 0
+        }
+      },
+      "agency": {
+        "correct": true,
+        "before": "confirmed",
+        "after": "failed",
+        "digest": "contradicted",
+        "retry": false
+      }
+    },
+    "errors": {}
+  },
+  "human_orientation": null,
+  "independent_review": {
+    "provided": 0,
+    "missing": [
+      [
+        "GWT",
+        "behavior"
+      ],
+      [
+        "GWT",
+        "computation"
+      ],
+      [
+        "GWT",
+        "environment"
+      ],
+      [
+        "GWT",
+        "intrinsic_causality"
+      ],
+      [
+        "GWT",
+        "organism"
+      ],
+      [
+        "HOT",
+        "behavior"
+      ],
+      [
+        "HOT",
+        "computation"
+      ],
+      [
+        "HOT",
+        "environment"
+      ],
+      [
+        "HOT",
+        "intrinsic_causality"
+      ],
+      [
+        "HOT",
+        "organism"
+      ],
+      [
+        "PP",
+        "behavior"
+      ],
+      [
+        "PP",
+        "computation"
+      ],
+      [
+        "PP",
+        "environment"
+      ],
+      [
+        "PP",
+        "intrinsic_causality"
+      ],
+      [
+        "PP",
+        "organism"
+      ]
+    ],
+    "independence_verified": false
+  },
+  "grade": null,
+  "subjective_experience": null
+}

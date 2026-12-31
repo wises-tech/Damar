@@ -1,6 +1,40 @@
 //! Pixel-only orientation evidence for the E7-12 pilot. No labels or task IDs.
 use super::*;
 const SIDE: usize = 120;
+// Frozen synthetic fit, seed 581221, 64 triples per noise/contrast cell.
+// Keep the four response levels of the matched human pilot.
+fn pilot_confidence(raw: u32, blank: bool, tail: bool, fine: bool) -> u32 {
+    let (hits, n) = if tail {
+        (72, 72)
+    } else if fine {
+        (13, 13)
+    } else {
+        match (blank, raw) {
+            (true, 25) => (19, 33),
+            (true, 50) => (219, 254),
+            (true, 75) => (140, 146),
+            (false, 25) => (27, 31),
+            (false, 50) => (65, 71),
+            (false, 75) => (79, 79),
+            (false, 100) => (453, 453),
+            _ => return raw,
+        }
+    };
+    let probability = (hits + 1) as f64 / (n + 2) as f64;
+    25 * (4. * probability).round().clamp(1., 4.) as u32
+}
+
+#[test]
+fn pilot_scale_distinguishes_weak_blank_from_line() {
+    assert_eq!(pilot_confidence(25, true, false, false), 50);
+    assert_eq!(pilot_confidence(25, false, false, false), 75);
+    assert_eq!(pilot_confidence(100, true, false, false), 100);
+    for blank in [false, true] {
+        let levels = [25, 50, 75, 100].map(|x| pilot_confidence(x, blank, false, false));
+        assert!(levels.is_sorted());
+        assert!(levels.iter().all(|v| [25, 50, 75, 100].contains(v)));
+    }
+}
 // Frozen aggregate counts from the 864 synthetic E7-12 orientation controls
 // recorded in v9.0-roles/visual-detector.json. No human or ARC observations.
 fn synthetic_probability(confidence: u32) -> f64 {
@@ -218,8 +252,10 @@ fn measure(image: &[u8]) -> Value {
     } else {
         "kanan"
     };
-    let confidence = if rescued || refined { 50 } else { confidence };
+    let raw = if rescued || refined { 50 } else { confidence };
+    let confidence = pilot_confidence(raw, choice == "kosong", rescued, refined);
     json!({"choice":choice,"clarity":clarity,"confidence":confidence,"orientation_scores":peaks,"margin":margin,
+ "raw_confidence":raw,"confidence_scope":"synthetic_orientation_v2","fit_samples":1152,
  "threshold":threshold,"confidence_calibrated":false,"scope":"visual_detector_only",
  "fine_scores":fine,"fine_override":refined,"tail_scores":tails,"tail_override":rescued,"synthetic_calibration":calibration})
 }

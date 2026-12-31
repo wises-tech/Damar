@@ -82,8 +82,8 @@ class ServiceClient {
   }
   // Core Pandawa/usage/provider contract. Reads: requester. Mutations: explicit owner role only, exact routes.
   async r9(route, { method = 'GET', role = 'requester', body, signal } = {}) {
-    const reads = ['/api/r9/sandbox', '/api/r9/pandawa/runs', '/api/r9/pandawa/runs?cliSession=' + this.sessionId, '/api/r9/provider', '/api/r9/usage?cliSession=' + this.sessionId, '/api/r9/sessions', '/api/r9/lifecycle', '/api/r9/cli/settings', '/api/r9/pandawa/discussions', '/api/r9/skills'];
-    const posts = /^\/api\/r9\/(?:pandawa\/runs|pandawa\/runs\/run_[a-f0-9]{32}\/cancel|provider|connect|settings|lifecycle\/restart|turns|turns\/interrupted|checkpoints|memory|turns\/(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})\/(?:permission|cancel)|pandawa\/discussions|pandawa\/discussions\/disc_[a-f0-9]{32}\/(?:interject|cancel))$/;
+    const reads = ['/api/r9/sandbox', '/api/r9/pandawa/runs', '/api/r9/pandawa/runs?cliSession=' + this.sessionId, '/api/r9/provider', '/api/r9/usage?cliSession=' + this.sessionId, '/api/r9/sessions', '/api/r9/lifecycle', '/api/r9/cli/settings', '/api/r9/pandawa/discussions', '/api/r9/skills', '/api/v1/console/safety'];
+    const posts = /^\/api\/r9\/(?:pandawa\/runs|pandawa\/runs\/run_[a-f0-9]{32}\/cancel|provider|provider\/remove|connect|settings|lifecycle\/restart|turns|turns\/interrupted|checkpoints|memory|turns\/(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})\/(?:permission|cancel)|pandawa\/discussions|pandawa\/discussions\/(?:disc_[a-f0-9]{32}|council-[0-9]{10,})\/(?:interject|cancel))$/;
     // Session history is the operator's own record, not a privileged mutation: the requester credential journals it.
     const sessionPost = /^\/api\/r9\/sessions(?:\/(?:[a-f0-9]{64}|ctl-[0-9]{10,}|presence-rust)\/(?:attach|events|close))?$/.test(route);
     const readOk = reads.includes(route) || /^\/api\/r9\/models\?provider=[a-z0-9-]{1,32}$/.test(route) || /^\/api\/r9\/sessions\/(?:[a-f0-9]{64}|ctl-[0-9]{10,}|presence-rust)$/.test(route) || /^\/api\/r9\/turns\/(?:turn-[a-f0-9-]{36}|turn-[0-9]{10,}-[a-f0-9]{8})$/.test(route) || /^\/api\/r9\/pandawa\/discussions\/disc_[a-f0-9]{32}$/.test(route);
@@ -91,7 +91,10 @@ class ServiceClient {
     if (method === 'POST' && !sessionPost && role !== 'owner' || !['requester', 'owner'].includes(role)) throw Error('ROLE_DENIED');
     const token = this.token(role);
     // Provider metadata can take a few seconds on a cold gateway (Core waits up to 8 s); allow 10 s for those routes.
-    const ms = /^\/api\/r9\/(?:connect|provider|models)/.test(route) ? 10000 : 4000;
+    // Live connect probes {baseUrl}/models with a 20 s Core deadline; a live delegate call waits up to 180 s.
+    const ms = method === 'POST' && route === '/api/r9/pandawa/discussions' ? 190000
+      : /^\/api\/r9\/connect$/.test(route) ? 30000
+      : /^\/api\/r9\/(?:connect|provider|models)/.test(route) ? 10000 : 4000;
     try {
       const response = await this.transport(endpoint + route, { method, redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms),

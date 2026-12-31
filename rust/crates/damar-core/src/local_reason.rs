@@ -323,10 +323,23 @@ pub(super) fn plan(text: &str, direct: Option<&Value>) -> Vec<Value> {
     // Perintah action deterministik (organ/browser/Mata Dewa) tidak boleh
     // ditimpa rencana lokal hardcoded lama, misalnya zoom Semarang.
     if direct.is_some_and(|d| matches!(d["tool"].as_str(),
-        Some("organ_open" | "browser_open" | "browser_act" | "mata_dewa_query"))) {
+        Some("organ_open" | "browser_open" | "browser_act"))) {
         return vec![];
     }
-    let lower = text.trim_end_matches(['?', '.']).to_lowercase();
+    // Query Mata Dewa deterministik dijawab lokal dari hasil tool asli,
+    // bukan diserahkan ke model dan bukan ditimpa rencana UI lama.
+    if let Some(d) = direct.filter(|d| d["tool"] == "mata_dewa_query") {
+        return if d["args"]["open"] == true { vec![] } else { vec![d.clone()] };
+    }
+    let lower_full = text.trim_end_matches(['?', '.']).to_lowercase();
+    // Wrapper chat Mata Dewa memuat daftar kata pemicu (cctv, petir, dst)
+    // di instruksinya; hanya pertanyaan owner asli yang boleh memicu rencana.
+    let lower = lower_full
+        .rsplit("pertanyaan owner:")
+        .next()
+        .unwrap_or(&lower_full)
+        .trim()
+        .to_string();
     let self_plan = self_operation_plan(&lower);
     if !self_plan.is_empty() { return self_plan; }
     let t = lower
@@ -437,32 +450,61 @@ pub(super) fn render(calls: &[Value]) -> String {
                     r["inspect"], r["tools"], r["owner_actions"]
                 ),
                 "mata_dewa_query" => {
-                    let w = &r["latest"];
-                    let mut data = Vec::new();
-                    for (k, name, unit) in [
-                        ("temperatureC", "suhu", "°C"),
-                        ("humidityPct", "kelembapan", "%"),
-                        ("precipitationMm", "presipitasi", " mm"),
-                    ] {
-                        if w[k].is_number() {
-                            data.push(format!("{name} {}{unit}", w[k]))
+                    let place = r["place"]["name"].as_str().unwrap_or("lokasi terkonfigurasi");
+                    let source = r["source"].as_str().unwrap_or("sumber Mata Dewa");
+                    if r["ok"] != true || r["error"].is_string() {
+                        let reason = r["reason"].as_str().unwrap_or("");
+                        let detail = if reason.contains("429") {
+                            "provider membatasi permintaan (HTTP 429), kuota upstream saat ini habis atau terlalu sering diminta"
+                        } else if !reason.is_empty() {
+                            reason
+                        } else {
+                            "pengambilan terakhir belum menghasilkan data segar"
+                        };
+                        let fetched = r["fetchedAt"].as_str().unwrap_or("belum tercatat");
+                        format!(
+                            "Sambaran petir {place}: data segar belum tersedia. {detail}. Sumber {source}. Pengambilan terakhir {fetched}. Ini bukan bukti tidak ada petir; Damar tidak mengarang angka pengganti."
+                        )
+                    } else if r["kind"] == "petir" {
+                        let count = r["count"].as_u64().unwrap_or(0);
+                        let radius = r["radiusKm"].as_f64().unwrap_or(100.0);
+                        let fetched = r["fetchedAt"].as_str().unwrap_or("tidak diketahui");
+                        if count == 0 {
+                            format!(
+                                "Tidak ada sambaran petir terdeteksi dalam radius {radius:.0} km dari {place} pada jendela pantau terakhir. Sumber {source}. Waktu pengambilan {fetched}."
+                            )
+                        } else {
+                            let latest = &r["latest"];
+                            let when = latest["time"].as_str().unwrap_or("tidak diketahui");
+                            let dist = latest["distanceKm"].as_f64()
+                                .map(|d| format!(", terdekat {d:.1} km"))
+                                .unwrap_or_default();
+                            format!(
+                                "Ada {count} sambaran petir terdeteksi dalam radius {radius:.0} km dari {place}{dist}. Sambaran terakhir {when}. Sumber {source}. Waktu pengambilan {fetched}."
+                            )
                         }
+                    } else {
+                        let w = &r["latest"];
+                        let mut data = Vec::new();
+                        for (k, name, unit) in [
+                            ("temperatureC", "suhu", " derajat C"),
+                            ("humidityPct", "kelembapan", "%"),
+                            ("precipitationMm", "presipitasi", " mm"),
+                        ] {
+                            if w[k].is_number() {
+                                data.push(format!("{name} {}{unit}", w[k]))
+                            }
+                        }
+                        if data.is_empty() {
+                            data.push("pengukuran belum tersedia".into())
+                        }
+                        format!(
+                            "Mata Dewa {place}: {}. Sumber {source}. Waktu data {} ({}).",
+                            data.join(", "),
+                            r["observedAt"].as_str().unwrap_or("tidak diketahui"),
+                            r["freshness"].as_str().unwrap_or("kesegaran belum diketahui")
+                        )
                     }
-                    if data.is_empty() {
-                        data.push("pengukuran belum tersedia".into())
-                    }
-                    format!(
-                        "Mata Dewa — {}. {}. Sumber {}. Waktu data {} ({}).",
-                        r["place"]["name"]
-                            .as_str()
-                            .unwrap_or("lokasi terkonfigurasi"),
-                        data.join(", "),
-                        r["source"].as_str().unwrap_or("tidak diketahui"),
-                        r["observedAt"].as_str().unwrap_or("tidak diketahui"),
-                        r["freshness"]
-                            .as_str()
-                            .unwrap_or("kesegaran belum diketahui")
-                    )
                 }
                 "damar_ui" => {
                     let ack = &r["ack"];

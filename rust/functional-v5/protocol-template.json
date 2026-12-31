@@ -1,0 +1,22 @@
+{
+  "build": "07a74bc53c6e9762f162b216a5307715b080cf605daedb178c5d554c909b3cae",
+  "scripts": {
+    "audit_cees.py": "8de10e24121e439418c0b21b8c9bebd0aa5e15261f8ee48d65bcfd7b6357bf27",
+    "perception_pilot.py": "2ea73a3df0ffe17b9011a897e209daae2fc6abef5031bd9262aa5e9181d9b6c5",
+    "compare_perception.py": "132dd5b62347cff0e895b295aca77d321d8d4ab7cf640ae477fda1269b853177"
+  },
+  "registration": null,
+  "registered_at": null,
+  "pilot_report": null,
+  "sampling_plan": null,
+  "consent_record": null,
+  "codes": [],
+  "margins": {
+    "accuracy": null,
+    "false_positive": null,
+    "calibration": null,
+    "session_drift": null,
+    "clarity_minus_accuracy": null,
+    "second_session": null
+  }
+}

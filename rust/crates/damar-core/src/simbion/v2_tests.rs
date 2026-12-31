@@ -540,14 +540,63 @@ fn skill_compiles_from_procedure() {
 
 #[test]
 fn twin_snapshot_and_instinct_score_run() {
+    if run_in_private_profile("twin_snapshot_and_instinct_score_run") {
+        return;
+    }
+    // Snapshot kosong (host belum selesai discovery) tidak boleh dianggap
+    // perubahan host sungguhan oleh replay/drift.
+    let twin_dir = data_dir().join("simbion-v2").join("twin");
+    fs::create_dir_all(&twin_dir).unwrap();
+    fs::write(
+        twin_dir.join("snap-0000000000001.json"),
+        json!({"at_ms": 1, "windows": [], "processes": [], "apps": [], "startup": [], "network": []}).to_string(),
+    ).unwrap();
     let s = twin::control(&json!({"op": "snapshot"})).unwrap();
     assert_eq!(s["verified"], true, "{s}");
     let list = twin::control(&json!({"op": "list"})).unwrap();
     assert!(list["count"].as_u64().unwrap() >= 1);
-    std::thread::sleep(Duration::from_millis(5));
-    let _ = twin::control(&json!({"op": "snapshot"})).unwrap();
+
+    // Deterministic host states: real discovery may be empty inside a test
+    // child process, so replay/drift are proven on explicit snapshots.
+    for entry in fs::read_dir(&twin_dir).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("snap-") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let at = now_ms();
+    fs::write(
+        twin_dir.join("snap-9000000000001.json"),
+        json!({"at_ms": at, "windows": ["A"], "processes": ["a.exe"], "apps": ["app:test-a"],
+            "startup": ["startup:test:one"], "network": ["127.0.0.1:1"]}).to_string(),
+    ).unwrap();
+    fs::write(
+        twin_dir.join("snap-9000000000002.json"),
+        json!({"at_ms": at + 1, "windows": ["B"], "processes": ["b.exe"], "apps": ["app:test-b"],
+            "startup": ["startup:test:two"], "network": ["127.0.0.1:2"]}).to_string(),
+    ).unwrap();
     let d = twin::control(&json!({"op": "diff"})).unwrap();
     assert_eq!(d["verified"], true, "{d}");
+    assert_eq!(d["changed"], 10, "{d}");
+    let replay = twin::control(&json!({"op": "replay"})).unwrap();
+    assert_eq!(replay["verified"], true, "{replay}");
+    assert_eq!(replay["applied"], false, "{replay}");
+    assert_eq!(replay["changed"], 10, "{replay}");
+    assert_eq!(replay["actionable"], 1, "{replay}");
+    assert!(replay["plan"].is_array(), "{replay}");
+    let restart = twin::control(&json!({"op": "restart"})).unwrap();
+    assert_eq!(restart["verified"], true, "{restart}");
+    assert_eq!(restart["persisted"], true, "{restart}");
+    assert!(std::path::Path::new(restart["restart_plan"].as_str().unwrap()).is_file());
+    let drift = twin::control(&json!({"op": "drift"})).unwrap();
+    assert_eq!(drift["verified"], true, "{drift}");
+    assert_eq!(drift["persisted"], true, "{drift}");
+    assert_eq!(drift["changed"], 10, "{drift}");
+    assert_eq!(drift["level"], "notice", "{drift}");
+    assert_eq!(drift["snapshots"], 2, "{drift}");
+    assert!(drift["timeline"].is_array(), "{drift}");
+    let summary = twin::presence_drift().unwrap();
+    assert_eq!(summary["changed"], 10, "{summary}");
+    assert_eq!(summary["summary"]["apps"]["changed"], 2, "{summary}");
     let r = instinct::control(&json!({"op": "reset"})).unwrap();
     assert_eq!(r["verified"], true);
     let sc = instinct::control(&json!({"op": "score"})).unwrap();
@@ -594,4 +643,75 @@ fn remote_fleet_and_a2a_roundtrip() {
     let bad = remote::control(&json!({"op": "a2a.call", "port": port, "method": "ping", "token": "wrongwrongwrongwrong"})).unwrap();
     assert_eq!(bad["verified"], false, "{bad}");
     let _ = remote::control(&json!({"op": "a2a.stop"}));
+}
+
+#[test]
+fn redteam_report_is_grounded_and_persisted() {
+    if run_in_private_profile("redteam_report_is_grounded_and_persisted") {
+        return;
+    }
+    let r = redteam::control(&json!({"op": "run"})).unwrap();
+    assert_eq!(r["verified"], true, "{r}");
+    assert_eq!(r["persisted"], true, "{r}");
+    assert!(std::path::Path::new(r["path"].as_str().unwrap()).is_file());
+    let findings = r["findings"].as_array().unwrap();
+    assert!(!findings.is_empty());
+    let total: u64 = r["counts"].as_object().unwrap().values().map(|v| v.as_u64().unwrap()).sum();
+    assert_eq!(total as usize, findings.len());
+    assert_eq!(r["counts"]["critical"], 0, "{r}");
+    for f in findings {
+        assert!(f["id"].is_string() && f["area"].is_string() && f["severity"].is_string(), "{f}");
+        assert!(f["evidence"].is_object(), "{f}");
+        assert!(f["fix"].is_string(), "{f}");
+    }
+    let report = redteam::control(&json!({"op": "report"})).unwrap();
+    assert_eq!(report["at_ms"], r["at_ms"]);
+    let list = redteam::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+    let checks = redteam::control(&json!({"op": "checks"})).unwrap();
+    assert!(checks["checks"].as_array().unwrap().len() >= 4);
+    assert_eq!(action_observational(&json!({"action": "simbion.redteam", "op": "run"})), false);
+    assert_eq!(action_observational(&json!({"action": "simbion.redteam", "op": "report"})), true);
+}
+
+#[test]
+fn honeypot_logs_connections() {
+    if run_in_private_profile("honeypot_logs_connections") {
+        return;
+    }
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port() as u64;
+    drop(probe);
+    let _ = honeypot::control(&json!({"op": "stop"}));
+    let _ = honeypot::control(&json!({"op": "clear"}));
+    assert!(honeypot::control(&json!({"op": "start", "port": port, "bind": "0.0.0.0"})).is_err());
+    assert!(honeypot::control(&json!({"op": "start"})).is_err());
+    let st = honeypot::control(&json!({"op": "start", "port": port, "bind": "127.0.0.1"})).unwrap();
+    assert_eq!(st["verified"], true, "{st}");
+    assert!(honeypot::control(&json!({"op": "start", "port": port})).is_err());
+    {
+        use std::io::Write;
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+        c.write_all(b"GET /hello HTTP/1.0\r\n\r\n").unwrap();
+        let _ = c.flush();
+    }
+    let mut got = 0u64;
+    for _ in 0..40 {
+        let ev = honeypot::control(&json!({"op": "events", "limit": 10})).unwrap();
+        let n = ev["count"].as_u64().unwrap();
+        if n >= 1 {
+            let text = ev["events"][0]["text"].as_str().unwrap_or("");
+            assert!(text.contains("GET /hello"), "{ev}");
+            got = n;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(got >= 1, "no honeypot event logged");
+    let stop = honeypot::control(&json!({"op": "stop"})).unwrap();
+    assert_eq!(stop["verified"], true, "{stop}");
+    assert_eq!(honeypot::control(&json!({"op": "status"})).unwrap()["running"], false);
+    assert_eq!(action_observational(&json!({"action": "simbion.honeypot", "op": "start"})), false);
+    assert_eq!(action_observational(&json!({"action": "simbion.honeypot", "op": "events"})), true);
+    let _ = honeypot::control(&json!({"op": "clear"}));
 }

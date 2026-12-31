@@ -401,6 +401,11 @@ mod win32 {
         pub fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
         pub fn SetWindowPos(hwnd: *mut c_void, insert_after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     }
+    pub const DWMWA_CLOAK: u32 = 13;
+    #[link(name = "dwmapi")]
+    extern "system" {
+        pub fn DwmSetWindowAttribute(hwnd: *mut c_void, attr: u32, value: *const c_void, size: u32) -> i32;
+    }
     #[link(name = "comctl32")]
     extern "system" {
         pub fn SetWindowSubclass(hwnd: *mut c_void, proc: extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize, id: usize, ref_data: usize) -> i32;
@@ -442,6 +447,28 @@ fn hwnd_of(win: &tauri::WebviewWindow) -> *mut core::ffi::c_void {
 fn hwnd_of(_win: &tauri::WebviewWindow) -> *mut core::ffi::c_void {
     std::ptr::null_mut()
 }
+
+/// DWM cloak hides the window from composition without hiding it from
+/// the shell: geometry, focus and WebView2 keep running. Used while
+/// the standby window expands to Full, because DWM otherwise paints
+/// the stale WebView2 surface (the orb, rendered for the small window)
+/// at the top-left of the enlarged window for a frame. That flash at
+/// the left edge is what reads as Presence arriving from the side.
+#[cfg(target_os = "windows")]
+fn set_window_cloak(hwnd: *mut core::ffi::c_void, cloak: bool) {
+    if hwnd.is_null() { return; }
+    unsafe {
+        let value: i32 = if cloak { 1 } else { 0 };
+        win32::DwmSetWindowAttribute(
+            hwnd,
+            win32::DWMWA_CLOAK,
+            &value as *const i32 as *const core::ffi::c_void,
+            4,
+        );
+    }
+}
+#[cfg(not(target_os = "windows"))]
+fn set_window_cloak(_hwnd: *mut core::ffi::c_void, _cloak: bool) {}
 
 #[cfg(target_os = "windows")]
 const HIT_TEST_SUBCLASS_ID: usize = 0x4441_4d41;
@@ -1189,14 +1216,63 @@ fn sync_surface(
             || (cur.width - b.width).abs() > 0.5
             || (cur.height - b.height).abs() > 0.5)
         {
-            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize {
-                width: b.width,
-                height: b.height,
-            }));
-            let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition {
-                x: b.x,
-                y: b.y,
-            }));
+            #[cfg(target_os = "windows")]
+            {
+                let hwnd = hwnd_of(&win);
+                // Expanding standby -> Full: cloak before the native
+                // resize so the stale orb surface never paints at the
+                // top-left of the full window. The renderer uncloaks
+                // via its morph-origin signal once the tiny workspace
+                // is materialised at the orb; the timer is a fallback
+                // so the window can never stay cloaked.
+                let expanding_to_full = full && cur.width < b.width - 400.0;
+                if expanding_to_full {
+                    set_window_cloak(hwnd, true);
+                    let hwnd_usize = hwnd as usize;
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(900));
+                        set_window_cloak(hwnd_usize as *mut core::ffi::c_void, false);
+                    });
+                }
+                let moved = if hwnd.is_null() {
+                    0
+                } else {
+                    unsafe {
+                        win32::SetWindowPos(
+                            hwnd,
+                            core::ptr::null_mut(),
+                            (b.x * scale).round() as i32,
+                            (b.y * scale).round() as i32,
+                            (b.width * scale).round() as i32,
+                            (b.height * scale).round() as i32,
+                            win32::SWP_NOZORDER
+                                | win32::SWP_NOACTIVATE
+                                | win32::SWP_NOOWNERZORDER,
+                        )
+                    }
+                };
+                if moved == 0 {
+                    let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize {
+                        width: b.width,
+                        height: b.height,
+                    }));
+                    let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+                        x: b.x,
+                        y: b.y,
+                    }));
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize {
+                    width: b.width,
+                    height: b.height,
+                }));
+                let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+                    x: b.x,
+                    y: b.y,
+                }));
+            }
         }
         if !win_is_visible(&win) {
             let _ = win.show();
@@ -2101,8 +2177,16 @@ fn shell_window_control(app: tauri::AppHandle, action: String, webview: tauri::W
 }
 
 #[tauri::command]
-fn shell_log_mode_transition(entry: serde_json::Value, webview: tauri::Webview<tauri::Wry>) {
+fn shell_log_mode_transition(app: tauri::AppHandle, entry: serde_json::Value, webview: tauri::Webview<tauri::Wry>) {
     if !presence_caller(&webview) { return; }
+    // Renderer has measured the morph origin and is about to reveal
+    // the tiny workspace at the orb: first visible frame of the wake
+    // must be that, not the stale orb surface at the window origin.
+    if entry["action"].as_str() == Some("morph-origin") {
+        if let Some(win) = presence_win(&app) {
+            set_window_cloak(hwnd_of(&win), false);
+        }
+    }
     log_mode_transition(&entry);
 }
 
