@@ -8320,7 +8320,7 @@ async function handleCctvHlsProxy(req, res) {
       const { buf } = await cctvHlsFetchBuffer(target.href, 30000, true);
       const text = buf.toString('utf8');
       const segLines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !/\.m3u8($|\?)/i.test(l));
-      segLines.slice(0,0).reverse().forEach(l => {
+      segLines.slice(-10).forEach(l => {
         try { cctvHlsSegment(new URL(l, target.href).href).catch(() => {}); } catch {}
       });
       const lines = text.split(/\r?\n/).map(line => {

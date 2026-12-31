@@ -2,12 +2,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createHud,updateHud,projection}=require('../src/cli/hud-state.cjs');
 
-test('Live HUD starts unqueried and marks absent Skills contract unavailable without synthetic data',()=>{
+test('Live HUD starts unqueried for every catalog including Skills, without synthetic data',()=>{
  const hud=createHud(),view=projection(hud);
  assert.equal(view.runtime.state,'NOT_QUERIED');
  assert.equal(view.subagents.state,'NOT_QUERIED');
  assert.equal(view.diff.state,'NO_VERIFIED_DIFF');
- assert.equal(view.catalogs.skills.state,'UNAVAILABLE');
+ assert.equal(view.catalogs.skills.state,'NOT_QUERIED');
   assert.equal(view.catalogs.mcp.state,'NOT_QUERIED');
   assert.equal(view.catalogs.tools.state,'NOT_QUERIED');
 });

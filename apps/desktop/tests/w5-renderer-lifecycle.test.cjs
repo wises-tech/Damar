@@ -33,7 +33,9 @@ test('renderer cursor protocol preserves astral character prefix in actual Pytho
   const [line]=await frame;const result=JSON.parse(line);
   assert.equal(result.ok,true);
   const plain=result.frame.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');
-  assert.ok(plain.includes('A😀▏B'));
+  // Classic conhost fonts lack U+258F, so the renderer swaps the caret
+  // glyph to \u2502 there; either marker proves the astral prefix is intact.
+  assert.ok(plain.includes('A😀▏B') || plain.includes('A😀\u2502B'));
  }finally{const closed=once(h.tui.renderer,'close');h.tui.close();await closed;h.input.destroy();h.output.destroy();}
 });
 test('original renderer clamps excess transcript scroll and Ctrl+Home/End use native bounds',{timeout:10000},async()=>{
@@ -180,7 +182,7 @@ test('original selection geometry survives renderer frames and wheel scroll',{ti
 });
 test('NO_COLOR and TERM=dumb remove color styling without breaking the original frame',()=>{
  const root=path.resolve(__dirname,'..'),renderer=path.join(root,'src/cli/w5-renderer.py');
- const prototype=path.join(root,'prototype-w5-cli/20261114-000108');
+ const prototype=path.join(root,'w5-cli');
  for(const env of [{NO_COLOR:'1',TERM:'xterm-256color'},{NO_COLOR:'',TERM:'dumb'}]){
   const run=spawnSync('python',['-B',renderer,'--prototype',prototype],{input:JSON.stringify({cols:120,rows:40,messages:[{role:'assistant',text:'plain fallback fixture'}]})+'\n',encoding:'utf8',timeout:10000,env:{...process.env,...env,PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1'}});
   assert.equal(run.status,0,run.stderr);const response=JSON.parse(run.stdout.trim());
@@ -189,7 +191,7 @@ test('NO_COLOR and TERM=dumb remove color styling without breaking the original 
 });
 test('compact viewport preserves original prompt inside a 20x8 terminal',()=>{
  const root=path.resolve(__dirname,'..'),renderer=path.join(root,'src/cli/w5-renderer.py');
- const prototype=path.join(root,'prototype-w5-cli/20261114-000108');
+ const prototype=path.join(root,'w5-cli');
  const run=spawnSync('python',['-B',renderer,'--prototype',prototype],{input:JSON.stringify({cols:20,rows:8,draft:'draft stays visible'})+'\n',encoding:'utf8',timeout:10000,env:{...process.env,PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1'}});
  assert.equal(run.status,0,run.stderr);const response=JSON.parse(run.stdout.trim());
  assert.equal(response.ok,true);assert.equal(response.cols,20);assert.equal(response.rows,8);

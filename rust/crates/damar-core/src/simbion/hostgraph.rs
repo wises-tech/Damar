@@ -522,6 +522,69 @@ pub(crate) fn query(a: &Value) -> Result<Value> {
             let verb = a["verb"].as_str().ok_or("VERB_REQUIRED")?;
             Ok(grant_info(target, verb))
         }
+        "sql" => {
+            let raw = a["query"].as_str().ok_or("QUERY_REQUIRED")?;
+            let q = raw.trim().trim_end_matches(';').trim();
+            if q.is_empty() || q.len() > 4000 {
+                return Err("SQL_BOUNDS".into());
+            }
+            if q.contains(';') {
+                return Err("SQL_SINGLE_STATEMENT_ONLY".into());
+            }
+            let lower = q.to_ascii_lowercase();
+            if !(lower.starts_with("select") || lower.starts_with("with")) {
+                return Err("SQL_READ_ONLY_ONLY".into());
+            }
+            for bad in [
+                "insert", "update", "delete", "drop", "alter", "create", "replace", "attach",
+                "detach", "pragma", "vacuum", "reindex", "savepoint", "load_extension", "begin",
+            ] {
+                if lower
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|t| t == bad)
+                {
+                    return Err("SQL_READ_ONLY_ONLY".into());
+                }
+            }
+            let db = conn()?;
+            let limit = a["limit"].as_u64().unwrap_or(50).min(200) as usize;
+            let mut stmt = db.prepare(q).map_err(|_| "SQL_PREPARE")?;
+            let cols: Vec<String> = stmt
+                .column_names()
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
+            if cols.is_empty() || cols.len() > 40 {
+                return Err("SQL_COLUMNS".into());
+            }
+            let mut rows_out = Vec::new();
+            let mut rows = stmt.query([]).map_err(|_| "SQL_QUERY")?;
+            while let Some(row) = rows.next().map_err(|_| "SQL_ROW")? {
+                let mut obj = serde_json::Map::new();
+                for (i, c) in cols.iter().enumerate() {
+                    let v: rusqlite::types::Value =
+                        row.get(i).unwrap_or(rusqlite::types::Value::Null);
+                    let j = match v {
+                        rusqlite::types::Value::Null => Value::Null,
+                        rusqlite::types::Value::Integer(n) => json!(n),
+                        rusqlite::types::Value::Real(f) => json!(f),
+                        rusqlite::types::Value::Text(s) => {
+                            json!(s.chars().take(400).collect::<String>())
+                        }
+                        rusqlite::types::Value::Blob(_) => json!("<blob>"),
+                    };
+                    obj.insert(c.clone(), j);
+                }
+                rows_out.push(Value::Object(obj));
+                if rows_out.len() >= limit {
+                    break;
+                }
+            }
+            Ok(json!({
+                "columns": cols, "rows": rows_out, "count": rows_out.len(),
+                "limited": rows_out.len() >= limit, "verified": true
+            }))
+        }
         _ => Ok(summary()),
     }
 }

@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// Two CLI surfaces exist by design: this root daemon CLI (bin damar,
+// npm run cli) talks to the daemon runtime, while the desktop private
+// Core CLI (apps/desktop/src/cli/main.cjs, via damar.cmd) talks to live
+// Core at 127.0.0.1:29623. Messages differ per surface; the desktop CLI
+// error hints point at START_DAMAR_CORE.ps1 for its Core.
 
 // Alias env lama AETHER_* -> DAMAR_* (deprecated; kanonik = DAMAR_*).
 require("../config/envCompat");

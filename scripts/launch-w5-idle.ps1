@@ -1,3 +1,6 @@
+# DINONAKTIFKAN 2026-12-31: surface prototype lama memakai suara OS.
+# Suara Damar satu jalur Rust Core Supertonic. Pakai Presence Damar live.
+throw 'Surface prototype lama dinonaktifkan: suara OS dilarang, pakai Presence Damar (Rust Core Supertonic).'
 $ErrorActionPreference = 'Stop'
 $Port = 2906
 $root = Split-Path -Parent $PSScriptRoot

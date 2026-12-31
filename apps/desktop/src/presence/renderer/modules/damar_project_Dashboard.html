@@ -529,11 +529,15 @@
       </div>
       <p id="acc-prop-mission" class="text-xs text-ember-100/85 leading-relaxed"></p>
       <div class="space-y-2 text-xs">
-        <div class="font-mono text-[10px] uppercase tracking-wider text-ember-300/80">Jenis &amp; Folder Tujuan Project</div>
-        <div class="flex gap-2">
-          <button id="acc-kind-new" type="button" class="chamfer-pill px-3 py-1.5 text-[11px] font-mono text-ember-50 border-ember-400">Project Baru</button>
-          <button id="acc-kind-improve" type="button" class="chamfer-pill px-3 py-1.5 text-[11px] font-mono text-ember-200/65">Perbaikan Project Ada</button>
-        </div>
+        <div class="font-mono text-[10px] uppercase tracking-wider text-ember-300/80">Jenis Pengajuan (otomatis, bisa dikoreksi)</div>
+        <select id="acc-kind-select" class="dark-select w-full px-3 py-2 bg-void/90 border border-ember-400/25 text-xs text-ember-50">
+          <option value="new_project">Project Baru</option>
+          <option value="project_improvement">Perbaikan Project Ada</option>
+          <option value="damar_internal">Perbaikan Damar</option>
+          <option value="decision">Keputusan / Aturan</option>
+          <option value="research">Riset</option>
+        </select>
+        <div id="acc-kind-note" class="text-[11px] font-mono text-ember-200/70"></div>
         <div id="acc-new-folder-box" class="flex items-center justify-between gap-2 p-2.5 bg-void/90 border border-ember-400/25">
           <span id="acc-picked-folder" class="font-mono text-[11px] text-ember-200 truncate">Belum ada folder dipilih</span>
           <button id="acc-btn-pick-folder" type="button" class="chamfer-pill px-3 py-1 text-[10.5px] font-mono text-ember-200 shrink-0">PILIH FOLDER...</button>
@@ -1653,20 +1657,29 @@
       document.getElementById('modal-project-detail').classList.remove('hidden');
     }
 
+    const ACC_KIND_META = {
+      new_project: { label: 'ACC -> Project', note: 'Project baru: pilih folder tujuan project.' },
+      project_improvement: { label: 'ACC -> Perbaikan Project', note: 'Perbaikan project ada: pilih project yang diperbaiki.' },
+      damar_internal: { label: 'ACC -> Antrean Perbaikan Damar', note: 'Perbaikan internal Damar: tanpa folder project, sesudah ACC masuk antrean perbaikan Damar.' },
+      decision: { label: 'ACC -> Terapkan Keputusan', note: 'Keputusan atau aturan: tanpa folder project, sesudah ACC masuk antrean penerapan keputusan.' },
+      research: { label: 'ACC -> Antrean Riset', note: 'Riset: tanpa folder project, sesudah ACC masuk antrean riset.' },
+    };
     function syncAccModalKindUi() {
-      const isNew = state.accProjectKind !== 'improvement';
-      document.getElementById('acc-kind-new').className = `chamfer-pill px-3 py-1.5 text-[11px] font-mono ${isNew ? 'text-ember-50 border-ember-400' : 'text-ember-200/65'}`;
-      document.getElementById('acc-kind-improve').className = `chamfer-pill px-3 py-1.5 text-[11px] font-mono ${!isNew ? 'text-ember-50 border-ember-400' : 'text-ember-200/65'}`;
-      document.getElementById('acc-new-folder-box').classList.toggle('hidden', !isNew);
-      document.getElementById('acc-improve-box').classList.toggle('hidden', isNew);
+      const kind = ACC_KIND_META[state.accProposalKind] ? state.accProposalKind : 'research';
+      state.accProposalKind = kind;
+      document.getElementById('acc-kind-select').value = kind;
+      document.getElementById('acc-new-folder-box').classList.toggle('hidden', kind !== 'new_project');
+      document.getElementById('acc-improve-box').classList.toggle('hidden', kind !== 'project_improvement');
       document.getElementById('acc-picked-folder').textContent = state.accPickedFolder || 'Belum ada folder dipilih';
+      document.getElementById('acc-kind-note').textContent = ACC_KIND_META[kind].note;
+      document.getElementById('acc-btn-approve').textContent = ACC_KIND_META[kind].label;
     }
 
     function openProposalAccModal(proposalId) {
       const prop = state.pendingProposals.find(x => x.proposalId === proposalId);
       if (!prop) return;
       state.activeProposalId = prop.proposalId;
-      state.accProjectKind = 'new';
+      state.accProposalKind = prop.proposalKind || 'research';
       state.accPickedFolder = '';
       document.getElementById('acc-prop-title').textContent = prop.title;
       const summaryParts = [prop.mission || 'Pengajuan dari diskusi Pandawa Council siap diputuskan Owner.'];
@@ -1932,8 +1945,7 @@
       }
     });
 
-    document.getElementById('acc-kind-new').addEventListener('click', () => { state.accProjectKind = 'new'; syncAccModalKindUi(); });
-    document.getElementById('acc-kind-improve').addEventListener('click', () => { state.accProjectKind = 'improvement'; syncAccModalKindUi(); });
+    document.getElementById('acc-kind-select').addEventListener('change', (ev) => { state.accProposalKind = ev.target.value; syncAccModalKindUi(); });
     document.getElementById('acc-btn-pick-folder').addEventListener('click', () => {
       state.pickerTarget = 'acc';
       bridge.postAction('council-pick-folder', { title: 'Pilih Folder Tujuan Project Baru' });
@@ -1942,17 +1954,18 @@
     function submitProposalDecision(decision) {
       if (!state.activeProposalId) return;
       const note = document.getElementById('acc-owner-note').value.trim();
-      const projectKind = state.accProjectKind === 'improvement' ? 'improvement' : 'new';
+      const proposalKind = state.accProposalKind || 'research';
+      const projectKind = proposalKind === 'project_improvement' ? 'improvement' : 'new';
       let targetDir = null;
       let existingProjectId = null;
       if (decision === 'approve') {
-        if (projectKind === 'new') {
+        if (proposalKind === 'new_project') {
           if (!state.accPickedFolder) {
             showToast('Pilih folder tujuan project terlebih dahulu lewat PILIH FOLDER...');
             return;
           }
           targetDir = state.accPickedFolder;
-        } else {
+        } else if (proposalKind === 'project_improvement') {
           const sel = document.getElementById('acc-existing-select');
           const opt = sel?.selectedOptions?.[0];
           existingProjectId = sel?.value || null;
@@ -1967,12 +1980,13 @@
         proposalId: state.activeProposalId,
         decision,
         note,
+        proposalKind,
         projectKind,
         targetDir,
         existingProjectId,
       });
       document.getElementById('modal-proposal-acc').classList.add('hidden');
-      if (decision === 'approve') state.activeTab = 'active';
+      if (decision === 'approve' && (proposalKind === 'new_project' || proposalKind === 'project_improvement')) state.activeTab = 'active';
       showToast(`Keputusan (${decision}) dikirim ke Core...`);
     }
     document.getElementById('acc-btn-approve').addEventListener('click', () => submitProposalDecision('approve'));

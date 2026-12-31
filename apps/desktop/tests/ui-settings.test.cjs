@@ -15,9 +15,9 @@ function fakeCore({online=true,attached=true}={}){
 test('appearance lives in Core: defaults, Owner write through Core, nothing but core_session stored locally',async()=>{
  const directory=fs.mkdtempSync(TEST_SCRATCH + '/oneshot-20261113-212021/ui-settings-');
  const core=fakeCore(),settings=new UISettings(directory,{core});
- assert.deepEqual(await settings.sync(),{schema:1,theme:'damar-ember',animate_banner:true,language:'en',hud_position:'left'},'English is the default interface language');
+ assert.deepEqual(await settings.sync(),{schema:1,theme:'damar-ember',animate_banner:true,language:'id',hud_position:'left'},'Indonesian is the default interface language');
  await settings.save({theme:'emerald',bannerMode:'static',api_key:'not-a-credential',sidebarEnabled:false});
- assert.deepEqual(core.store.cli().cli,{theme:'emerald',animateBanner:false,language:'en',hudPosition:'left'});
+ assert.deepEqual(core.store.cli().cli,{theme:'emerald',animateBanner:false,language:'id',hudPosition:'left'});
  await settings.save({hudPosition:'bottom'});
  assert.equal((await new UISettings(directory,{core}).sync()).hud_position,'bottom','a second CLI sees the same Core value');
  await assert.rejects(settings.save({hudPosition:'diagonal'}),/CLI_SETTINGS_INVALID/);
@@ -55,13 +55,13 @@ test('malformed settings never fall through to original personal configuration',
  assert.equal(fs.readFileSync(file,'utf8'),'{"theme":"invented"}');
 });
 
-test('a legacy profile language "id" (old default, written by every old save) is not imported: DAMAR starts in English',async()=>{
+test('a legacy profile language "id" is imported: DAMAR starts in Indonesian by default',async()=>{
  const directory=fs.mkdtempSync(TEST_SCRATCH + '/oneshot-20261113-212021/ui-lang-');
  const core=fakeCore(),s=new UISettings(directory,{core});
  fs.writeFileSync(s.file,JSON.stringify({schema:1,theme:'emerald',animate_banner:true,language:'id',hud_position:'left'}));
- assert.equal(s.load().language,'en','English before Core is reachable');
- assert.equal((await s.sync()).language,'en');
- assert.deepEqual(core.store.cli().cli,{theme:'emerald',animateBanner:true,language:'en',hudPosition:'left'},'appearance imported, language left at the English default');
+ assert.equal(s.load().language,'id','Indonesian before Core is reachable');
+ assert.equal((await s.sync()).language,'id');
+ assert.deepEqual(core.store.cli().cli,{theme:'emerald',animateBanner:true,language:'id',hudPosition:'left'},'appearance and language imported');
 });
 test('legacy local profile is imported into Core once, then its keys are dropped; hostile files are refused untouched',async()=>{
  const directory=fs.mkdtempSync(TEST_SCRATCH + '/oneshot-20261113-212021/ui-profile-');

@@ -1,5 +1,6 @@
 """Local read-only measurement. No device capture or network."""
 import asyncio
+OCR_TEXT_LIMIT = 2000
 import hashlib
 import io
 import json
@@ -32,8 +33,8 @@ async def visual(path):
     text = result.text.strip()
     return dict(kind="visual", dimensions=dimensions, contrast=contrast,
                 language=engine.recognizer_language.language_tag,
-                lines=len(result.lines), text=text[:480], truncated=len(text)>480,
-                decision="CHECK_SOURCE" if not text or contrast<12 or len(text)>480 else "OCR_ONLY")
+                lines=len(result.lines), text=text[:OCR_TEXT_LIMIT], truncated=len(text)>OCR_TEXT_LIMIT,
+                decision="CHECK_SOURCE" if not text or contrast<12 or len(text)>OCR_TEXT_LIMIT else "OCR_ONLY")
 
 
 def audio(path, payload):
@@ -87,18 +88,46 @@ def measure(p):
     return result
 
 
+def screen_answer(data):
+    if len(data)>16000000 or not data.startswith(b"BM"):
+        raise ValueError("BAD_SCREEN")
+    with tempfile.TemporaryDirectory(prefix="damar-screen-") as directory:
+        image=Path(directory)/"region.bmp"
+        image.write_bytes(data)
+        return asyncio.run(visual(image))
+
+
+def error_answer(exc):
+    return {"error":str(exc) if type(exc)==ValueError and re.fullmatch("[A-Z0-9_]+",str(exc)) else type(exc).__name__}
+
+
 if __name__=="__main__":
+    if sys.argv[1:]==["--screen-worker"]:
+        # Warm OCR loop for Rust Core: one header line with the BMP byte
+        # count followed by exactly that many raw bytes. One JSON line back.
+        # Keeps Python/WinRT/PIL imports alive between screenshots.
+        while True:
+            header=sys.stdin.buffer.readline()
+            if not header:
+                break
+            try:
+                size=int(header.strip())
+                if size<=0 or size>16000000:
+                    raise ValueError("BAD_SCREEN")
+                data=sys.stdin.buffer.read(size)
+                if len(data)!=size:
+                    raise ValueError("SHORT_SCREEN")
+                answer=screen_answer(data)
+            except Exception as exc:
+                answer=error_answer(exc)
+            sys.stdout.write(json.dumps(answer,ensure_ascii=False)+"\n")
+            sys.stdout.flush()
+        sys.exit(0)
     try:
         if sys.argv[1:]==["--screen"]:
-            data=sys.stdin.buffer.read(16000001)
-            if len(data)>16000000 or not data.startswith(b"BM"):
-                raise ValueError("BAD_SCREEN")
-            with tempfile.TemporaryDirectory(prefix="damar-screen-") as directory:
-                image=Path(directory)/"region.bmp"
-                image.write_bytes(data)
-                answer=asyncio.run(visual(image))
+            answer=screen_answer(sys.stdin.buffer.read(16000001))
         else:
             answer=measure(json.load(sys.stdin.buffer))
     except Exception as exc:
-        answer={"error":str(exc) if type(exc)==ValueError and re.fullmatch("[A-Z0-9_]+",str(exc)) else type(exc).__name__}
+        answer=error_answer(exc)
     print(json.dumps(answer,ensure_ascii=False),end="")

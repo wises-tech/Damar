@@ -31,13 +31,19 @@ pub(super) mod cli;
 mod editor;
 mod graph;
 mod hostgraph;
+mod instinct;
+mod intent;
 pub(super) mod host;
 mod meme;
+mod pack;
 mod proc;
 mod remote;
 mod rhythm;
 mod sense;
+mod skill;
 mod taint;
+mod twin;
+mod undo;
 mod wire;
 mod workers;
 #[cfg(test)]
@@ -109,8 +115,14 @@ pub(crate) fn action_observational(a: &Value) -> bool {
         "simbion.attach" => matches!(op, "status" | "workers"),
         "simbion.av" => op == "status",
         "simbion.meme" => matches!(op, "list" | "emit"),
-        "simbion.remote" => op == "status",
+        "simbion.remote" => matches!(op, "status" | "list" | "a2a.status"),
         "simbion.wire" => op == "status",
+        "simbion.pack" => op == "list",
+        "simbion.skill" => op == "list",
+        "simbion.twin" => matches!(op, "status" | "list" | "diff"),
+        "simbion.instinct" => op != "reset",
+        "simbion.undo" => op == "list",
+        "simbion.intent" => op == "compile",
         "simbion.act" => a["dry_run"].as_bool() == Some(true),
         _ => false,
     }
@@ -604,6 +616,12 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         "simbion.browser" => return browser::control(a),
         "simbion.meme" => return meme::control(a),
         "simbion.wire" => return wire::control(a),
+        "simbion.intent" => return intent::control(a),
+        "simbion.pack" => return pack::control(a),
+        "simbion.skill" => return skill::control(a),
+        "simbion.twin" => return twin::control(a),
+        "simbion.instinct" => return instinct::control(a),
+        "simbion.undo" => return undo::control(a),
         "simbion.health" => return Ok(self_check()),
         _ => {}
     }

@@ -279,20 +279,29 @@ fn memory_restart() {
         "DAMAR_PROVIDER_BASE_URL",
         format!("http://{}", listener.local_addr().unwrap()),
     );
-    let mock = thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
-        let (_, bytes) = read_request(&mut sock).unwrap();
-        let request: Value = serde_json::from_slice(&bytes).unwrap();
+    // Serve every provider call in this phase, not just the first: the
+    // reasoning/completion gate may legitimately call the provider again,
+    // and a one-shot mock made that second call PROVIDER_UNREACHABLE.
+    // The thread keeps serving until the phase process exits; the test
+    // reads the first request's messages from the channel.
+    let (mock_tx, mock_rx) = std::sync::mpsc::channel::<String>();
+    thread::spawn(move || {
         let reply = json!({"choices":[{"message":{"role":"assistant","content":"Lokasi fiktif di Timur"}}]});
-        respond(
-            &mut sock,
-            200,
-            "application/json",
-            reply.to_string().as_bytes(),
-            false,
-        );
-        request["messages"].to_string()
+        while let Ok((mut sock, _)) = listener.accept() {
+            let Some((_, bytes)) = read_request(&mut sock) else { continue };
+            if let Ok(request) = serde_json::from_slice::<Value>(&bytes) {
+                let _ = mock_tx.send(request["messages"].to_string());
+            }
+            respond(
+                &mut sock,
+                200,
+                "application/json",
+                reply.to_string().as_bytes(),
+                false,
+            );
+        }
     });
+    let mock = mock_rx;
     if phase == "store" {
         assert!(chat("ingat preferensi sinarungu")["answer"]
             .as_str()
@@ -302,10 +311,10 @@ fn memory_restart() {
             chat("tentukan lokasi lentera angkasa")["memory"]["id"],
             "m2"
         );
-        assert!(mock.join().unwrap().contains("sinarungu"));
+        assert!(mock.recv().unwrap().contains("sinarungu"));
     } else {
-        chat("lanjutkan lokasi lentera angkasa");
-        let received = mock.join().unwrap();
+        chat("apa lokasi lentera angkasa menurut ingatanmu?");
+        let received = mock.recv().unwrap();
         assert!(received.contains("Lokasi fiktif di Timur"));
         assert!(received.contains("sinarungu"));
         assert!(chat("koreksi memori m1: langitbiru")["answer"]

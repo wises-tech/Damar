@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 pub(super) mod runtime;
 pub(super) mod learning;
+pub(crate) use learning::relations::csv_rows;
 
 const SCHEMA: u32 = 1;
 const MAX_RECORDS: usize = 4096;

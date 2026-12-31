@@ -1914,6 +1914,23 @@ fn signature(a: &Grid, b: &Grid) -> Vec<f64> {
     }
     v
 }
+// A depth cap can truncate a valid path when a query contains a longer
+// chain than any demonstration. Preserve the bounded prediction and offer
+// its continuation only in an otherwise unvalidated slot.
+fn retain_continuation(choices: &mut [Value]) {
+    if choices.len() <= 3 || choices[2].get("structural_support").is_some() {
+        return;
+    }
+    let family = |v: &Value, name: &str| v["program"][0].as_str() == Some(name);
+    if !choices[..2].iter().any(|v| family(v, "fork_beam")) {
+        return;
+    }
+    if let Some(index) = choices.iter().position(|v| family(v, "fork_extrapolation")) {
+        if index > 2 {
+            choices.swap(2, index)
+        }
+    }
+}
 fn rank(xs: &[Grid], ys: &[Grid], test: &Grid, candidates: &mut [Value], pool: bool) {
     let examples = xs
         .iter()
@@ -2406,6 +2423,9 @@ pub(crate) fn solve(task: &Value, depth: usize) -> Option<Value> {
                 }
             }
         }
+        if matches!(depth, 2 | 6) {
+            retain_continuation(&mut choices);
+        }
         if depth != 3 {
             choices.truncate(3);
         }
@@ -2435,6 +2455,23 @@ pub(crate) fn solve(task: &Value, depth: usize) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuation_keeps_original_and_respects_validated_slots() {
+        let original: Vec<_> = ["fork_beam", "other", "fallback", "fork_extrapolation"]
+            .iter()
+            .map(|name| json!({"program":[name]}))
+            .collect();
+        let mut slots = original.clone();
+        retain_continuation(&mut slots);
+        assert_eq!(&slots[..2], &original[..2]);
+        assert_eq!(slots[2], original[3]);
+        let mut protected = original;
+        protected[2]["structural_support"] = json!({"held_out":3});
+        let prior = protected.clone();
+        retain_continuation(&mut protected);
+        assert_eq!(protected, prior);
+    }
     #[test]
     fn stable_border_restores_original_ink_including_zero() {
         let x = vec![vec![7, 7, 7], vec![7, 0, 7], vec![7, 7, 7]];

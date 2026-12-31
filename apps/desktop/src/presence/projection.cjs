@@ -199,8 +199,11 @@ function projectSessionPills(sessions = [], privacy = 'redacted') {
   const rank = { WORKING: 3, ATTACHED: 2, IDLE: 1, CLOSED: 0 };
   const byLabel = new Map();
   for (const row of rows) {
-    const prev = byLabel.get(row.label);
-    if (!prev || (rank[row.state] || 0) > (rank[prev.state] || 0)) byLabel.set(row.label, row);
+    // Collapse only true repeats (same label AND state); distinct states
+    // of same-titled sessions are distinct information and stay.
+    const key = row.label + '|' + row.state;
+    const prev = byLabel.get(key);
+    if (!prev || (row.updatedAt || 0) > (prev.updatedAt || 0)) byLabel.set(key, row);
   }
   return [...byLabel.values()].slice(0, 8).map(({ closed, ...pill }) => pill);
 }
@@ -544,7 +547,8 @@ function pendingPermission(activity = []) {
     // Owner ruling 2026-11-28: wherever a request is presented WITH its key
     // points (tool, file or command detail), the full decision set is offered
     // (once / session / deny). The Authority Gate still enforces server-side.
-    allowable: true };
+    // A request with neither file nor detail is NOT fully shown: no Allow.
+    allowable: Boolean(text(p.file, 120) || text(p.detail, 140)) };
 }
 // Renderer copy of activity rows: allowlisted fields only (the feed is already redacted for the requester role).
 const int = v => (Number.isSafeInteger(v) ? v : null);

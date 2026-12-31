@@ -12,7 +12,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     destination = Path(sys.argv[1])
     destination.mkdir(exist_ok=False)
-    prototype = root / 'prototype-w5-cli/20261114-000108'
+    prototype = root / 'w5-cli'
     spec = importlib.util.spec_from_file_location('clipboard_original', prototype / 'console_input.py')
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

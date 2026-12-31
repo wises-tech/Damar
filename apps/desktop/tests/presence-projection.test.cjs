@@ -29,20 +29,25 @@ test('projection: privacy levels counts-only and hidden; unreachable Core never 
   assert.deepEqual(project(core(), { notificationPrivacy: 'hidden' }).notifications, []);
   assert.equal(project(core(), { notificationPrivacy: 'bogus' }).notifications[1].summary, 'Sensitive notification');
   const off = project({ reachable: false });
-  assert.equal(off.status, 'NOT_CONNECTED'); assert.equal(off.approvals, null); assert.equal(statusLine(off), 'DAMAR Core not connected');
+  // Status truth (Owner 2026-12-14): unreachable without a direct refusal
+  // is UNKNOWN (data late), never offline; only proven offline reads so.
+  assert.equal(off.status, 'UNKNOWN'); assert.equal(off.approvals, null);
+  assert.equal(statusLine(off), 'DAMAR Core status belum diketahui, data telat');
+  assert.equal(project({ reachable: false, coreState: 'offline' }).status, 'NOT_CONNECTED');
   assert.deepEqual(project(core()).presence.voice, { available: false, state: 'Unknown' });
 });
 
-test('settings: defaults equal the Owner prototype; invalid values fall back per key; exact keys', () => {
-  assert.deepEqual(DEFAULTS, { idleToNotchMs: 10000, morphMs: 620, reducedMotion: 'system', notchEnabled: true, notificationPrivacy: 'redacted', display: 'primary', position: 'top-center', voiceEnabled: false, displayName: 'Maronns', salutation: '', onboardingCompleted: false });
-  assert.deepEqual(KEYS, ['presence.idleToNotchMs', 'presence.morphMs', 'presence.reducedMotion', 'presence.notchEnabled', 'presence.notificationPrivacy', 'presence.display', 'presence.position', 'presence.voiceEnabled', 'presence.displayName', 'presence.salutation', 'presence.onboardingCompleted']);
+test('settings: defaults are Owner 120/120/1800 seconds; invalid values fall back per key; exact keys', () => {
+  assert.deepEqual(DEFAULTS, { idleToOrbSec: 120, orbToNotchSec: 120, notchHideSec: 1800, morphMs: 620, reducedMotion: 'system', notchEnabled: true, notificationPrivacy: 'redacted', display: 'primary', position: 'top-center', voiceEnabled: false, characterSoundEnabled: true, characterSoundVolume: 30, displayName: '', salutation: '', onboardingCompleted: false, callIdlePromptSec: 45, callIdleReplySec: 20, callIdleReminderSec: 15 });
+  assert.deepEqual(KEYS, Object.keys(DEFAULTS).map(k => 'presence.' + k));
   assert.equal(settingsFrom({ presence: { voiceEnabled: 'true' } }).voiceEnabled, false, 'mic is opt-in: only literal true');
   assert.equal(settingsFrom({ presence: { voiceEnabled: true } }).voiceEnabled, true);
   assert.equal(settingsFrom({ presence: { displayName: ' Ada ' } }).displayName, 'Ada');
-  for (const bad of ['x'.repeat(41), 'a' + String.fromCharCode(10) + 'b', 42]) assert.equal(settingsFrom({ presence: { displayName: bad } }).displayName, 'Maronns');
-  assert.deepEqual(settingsFrom({ presence: { idleToNotchMs: 5000, morphMs: 9999, reducedMotion: 'on', notchEnabled: 'yes', notificationPrivacy: 'hidden', display: '2779098405', position: 'left' } }),
-    { ...DEFAULTS, idleToNotchMs: 5000, reducedMotion: 'on', notificationPrivacy: 'hidden', display: '2779098405' });
-  assert.deepEqual(settingsFrom(null), DEFAULTS);
+  for (const bad of ['x'.repeat(41), 'a' + String.fromCharCode(10) + 'b', 42]) assert.equal(settingsFrom({ presence: { displayName: bad } }).displayName, '');
+  const got = settingsFrom({ presence: { idleToOrbSec: 60, morphMs: 9999, reducedMotion: 'on', notchEnabled: 'yes', notificationPrivacy: 'hidden', display: '2779098405', position: 'left' } });
+  for (const k of Object.keys(DEFAULTS)) assert.deepEqual(got[k], { ...DEFAULTS, idleToOrbSec: 60, reducedMotion: 'on', notificationPrivacy: 'hidden', display: '2779098405' }[k], k);
+  const dflt = settingsFrom(null);
+  for (const k of Object.keys(DEFAULTS)) assert.deepEqual(dflt[k], DEFAULTS[k], k);
 });
 
 const fakeSession = () => {
@@ -57,8 +62,12 @@ const reply = (status, body) => ({ ok: status < 400, status, text: async () => J
 test('Core client: requester token only, GET allowlist only; settings route absent (404) -> prototype defaults', async () => {
   const seen = [];
   const c = createCorePresence({ sessionDirectory: fakeSession(), endpoint: 'http://127.0.0.1:29699', transport: async (url, init) => { seen.push([url, init.method, init.headers.authorization]); return reply(404, { success: false, error: 'NOT_FOUND' }); } });
-  assert.deepEqual(await c.settings(), { source: 'defaults-route-absent', ...DEFAULTS });
-  assert.deepEqual(await c.snapshot(), { reachable: false, status: 404 });
+  const st = await c.settings();
+  assert.equal(st.source, 'defaults-route-absent');
+  for (const k of Object.keys(DEFAULTS)) assert.deepEqual(st[k], DEFAULTS[k], k);
+  const snap = await c.snapshot();
+  assert.equal(snap.reachable, false); assert.equal(snap.status, 404);
+  assert.equal(snap.coreState, 'unknown', 'a 404 read is UNKNOWN, never offline');
   assert.ok(seen.every(([u, m, a]) => m === 'GET' && a === 'Bearer req-token' && READS.includes(u.slice('http://127.0.0.1:29699'.length).replace(/\?from=\d+$/, ''))));
   assert.ok(!JSON.stringify(seen).includes('OWNER-TOKEN'), 'never uses the Owner credential');
   const down = createCorePresence({ sessionDirectory: fakeSession(), endpoint: 'http://127.0.0.1:29699', transport: async () => { throw Error('ECONNREFUSED'); } });
@@ -69,15 +78,15 @@ test('Core client: requester token only, GET allowlist only; settings route abse
 });
 
 test('watchCore: settings change in Core is applied live (fake timers, 5 s poll), unchanged pushes are suppressed', async t => {
-  let presence = { idleToNotchMs: 10000 };
+  let presence = { idleToOrbSec: 120 };
   const c = createCorePresence({ sessionDirectory: fakeSession(), endpoint: 'http://127.0.0.1:29699', transport: async url =>
     url.endsWith('/presence/settings') ? reply(200, { success: true, data: { presence } }) : reply(200, { success: true, data: { state: { state: 'READY' }, outstanding: {}, sessions: [], runs: [] } }) });
   const got = [], timers = [];
-  const w = watchCore(c, { onSettings: s => got.push(s.idleToNotchMs), setTimer: (fn, ms) => timers.push([fn, ms]), clearTimer: () => {} });
+  const w = watchCore(c, { onSettings: s => got.push(s.idleToOrbSec), setTimer: (fn, ms) => timers.push([fn, ms]), clearTimer: () => {} });
   await w.ready;
   assert.deepEqual(timers.map(x => x[1]), [2000, 5000]);
-  await w.pollSettings(); assert.deepEqual(got, [10000]);
-  presence = { idleToNotchMs: 3000 }; await w.pollSettings(); assert.deepEqual(got, [10000, 3000]);
+  await w.pollSettings(); assert.deepEqual(got, [120]);
+  presence = { idleToOrbSec: 60 }; await w.pollSettings(); assert.deepEqual(got, [120, 60]);
   w.stop();
 });
 
@@ -86,13 +95,17 @@ test('IPC policy: Owner page reads come from the projection; every mutation is r
   assert.deepEqual(uiResponse({ path: '/api/ui/approvals' }, p).data.data.length, 2);
   for (const r of [{ path: '/api/ui/conversations/messages', method: 'POST' }, { path: '/api/ui/notifications/x/dismiss', method: 'POST' }, { path: '/api/r9/turns/x/permission', method: 'POST' }, { path: '/api/ui/approvals', method: 'POST' }, { path: '/etc/passwd' }])
     assert.equal(uiResponse(r, p).ok, false, JSON.stringify(r));
-  assert.equal(uiResponse({ path: '/api/ui/missions' }, project({ reachable: false })).error.kind, 'UNAVAILABLE');
+  // UNKNOWN projection is served honestly with null data, not flattened
+  // into an offline failure; proven-offline is UNAVAILABLE.
+  const unk = uiResponse({ path: '/api/ui/missions' }, project({ reachable: false }));
+  assert.equal(unk.ok, true); assert.equal(unk.data.data, null); assert.equal(unk.data.coreState, 'unknown');
+  assert.equal(uiResponse({ path: '/api/ui/missions' }, project({ reachable: false, coreState: 'offline', status: 'NOT_CONNECTED' })).error.kind, 'UNAVAILABLE');
   assert.deepEqual(CHANNELS.invoke.filter(c => /approv|permission|grant|decision/i.test(c)), ['permission-decision'], 'the only decision channel');
 });
 
-test('Electron window flags: transparent frameless always-on-top, isolated sandboxed renderer', () => {
+test('Electron window flags: transparent frameless, full Presence never always-on-top, isolated sandboxed renderer', () => {
   const o = windowOptions({ bounds: { x: 0, y: 0, width: 100, height: 100 } });
-  assert.equal(o.transparent, true); assert.equal(o.frame, false); assert.equal(o.alwaysOnTop, true); assert.equal(o.backgroundColor, '#00000000');
+  assert.equal(o.transparent, true); assert.equal(o.frame, false); assert.equal(o.alwaysOnTop, false, 'Owner: full Presence must not cover other windows'); assert.equal(o.backgroundColor, '#00000000');
   const w = o.webPreferences;
   assert.equal(w.nodeIntegration, false); assert.equal(w.contextIsolation, true); assert.equal(w.sandbox, true);
   assert.equal(w.webSecurity, true); assert.equal(w.webviewTag, false); assert.equal(w.nodeIntegrationInSubFrames, false);
@@ -113,7 +126,7 @@ test('renderer files: Owner page byte-identical, product scripts appended, allow
   assert.equal(files.resolve('damar-presence://app/__preview-adapters/argon-assets/visuals/damar_notch_hero_rig.png').status, 200);
   for (const f of ['/fonts/Cinzel-VariableFont_wght.ttf', '/fonts/CinzelDecorative-Bold.ttf', '/presence-i18n.js']) assert.equal(files.resolve('damar-presence://app' + f).status, 200, f);
   for (const f of ['OFL-Cinzel.txt', 'OFL-CinzelDecorative.txt']) assert.match(fs.readFileSync(path.join(files.ROOT, 'fonts', f), 'utf8'), /SIL Open Font License, Version 1\.1/);
-  assert.match(page.body.toString(), /<script src="\/presence-i18n\.js" defer><\/script><script src="\/damar-island-fsm\.js"/);
+  assert.match(page.body.toString(), /<script src="\/presence-i18n\.js" defer><\/script><script src="\/modules\/module-mappers\.js" defer><\/script><script src="\/damar-island-fsm\.js"/);
   for (const bad of ['damar-presence://app/../main.cjs', 'damar-presence://app/%2e%2e/main.cjs', 'damar-presence://app/preload.cjs', 'damar-presence://app/__preview-adapters/argon-assets/../../main.cjs', 'damar-presence://other/idle_present', 'https://app/idle_present', 'damar-presence://app/idle_present?r9r2-demo=1'])
     assert.equal(files.resolve(bad).status === 200, false, bad);
   assert.match(files.CSP, /connect-src 'none'/); assert.match(files.CSP, /default-src 'none'/); assert.match(files.CSP, /font-src 'self'/);
@@ -127,7 +140,7 @@ test('pending permission from the redacted feed: newest open one; Allow only for
     { seq: 1, turnId: T, kind: 'permission_answer', permissionId: P(1), decision: 'once' },
     { seq: 2, turnId: T, kind: 'permission', permissionId: P(2), tool: 'workspace_run', file: null, added: null, removed: null },
   ];
-  assert.deepEqual(pendingPermission(feed), { turnId: T, permissionId: P(2), tool: 'workspace_run', file: null, added: null, removed: null, allowable: false });
+  assert.deepEqual(pendingPermission(feed), { turnId: T, permissionId: P(2), tool: 'workspace_run', file: null, detail: null, added: null, removed: null, allowable: false });
   assert.equal(pendingPermission(feed.slice(0, 1)).allowable, true);
   assert.equal(pendingPermission([...feed, { seq: 3, turnId: T, kind: 'final', status: 'CANCELLED' }]), null, 'ended turn has nothing pending');
   assert.deepEqual(Object.keys(activityRow({ seq: 1, turnId: T, kind: 'run', detail: 'rm -rf /', at: 1 })).sort(), ['added', 'at', 'file', 'kind', 'removed', 'seq', 'status', 'turnId']);
@@ -169,17 +182,20 @@ test('Mata Dewa alerts and Pandawa discussions: allowlisted rows, plate never co
   assert.equal(activityRows(feed, 'bogus')[0].label, 'Gate cam · watchlist match');
 });
 
-test('notch strings for alerts and discussions, English first and Indonesian', () => {
+test('notch strings for alerts and discussions, Indonesian default and English', () => {
   const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
   const win = { dispatchEvent() {} }, ctx = { window: win, document: { documentElement: {}, body: null, addEventListener() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o?.detail; } }, TextDecoder };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/presence/renderer/presence-i18n.js'), 'utf8'), ctx);
   const I = win.DAMAR_I18N;
+  // Default language is Indonesian (Owner); English only when configured.
+  assert.equal(I.t('alert', 'Gate cam · watchlist match'), 'Peringatan: Gate cam · watchlist match');
+  assert.equal(I.t('alertCount', 1), '1 peringatan'); assert.equal(I.t('alertCount', 2), '2 peringatan');
+  assert.equal(I.t('discussing', 2, 3), 'Pandawa berdiskusi (ronde 2/3)'); assert.equal(I.t('discussionDone'), 'Sintesis Pandawa selesai');
+  assert.equal(I.t('discussionEnded', 'FAILED'), 'Diskusi Pandawa gagal');
+  I.setLang('en');
   assert.equal(I.t('alert', 'Gate cam · watchlist match'), 'Alert: Gate cam · watchlist match');
   assert.equal(I.t('alertCount', 1), '1 alert'); assert.equal(I.t('alertCount', 2), '2 alerts');
   assert.equal(I.t('discussing', 2, 3), 'Pandawa discussing (round 2/3)'); assert.equal(I.t('discussionDone'), 'Pandawa synthesis done');
-  I.setLang('id');
-  assert.equal(I.t('discussing', 2, 3), 'Pandawa berdiskusi (ronde 2/3)'); assert.equal(I.t('alertCount', 1), '1 peringatan');
-  assert.equal(I.t('discussionEnded', 'FAILED'), 'Diskusi Pandawa gagal');
   const adapter = fs.readFileSync(path.join(__dirname, '../src/presence/renderer/presence-adapter.js'), 'utf8');
   assert.match(adapter, /a\.kind === 'alert'\) return a\.label \? T\('alert', a\.label\) : T\('alertCount', 1\)/);
   assert.match(adapter, /a\.kind === 'discussion'\) return a\.state === 'RUNNING' \? T\('discussing'/);

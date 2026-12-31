@@ -574,6 +574,7 @@
     }
     const snap = session.telemetry();
     window.__DAMAR_VOICE_LAST__ = snap;
+    logVoicePlayback(session, true);
     try {
       window.dispatchEvent(new CustomEvent('damar-voice-event', {
         detail: {
@@ -602,6 +603,26 @@
     return m ? ('Supertonic ' + m[1].toUpperCase()) : null;
   }
 
+  function logVoicePlayback(session, ok) {
+    try {
+      const snap = session.telemetry();
+      const detail = [
+        'engine=' + (snap.engine || '-'),
+        'voice=' + (snap.voice || '-'),
+        'source=' + (snap.synthesisSource || '-'),
+        'chunks=' + snap.chunkCount,
+        'wavBytes=' + snap.totalWavBytes,
+        'firstWavHash=' + (snap.firstWavHash || '-'),
+        'peakAmp=' + snap.peakAmp,
+        'nonZeroFrames=' + snap.nonZeroFrames,
+        'firstAudioMs=' + (snap.firstAudioMs ?? '-'),
+        'held=' + snap.speechHeld,
+        'error=' + (snap.error || '-'),
+        'surface=' + snap.surface,
+      ].join(' ');
+      window.damarDesktop?.logModeTransition?.({ ok: ok === true, action: 'voice-playback', reason: ok ? 'played' : 'held', detail: detail.slice(0, 220) });
+    } catch {}
+  }
   // BRIEF-VOICE3: Hold speech honestly when Supertonic cannot be recovered; NEVER speak with Windows speechSynthesis.
   function holdFailedSpeech(session, errCode) {
     if (session.cancelled || session.speechHeld || activeSession?.runId !== session.runId) return;
@@ -628,6 +649,7 @@
     }
     const snap = session.telemetry();
     window.__DAMAR_VOICE_LAST__ = snap;
+    logVoicePlayback(session, false);
     const nowAt = Date.now();
     try {
       window.dispatchEvent(new CustomEvent('damar-tts-held', {
@@ -1004,7 +1026,7 @@
       window.dispatchEvent(new CustomEvent('damar-chat-phase', { detail: msg.phase }));
       return;
     }
-    if (msg?.kind === 'chat-step') { window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: msg.step, key: msg.key || null } })); return; }
+    if (msg?.kind === 'chat-step') { window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: msg.step, key: msg.key || null, sources: msg.sources || null, detail: msg.detail || '', status: msg.status || 'done', durationMs: msg.durationMs ?? null } })); return; }
     if (msg?.kind === 'ui-action') { window.dispatchEvent(new CustomEvent('damar-ui-action', { detail: msg.action })); return; }
     if (msg?.config) applyConfig(msg.config);
     if (msg?.view) applyState(msg.view);

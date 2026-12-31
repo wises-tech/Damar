@@ -2,6 +2,32 @@
 //! the grounded action bus, autostart and sense organs.
 use super::*;
 
+// A worker or host registration must survive through its matching lookup.
+// Other tests change the process-wide profile while these tests run.
+fn run_in_private_profile(name: &str) -> bool {
+    let test = format!("simbion::v2_tests::{name}");
+    if std::env::var("DAMAR_TEST_V2_PROFILE").as_deref() == Ok(test.as_str()) {
+        return false;
+    }
+    let dir = std::env::temp_dir().join(format!("damar-v2-{}", hex_bytes(&random_bytes(16))));
+    fs::create_dir(&dir).unwrap();
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test, "--nocapture"])
+        .env("DAMAR_TEST_V2_PROFILE", &test)
+        .env("DAMAR_RUST_DATA_DIR", &dir)
+        .env("DAMAR_WORKSPACE", &dir)
+        .output();
+    fs::remove_dir_all(&dir).unwrap();
+    let output = result.unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout} {}", String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
+
 #[test]
 fn app_matching_uses_executable_then_unique_window_title() {
     let apps = vec![
@@ -299,6 +325,9 @@ fn meme_plant_emit_prune_cycle() {
 #[cfg(windows)]
 #[test]
 fn worker_spawn_supervise_stop() {
+    if run_in_private_profile("worker_spawn_supervise_stop") {
+        return;
+    }
     let name = format!("w{}", hex_bytes(&random_bytes(3)));
     let sp = workers::spawn(&json!({
         "name": name, "program": "cmd.exe", "args": ["/C", "ping -n 30 127.0.0.1 > NUL"]
@@ -364,6 +393,9 @@ fn remote_status_and_host_validation() {
 
 #[test]
 fn procedure_records_and_replays_through_the_bus() {
+    if run_in_private_profile("procedure_records_and_replays_through_the_bus") {
+        return;
+    }
     if authority_mode() == "read-only" {
         return;
     }
@@ -424,4 +456,142 @@ fn live_notepad_without_api() {
     let close = bus::act(&json!({"target": target, "verb": "close", "grant": true})).expect("close");
     assert_eq!(close["receipt"]["verified"], true, "{close}");
     let _ = child.kill();
+}
+
+#[test]
+fn intent_compiles_dsl_and_runs_through_bus() {
+    if run_in_private_profile("intent_compiles_dsl_and_runs_through_bus") {
+        return;
+    }
+    if authority_mode() == "read-only" {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("damar-intent-{}", hex_bytes(&random_bytes(5))));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("note.txt");
+    let target = format!("file:{}", file.display());
+    hostgraph::sync(&json!({
+        "fileNodes": [{"id": target, "kind": "file", "path": file.to_string_lossy()}]
+    }))
+    .unwrap();
+    let text = format!(
+        "goal: intent-{tag}\nwrite {target} {{\"content\":\"intent-ok\"}}\nread {target} {{\"limit\":100}}",
+        tag = hex_bytes(&random_bytes(3))
+    );
+    let c = intent::control(&json!({"op": "compile", "text": text})).unwrap();
+    assert_eq!(c["compiled"], true, "{c}");
+    assert_eq!(c["steps"], 2);
+    let r = intent::control(&json!({"op": "run", "id": c["id"].clone(), "grant": true})).unwrap();
+    assert_eq!(r["verified"], true, "{r}");
+    assert!(fs::read_to_string(&file).unwrap().contains("intent-ok"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pack_export_import_roundtrip() {
+    if run_in_private_profile("pack_export_import_roundtrip") {
+        return;
+    }
+    let _ = hostgraph::sync(&json!({}));
+    let text = format!(
+        "goal: pack-{}\nshell core:damar {{\"command\":\"echo pack\"}}",
+        hex_bytes(&random_bytes(3))
+    );
+    let c = intent::control(&json!({"op": "compile", "text": text})).unwrap();
+    let ex = pack::control(&json!({"op": "export", "id": c["id"].clone()})).unwrap();
+    assert_eq!(ex["verified"], true, "{ex}");
+    let im = pack::control(&json!({"op": "import", "path": ex["path"].clone()})).unwrap();
+    assert_eq!(im["imported"], true, "{im}");
+    let list = pack::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+}
+
+#[test]
+fn hostgraph_sql_is_read_only_and_returns_rows() {
+    let _ = hostgraph::sync(&json!({}));
+    let ok = hostgraph::query(&json!({
+        "op": "sql",
+        "query": "SELECT kind, COUNT(*) AS n FROM nodes GROUP BY kind ORDER BY n DESC",
+        "limit": 10
+    }))
+    .unwrap();
+    assert_eq!(ok["verified"], true);
+    assert!(!ok["rows"].as_array().unwrap().is_empty());
+    assert!(hostgraph::query(&json!({"op": "sql", "query": "DELETE FROM nodes"})).is_err());
+    assert!(hostgraph::query(&json!({"op": "sql", "query": "SELECT 1; DROP TABLE nodes"})).is_err());
+    assert!(hostgraph::query(&json!({"op": "sql", "query": "PRAGMA table_info(nodes)"})).is_err());
+}
+
+#[test]
+fn skill_compiles_from_procedure() {
+    let _ = hostgraph::sync(&json!({}));
+    let text = format!(
+        "goal: skill-{}\nshell core:damar {{\"command\":\"echo skill\"}}",
+        hex_bytes(&random_bytes(3))
+    );
+    let c = intent::control(&json!({"op": "compile", "text": text})).unwrap();
+    let s = skill::control(&json!({"op": "compile", "id": c["id"].clone()})).unwrap();
+    assert_eq!(s["compiled"], true, "{s}");
+    assert_eq!(s["verified"], true);
+    assert!(std::path::Path::new(s["path"].as_str().unwrap()).is_file());
+    let list = skill::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+}
+
+#[test]
+fn twin_snapshot_and_instinct_score_run() {
+    let s = twin::control(&json!({"op": "snapshot"})).unwrap();
+    assert_eq!(s["verified"], true, "{s}");
+    let list = twin::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+    std::thread::sleep(Duration::from_millis(5));
+    let _ = twin::control(&json!({"op": "snapshot"})).unwrap();
+    let d = twin::control(&json!({"op": "diff"})).unwrap();
+    assert_eq!(d["verified"], true, "{d}");
+    let r = instinct::control(&json!({"op": "reset"})).unwrap();
+    assert_eq!(r["verified"], true);
+    let sc = instinct::control(&json!({"op": "score"})).unwrap();
+    assert_eq!(sc["level"], "calm", "{sc}");
+}
+
+#[test]
+fn undo_restores_previous_file_version() {
+    if authority_mode() == "read-only" {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("damar-undo-{}", hex_bytes(&random_bytes(5))));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("v.txt");
+    let target = format!("file:{}", file.display());
+    hostgraph::sync(&json!({"fileNodes": [{"id": target, "kind": "file"}]})).unwrap();
+    let a = bus::act(&json!({"target": target, "verb": "write", "grant": true, "args": {"content": "first"}})).unwrap();
+    assert_eq!(a["receipt"]["verified"], true, "{a}");
+    let b = bus::act(&json!({"target": target, "verb": "write", "grant": true, "args": {"content": "second"}})).unwrap();
+    assert_eq!(b["receipt"]["verified"], true, "{b}");
+    let list = undo::control(&json!({"op": "list", "path": file.to_string_lossy()})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1, "{list}");
+    let r = undo::control(&json!({"op": "restore", "path": file.to_string_lossy()})).unwrap();
+    assert_eq!(r["verified"], true, "{r}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "first");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn remote_fleet_and_a2a_roundtrip() {
+    let _ = remote::control(&json!({"op": "add", "name": "n1", "host": "127.0.0.1", "user": "u", "transport": "ssh"}));
+    let list = remote::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1, "{list}");
+    let _ = remote::control(&json!({"op": "remove", "name": "n1"}));
+    let port = 39000u64 + (now_ms() % 2000);
+    let tok = "0123456789abcdef0123456789abcdef";
+    let st = remote::control(&json!({"op": "a2a.start", "port": port, "token": tok})).unwrap();
+    assert_eq!(st["verified"], true, "{st}");
+    let p = remote::control(&json!({"op": "a2a.call", "port": port, "method": "ping", "token": tok})).unwrap();
+    assert_eq!(p["verified"], true, "{p}");
+    assert_eq!(p["response"]["result"]["pong"], true, "{p}");
+    let h = remote::control(&json!({"op": "a2a.call", "port": port, "method": "health", "token": tok})).unwrap();
+    assert_eq!(h["verified"], true, "{h}");
+    let bad = remote::control(&json!({"op": "a2a.call", "port": port, "method": "ping", "token": "wrongwrongwrongwrong"})).unwrap();
+    assert_eq!(bad["verified"], false, "{bad}");
+    let _ = remote::control(&json!({"op": "a2a.stop"}));
 }

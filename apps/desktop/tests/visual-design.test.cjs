@@ -8,7 +8,7 @@ const {restrictedChildEnvironment}=require('../src/cli/child-environment.cjs');
 const root=path.join(__dirname,'..');
 function renderer(){
  const env=restrictedChildEnvironment();delete env.NO_COLOR;
- const child=spawn('python',['-u',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'prototype-w5-cli/20261114-000108')],{env,stdio:['pipe','pipe','ignore']});
+ const child=spawn('python',['-u',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'w5-cli')],{env,stdio:['pipe','pipe','ignore']});
  const lines=readline.createInterface({input:child.stdout});const queue=[];lines.on('line',l=>queue.shift()?.(JSON.parse(l)));
  return {frame:state=>new Promise(r=>{queue.push(r);child.stdin.write(JSON.stringify({messages:[],draft:'',theme:'damar-ember',bannerMode:'flame',sidebarEnabled:true,hud:{viewState:'INTRO'},language:'id',...state})+'\n');}),close:()=>child.kill()};
 }

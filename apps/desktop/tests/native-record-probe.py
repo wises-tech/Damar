@@ -33,7 +33,7 @@ def main():
     handle = kernel.CreateFileW('CONIN$', 0xC0000000, 3, None, 3, 0, None)
     initial = w.DWORD()
     assert kernel.GetConsoleMode(handle, c.byref(initial))
-    child = subprocess.Popen(['python', '-B', '-u', str(root / 'src/cli/native-input.py'), '--prototype', str(root / 'prototype-w5-cli/20261114-000108')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+    child = subprocess.Popen(['python', '-B', '-u', str(root / 'src/cli/native-input.py'), '--prototype', str(root / 'w5-cli')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
     records = []
     ready = threading.Event()
     complete = threading.Event()

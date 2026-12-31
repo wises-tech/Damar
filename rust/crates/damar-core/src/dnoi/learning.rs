@@ -1,4 +1,6 @@
 use super::*;
+#[path = "relations.rs"]
+pub(crate) mod relations;
 #[path = "desktop_lab.rs"]
 pub(crate) mod desktop_lab;
 use crate::{hex_bytes, sha256};
@@ -45,6 +47,8 @@ struct Skill {
 }
 #[derive(Default, Serialize, Deserialize)]
 struct State {
+    #[serde(default)]
+    relations: BTreeMap<String,relations::Lesson>,
     #[serde(default)]
     desktop: Value,
     #[serde(default)]
@@ -206,7 +210,9 @@ pub(crate) fn learn(dir: &Path, path: &Path, bytes: &[u8], verified: Option<bool
 }
 pub(crate) fn catalog(dir: &Path) -> Vec<Value> {
     let mut catalog = desktop_lab::catalog(dir);
-    catalog.extend(load(dir).unwrap_or_default().skills.into_iter().filter(|(id,s)|s.active&&id.starts_with("learned-json-")&&id.len()==77&&id[13..].bytes().all(|x|x.is_ascii_hexdigit()))
+    let state=load(dir).unwrap_or_default();
+    catalog.extend(relations::catalog(&state));
+    catalog.extend(state.skills.into_iter().filter(|(id,s)|s.active&&id.starts_with("learned-json-")&&id.len()==77&&id[13..].bytes().all(|x|x.is_ascii_hexdigit()))
  .map(|(id,s)|json!({"id":id,"name":"Learned JSON structure check","description":"Automatic local JSON field type validation after verified writes","version":s.version,"checks":s.checks.len(),"content":"Advisory only. Inspect schema drift. Never repeat a write to fix a warning."})));
     catalog
 }

@@ -25,7 +25,7 @@ test('settings flag: fresh install starts uncompleted; update completes it; valu
 test('settings flag: a stored explicit false survives reload (install done, onboarding pending)', () => {
   const file = path.join(tmp(), 'core-settings.json');
   const s = createCoreSettings({ file, isProtected: noProtect });
-  s.update({ presence: { idleToNotchMs: 4000 } }); // any save serializes the full state incl. the flag
+  s.update({ presence: { idleToOrbSec: 30 } }); // any save serializes the full state incl. the flag
   const reloaded = createCoreSettings({ file, isProtected: noProtect });
   assert.equal(reloaded.presence().presence.onboardingCompleted, false);
 });

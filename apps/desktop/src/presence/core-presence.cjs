@@ -122,14 +122,20 @@ function resolveSessionDirectory({ session, profile, env = process.env } = {}) {
     let ep = null; try { ep = coreEndpoint(env); } catch {}
     if (newer && newer !== session && path.dirname(newer) === path.dirname(session) && read0(newer) && (!ep || read0(newer).address === ep)) return newer;
     if (read0(session)) return session;
-    if (!newer) return session;
+    // No validated newer Core: the explicit session wins over an
+    // unvalidated last-core pointer (isolated fixtures elsewhere).
+    return session;
   }
   try { const { UISettings } = require('../cli/ui-settings.cjs'); const s = new UISettings(profile || path.join(root, 'profile')).load().core_session; if (s) candidates.push(s); } catch {}
   const read = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8')); } catch { return null; } };
   let endpoint = null; try { endpoint = coreEndpoint(env); } catch {}
   for (const dir of candidates) { const d = read(dir); if (d && endpoint && d.address === endpoint) return dir; }
   for (const dir of candidates) { if (read(dir)) return dir; }
-  return null;
+  // Last resort: the named candidate itself (explicit --session or
+  // last-core.json). Returning null here silently unbound Presence even
+  // though a session was named; createCorePresence fails honestly later
+  // if that directory has no usable credentials.
+  return candidates[0] || null;
 }
 
 function createCorePresence({ sessionDirectory, transport = fetch, endpoint = coreEndpoint() } = {}) {
@@ -1001,6 +1007,33 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
         return Boolean(r.ok);
       } catch { return false; }
     },
+    // Owner pause/resume of the running turn (Presence Jeda/Lanjut). Core
+    // is the authority: returns the real changed count, never a guess.
+    // Generic Core broker for module stages (voice, finance, models...):
+    // main-process only, owner token, fixed route prefixes. This is the
+    // Electron parity of the Rust shell shim, whose renderer fetches Core
+    // directly; under damar-presence:// CSP connect-src 'none' the module
+    // fetch must ride this bridge instead of dying silently.
+    async ownerRequest(route, method = 'GET', body) {
+      const pathOnly = String(route || '').split('?')[0];
+      const allowed = ['/api/r9/', '/api/finance/', '/api/voice/', '/api/media/', '/api/ui/action-'].some(p => pathOnly.startsWith(p))
+        || ['/api/wises', '/api/presence', '/api/v1/console/memory/entries'].includes(pathOnly)
+        || pathOnly.startsWith('/api/v1/console/memory/entries/');
+      if (!allowed) return { ok: false, status: 403, body: { success: false, error: 'ROUTE_NOT_ALLOWED' } };
+      const m = String(method || 'GET').toUpperCase();
+      if (m === 'GET') return ownerGet(route);
+      if (m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE') return ownerPost(route, body && typeof body === 'object' ? body : {});
+      return { ok: false, status: 405, body: { success: false, error: 'METHOD_NOT_ALLOWED' } };
+    },
+    async pauseActiveTurn(paused, turnId) {
+      const tid = typeof turnId === 'string' && turnId ? turnId : chatState.activeTurnId;
+      if (!tid) return { ok: false, status: 409, error: 'NO_ACTIVE_TURN', changed: 0, paused: Boolean(paused) };
+      try {
+        const r = await ownerPost(paused ? '/api/ui/conversations/pause' : '/api/ui/conversations/resume', { turnId: tid, paused: Boolean(paused) });
+        const changed = Number(r.body?.data?.changed) || 0;
+        return { ok: r.ok && changed > 0, status: r.status, error: r.ok && changed > 0 ? null : (r.body?.error || 'TURN_NOT_PAUSED'), changed, paused: Boolean(paused), turnId: tid };
+      } catch { return { ok: false, status: 503, error: 'CORE_UNREACHABLE', changed: 0, paused: Boolean(paused), turnId: tid }; }
+    },
     async chat(text, onDelta, onPhase, onStep, onUiAction) {
       if (typeof text !== 'string' || !text.trim() || text.length > 8000) return { ok: false, status: 400, error: 'TEXT_REQUIRED' };
       const cwd = require('node:os').homedir();
@@ -1042,7 +1075,7 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
       // shows what Damar is doing; on failure the last step feeds the failure
       // record (essential lines, ellipsis-cut, full log in Control Diagnostik).
       const tracker = { last: '' };
-      const emitStep = (line, key) => { if (typeof line === 'string' && line) { tracker.last = line; if (onStep) { try { onStep(line, key || null); } catch {} } } };
+      const emitStep = (line, key, meta) => { if (typeof line === 'string' && line) { tracker.last = line; if (onStep) { try { onStep(line, key || null, meta || null); } catch {} } } };
       const failWith = (error, status, kind) => {
         const code = typeof error === 'string' && error ? error : 'TURN_FAILED';
         const lines = [];
@@ -1146,10 +1179,16 @@ function createCorePresence({ sessionDirectory, transport = fetch, endpoint = co
           if (ev.type === 'reasoning' && onPhase) { try { onPhase('berpikir'); } catch {} }
           // Snippet lines from the same real events (never decorative filler).
           if (emitStep) {
-            if (ev.type === 'reasoning' && typeof ev.text === 'string') { reasonBuf = (reasonBuf + ' ' + ev.text).slice(-600); emitStep(clipLine(reasonBuf, 130), 'reason'); }
-            else if (ev.type === 'tool_call') emitStep(TOOL_LABELS[ev.name] || String(ev.name || 'Alat'));
-            else if (ev.type === 'tool') emitStep((BADGE_LABELS[ev.badge] || ev.badge || 'Alat') + ': ' + clipLine(ev.target, 105));
-            else if (ev.type === 'run') emitStep(ev.exitCode === 0 ? 'Selesai: ' + clipLine(ev.target, 100) : 'Gagal (kode ' + ev.exitCode + '): ' + clipLine(ev.target, 85));
+            const stepMeta = status => ({
+              status,
+              detail: typeof ev.detail === 'string' ? ev.detail.slice(0, 4000) : (typeof ev.target === 'string' ? ev.target.slice(0, 500) : ''),
+              durationMs: Number.isFinite(ev.durationMs) ? ev.durationMs : null,
+              sources: Array.isArray(ev.sources) ? ev.sources.filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url)).slice(0, 8).map(s => ({ url: s.url.slice(0, 500), host: typeof s.host === 'string' ? s.host.slice(0, 80) : '', title: typeof s.title === 'string' ? s.title.slice(0, 160) : '' })) : null,
+            });
+            if (ev.type === 'reasoning' && typeof ev.text === 'string') { reasonBuf = (reasonBuf + ' ' + ev.text).slice(-600); emitStep(clipLine(reasonBuf, 130), 'reason', stepMeta('running')); }
+            else if (ev.type === 'tool_call') emitStep(TOOL_LABELS[ev.name] || String(ev.name || 'Alat'), null, stepMeta('running'));
+            else if (ev.type === 'tool') emitStep((BADGE_LABELS[ev.badge] || ev.badge || 'Alat') + ': ' + clipLine(ev.target, 105), null, stepMeta('running'));
+            else if (ev.type === 'run') emitStep(ev.exitCode === 0 ? 'Selesai: ' + clipLine(ev.target, 100) : 'Gagal (kode ' + ev.exitCode + '): ' + clipLine(ev.target, 85), null, stepMeta(ev.exitCode === 0 ? 'done' : 'fail'));
             else if (ev.type === 'diff') emitStep('Ubah ' + clipLine(ev.path, 85) + ' (+' + (ev.diff?.added || 0) + '/-' + (ev.diff?.removed || 0) + ')');
             else if (ev.type === 'plan' && Array.isArray(ev.steps)) { const doneN = ev.steps.filter(s => s.state === 'done').length; const actS = ev.steps.find(s => s.state === 'active'); emitStep('Rencana ' + doneN + '/' + ev.steps.length + (actS ? ': ' + clipLine(actS.label, 75) : ''), 'plan'); }
             else if (ev.type === 'permission') emitStep('Menunggu persetujuan: ' + clipLine(ev.card?.tool || 'tindakan', 35) + (ev.card?.run ? ' (' + clipLine(ev.card.run, 1200) + ')' : ''));

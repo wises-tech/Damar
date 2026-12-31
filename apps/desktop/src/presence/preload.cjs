@@ -42,7 +42,8 @@ contextBridge.exposeInMainWorld('damarDesktop', Object.freeze({
     const path = String(request?.path || '');
     let body;
     if (request?.body && typeof request.body === 'object') {
-      if (path === '/api/ui/presence/cyber-actions') {
+      if (path === '/api/ui/presence/cyber-actions' || /^\/api\/(r9|finance|voice|media)\//.test(path.split('?')[0])
+          || path.startsWith('/api/v1/console/memory/entries')) {
         try {
           const serialized = JSON.stringify(request.body);
           body = serialized.length <= 240000 ? JSON.parse(serialized) : undefined;
@@ -51,12 +52,52 @@ contextBridge.exposeInMainWorld('damarDesktop', Object.freeze({
         body = {
           text: typeof request.body.text === 'string' ? request.body.text.slice(0, 8000) : undefined,
           channel: typeof request.body.channel === 'string' ? request.body.channel.slice(0, 40) : undefined,
+          turnId: typeof request.body.turnId === 'string' ? request.body.turnId.slice(0, 80) : undefined,
+          paused: typeof request.body.paused === 'boolean' ? request.body.paused : undefined,
+          voice: request.body.voice === true ? true : undefined,
         };
       }
     }
     return ipcRenderer.invoke('damar-runtime-request', {
       path, method: String(request?.method || 'GET'), body,
     });
+  },
+  // Streaming conversation turn: only the one stream route may cross, with
+  // the same body allowlist as runtimeRequest. Events arrive on a fixed
+  // channel tagged with a per-call id; the terminal result/error is
+  // synthesized from the invoke response so it can never be lost.
+  runtimeStream: async (request, onEvent) => {
+    const path = String(request?.path || '');
+    if (path !== '/api/ui/conversations/messages/stream' || String(request?.method || 'POST').toUpperCase() !== 'POST') {
+      return { ok: false, last: null, error: { message: 'STREAM_ROUTE_NOT_ALLOWED' } };
+    }
+    const streamId = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    let last = null;
+    const wrapped = (_event, msg) => {
+      if (!msg || msg.streamId !== streamId || !msg.ev) return;
+      last = msg.ev;
+      if (typeof onEvent === 'function') { try { onEvent(msg.ev); } catch {} }
+    };
+    ipcRenderer.on('damar-runtime-stream-event', wrapped);
+    try {
+      const body = {
+        text: typeof request?.body?.text === 'string' ? request.body.text.slice(0, 8000) : undefined,
+        channel: typeof request?.body?.channel === 'string' ? request.body.channel.slice(0, 40) : undefined,
+        voice: request?.body?.voice === true ? true : undefined,
+      };
+      const res = await ipcRenderer.invoke('damar-runtime-request', { path, method: 'POST', body, streamId });
+      if (res?.ok) {
+        const ev = { type: 'result', data: res.data?.data ?? null };
+        last = ev; if (typeof onEvent === 'function') { try { onEvent(ev); } catch {} }
+        return { ok: true, last };
+      }
+      const code = res?.error?.code || res?.error?.kind || 'STREAM_FAILED';
+      const ev = { type: 'error', error: code };
+      last = ev; if (typeof onEvent === 'function') { try { onEvent(ev); } catch {} }
+      return { ok: false, last, error: { message: code } };
+    } finally {
+      ipcRenderer.removeListener('damar-runtime-stream-event', wrapped);
+    }
   },
   getPresence: () => ipcRenderer.invoke('damar-presence-get'),
   // Ask main to ensure DAMAR Core is running via the supervisor when Presence cannot reconnect.

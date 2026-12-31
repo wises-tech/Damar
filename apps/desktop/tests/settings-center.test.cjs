@@ -133,7 +133,7 @@ test('renderer exposes off-screen model options with global mouse indexes at enl
   center.models.list = Array.from({ length: 45 }, (_, i) => `model-${String(i + 1).padStart(2, '0')}`);
   focusOn(center, 'model'); center.open = 'model'; center.openIndex = 14; center.optionStart = 7;
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const run = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')], {
+  const run = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')], {
     input: JSON.stringify({ cols: 160, rows: 50, cwd: 'D:/demo', draft: '', cursor: 0, scroll: 0, language: 'en', sidebarEnabled: false, messages: [], settings: center.view() }) + '\n',
     encoding: 'utf8', env
   });
@@ -207,7 +207,7 @@ test('mouse: renderer hitboxes cover every control; clicks toggle, open, choose 
   const { center, tui, calls } = harness(); await center.load();
   const originalView = center.view.bind(center); center.view = () => ({ ...originalView(), compact: false });
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const render = () => { const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')],
+  const render = () => { const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')],
     { input: JSON.stringify({ cols: 200, rows: 56, cwd: 'D:/demo', draft: '', cursor: 0, scroll: 0, language: 'en', sidebarEnabled: false, messages: [{ role: 'user', text: 'x' }], settings: center.view() }) + '\n', encoding: 'utf8', env });
     return JSON.parse(r.stdout.trim().split('\n')[0]); };
   let out = render(); assert.equal(out.ok, true);
@@ -235,7 +235,7 @@ test('compact Settings sections, on-demand help and narrow rendering preserve co
   await center.click({field:'@section3'}); assert.equal(center.view().section, 3);
   const env = {...process.env, PYTHONIOENCODING:'utf-8', PYTHONPATH:path.join(root,'python-vendor')};
   for (const cols of [60,80,120]) {
-    const r = spawnSync('python',['-B',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'prototype-w5-cli/20261114-000108')],{env,encoding:'utf8',input:JSON.stringify({cols,rows:30,cwd:'D:/demo',messages:[],settings:center.view()})+'\n'});
+    const r = spawnSync('python',['-B',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'w5-cli')],{env,encoding:'utf8',input:JSON.stringify({cols,rows:30,cwd:'D:/demo',messages:[],settings:center.view()})+'\n'});
     assert.equal(r.status,0,r.stderr); const frame=JSON.parse(r.stdout.trim().split('\n')[0]); assert.equal(frame.ok,true);
     assert.ok(frame.hitboxes.some(b=>b.field==='@section0'));
     assert.ok(frame.hitboxes.some(b=>b.field==='theme'));
@@ -250,7 +250,7 @@ test('Card 6 owns each save action exactly once, including narrow scroll-to-focu
  const env={...process.env,PYTHONIOENCODING:'utf-8',PYTHONPATH:path.join(root,'python-vendor')};
  for(const cols of [60,80,160]) for(const id of ['save','apply','cancel']) {
   center.focusField(id);
-  const run=spawnSync('python',['-B',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'prototype-w5-cli/20261114-000108')],{env,encoding:'utf8',input:JSON.stringify({cols,rows:30,cwd:'D:/demo',messages:[],settings:center.view()})+'\n'});
+  const run=spawnSync('python',['-B',path.join(root,'src/cli/w5-renderer.py'),'--prototype',path.join(root,'w5-cli')],{env,encoding:'utf8',input:JSON.stringify({cols,rows:30,cwd:'D:/demo',messages:[],settings:center.view()})+'\n'});
   assert.equal(run.status,0,run.stderr);const f=JSON.parse(run.stdout.trim().split('\n')[0]);
   assert.equal(f.hitboxes.filter(b=>b.field===id).length,1);
   assert.equal(center.fields().find(x=>x.id===id).card,5);
@@ -280,7 +280,7 @@ test('W5 input routes keys, clicks, wheel and paste to the open Settings panel',
 test('generated Base URL hitbox focuses the field for real keyboard input, not just synthetic clicks', async () => {
   const { center } = harness(); await center.load(); await center.setValue('provider', 'my-router');
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const run = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')], {
+  const run = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')], {
     input: JSON.stringify({ cols: 160, rows: 50, cwd: 'D:/demo', draft: '', cursor: 0, scroll: 0, language: 'en', sidebarEnabled: false, messages: [], settings: center.view() }) + '\n', encoding: 'utf8', env
   });
   assert.equal(run.status, 0, run.stderr);
@@ -385,7 +385,7 @@ test('rendered controls keep their own colours: ON chips, the primary Save butto
   const originalView = center.view.bind(center); center.view = () => ({ ...originalView(), compact: false });
   focusOn(center, 'theme');
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')],
+  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')],
     { input: JSON.stringify({ cols: 200, rows: 56, cwd: 'D:/demo', draft: '', cursor: 0, scroll: 0, language: 'en', sidebarEnabled: false, messages: [{ role: 'user', text: 'x' }], settings: center.view() }) + '\n', encoding: 'utf8', env });
   const lines = JSON.parse(r.stdout.trim().split('\n')[0]).frame.split('\n');
   const raw = needle => lines.find(l => l.replace(/\x1b\[[0-9;]*m/g, '').includes(needle)) || '';

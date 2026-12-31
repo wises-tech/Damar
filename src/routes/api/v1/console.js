@@ -328,7 +328,7 @@ router.get("/voice/config", voiceController.config);
 router.get("/voice/voices", voiceController.voices);
 router.post("/voice/config", managerOnly);
 router.post("/voice/transcribe", voiceController.transcribe);
-router.post("/voice/speak", managerOnly);
+router.post("/voice/speak", voiceController.speak);
 
 // Crypto (Binance): config + uji koneksi untuk panel Settings.
 const cryptoController = require("../../../controllers/cryptoController");

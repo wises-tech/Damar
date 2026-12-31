@@ -38,14 +38,14 @@ test('mission active: berpikir + chef costume, whatever the pc class (Owner assi
   assert.equal(decide({ ...BASE, missionActive: true }, null, 0).costume, 'chef');
 });
 
-test('pc context classes map to costumes; media -> senang', () => {
+test('pc context classes map to costumes; media does not change the face (Owner decision)', () => {
   assert.equal(decide({ ...BASE, pc: { category: 'design', idleMs: 0 } }, null, 0).costume, 'artist');
   assert.equal(decide({ ...BASE, pc: { category: 'engineering', idleMs: 0 } }, null, 0).costume, 'engineer');
   assert.equal(decide({ ...BASE, pc: { category: 'security', idleMs: 0 } }, null, 0).costume, 'hacker');
   assert.equal(decide({ ...BASE, pc: { category: 'search', idleMs: 0 } }, null, 0).costume, 'detective');
   assert.equal(decide({ ...BASE, pc: { category: 'code', idleMs: 0 } }, null, 0).costume, null);
   assert.equal(decide({ ...BASE, pc: { category: 'other', idleMs: 0 } }, null, 0).costume, null);
-  assert.equal(decide({ ...BASE, pc: { category: 'media', idleMs: 0 } }, null, 0).emote, 'senang');
+  assert.equal(decide({ ...BASE, pc: { category: 'media', idleMs: 0 } }, null, 0).emote, 'pulih', 'media no longer changes the face');
 });
 
 test('searching: detective costume, beats chef and pc rest; matadewa beats searching (Owner assignments)', () => {

@@ -46,7 +46,7 @@ fn spiral(g: &Grid) -> Option<Grid> {
     }
     Some(z)
 }
-fn bars(g: &Grid, c: u8) -> Option<Grid> {
+fn bars(g: &Grid, c: u8, adjacent: bool) -> Option<Grid> {
     let mut z = g.clone();
     for i in 0..g.len() {
         if g[i][0] == c && g[i].last() == Some(&c) {
@@ -60,8 +60,21 @@ fn bars(g: &Grid, c: u8) -> Option<Grid> {
             }
         }
     }
+    // Use a snapshot so a captured object cannot seed the next one.
+    let line = z.clone();
     for p in parts(g, false, true, 0) {
-        if p.iter().any(|&(i, j)| z[i][j] == c) {
+        if p.iter().any(|&(i, j)| {
+            line[i][j] == c
+                || adjacent
+                    && [
+                        (i.wrapping_sub(1), j),
+                        (i + 1, j),
+                        (i, j.wrapping_sub(1)),
+                        (i, j + 1),
+                    ]
+                    .iter()
+                    .any(|&(a, b)| line.get(a).and_then(|row| row.get(b)) == Some(&c))
+        }) {
             for (i, j) in p {
                 z[i][j] = c
             }
@@ -398,7 +411,8 @@ pub(super) fn learn(xs: &[Grid], ys: &[Grid], test: &Grid) -> (usize, Vec<(&'sta
     let h = counts(&ys[0]);
     for c in 1..10 {
         if f[c] > 0 {
-            fit("cross_capture", &|g| bars(g, c as u8));
+            fit("line_contact", &|g| bars(g, c as u8, true));
+            fit("cross_capture", &|g| bars(g, c as u8, false));
             fit("zone_outline", &|g| zones(g, c as u8));
             if h[c] == 0 {
                 let map = xs

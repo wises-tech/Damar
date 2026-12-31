@@ -127,6 +127,9 @@
   let ownerTok = '';
   async function recoverOwner(force) {
     if (ownerTok && !force) return ownerTok;
+    // A forced recover after a 401 must drop the stale token first, or a
+    // failed recover would retry the same rejected credential.
+    if (force) ownerTok = '';
     try {
       const r = await rawFetch('/api/r9/control/session-recover', { method: 'POST',
         headers: { 'x-damar-control-recover': '1' }, cache: 'no-store' });
@@ -135,10 +138,32 @@
     } catch {}
     return ownerTok;
   }
+  // Under damar-presence:// (Electron) CSP connect-src 'none' blocks every
+  // direct fetch; module API calls ride the parent bridge instead, which
+  // brokers them through the preload/main IPC to Core. On the Core origin
+  // (Tauri) plain fetch already works and stays untouched.
+  const bridgeFetch = (url, opts) => new Promise((resolve, reject) => {
+    const id = 'mf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    const timer = setTimeout(() => { window.removeEventListener('message', onMsg); reject(new Error('MODULE_BRIDGE_TIMEOUT')); }, 30000);
+    const onMsg = ev => {
+      if (ev.origin !== window.location.origin || !ev.data || ev.data.type !== 'damar-module-fetch-result' || ev.data.id !== id) return;
+      clearTimeout(timer); window.removeEventListener('message', onMsg);
+      const body = ev.data.body ?? null;
+      resolve({
+        ok: ev.data.ok === true, status: ev.data.status || 0,
+        json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+      });
+    };
+    window.addEventListener('message', onMsg);
+    let parsedBody;
+    try { parsedBody = opts.body ? JSON.parse(opts.body) : undefined; } catch { parsedBody = undefined; }
+    window.parent.postMessage({ type: 'damar-module-fetch', id, path: url, method: String(opts.method || 'GET').toUpperCase(), body: parsedBody }, window.location.origin);
+  });
   root.fetch = function damarAuthFetch(input, opts) {
     opts = opts || {};
     const method = String(opts.method || 'GET').toUpperCase();
     const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (window.location.protocol === 'damar-presence:' && url.startsWith('/api/')) return bridgeFetch(url, opts);
     const isMutation = method !== 'GET' && method !== 'HEAD';
     if (!isMutation || !url.startsWith('/api/') || url.startsWith('/api/r9/control/session-recover')) {
       return rawFetch(input, opts);

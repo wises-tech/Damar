@@ -10,7 +10,7 @@ const frame = done => ({ cols: 132, rows: 50, cwd: 'D:/demo', draft: '', cursor:
 test('flame height grows with plan progress, eased, from small to the full 18 rows', { timeout: 60000 }, () => {
   const sequence = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4];
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')],
+  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')],
     { input: sequence.map(d => JSON.stringify(frame(d))).join('\n') + '\n', encoding: 'utf8', env });
   const heights = r.stdout.trim().split('\n').map(line => {
     const rows = JSON.parse(line).frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map(x => x.slice(-36, -1));

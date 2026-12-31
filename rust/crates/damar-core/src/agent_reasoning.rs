@@ -3,7 +3,8 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 
 const PLAN_FILE: &str = "agent-plans.json";
-const MAX_STEPS: usize = 24;
+// Sanity penyimpanan rencana saja, bukan batas ronde tool.
+const MAX_STEPS: usize = 512;
 
 thread_local! {
     static ACTIVE_CHANNEL: RefCell<String> = RefCell::new("presence".to_string());
@@ -52,9 +53,35 @@ fn write_store(root: &Path, store: &Value) -> Result<(), String> {
     atomic_write(&plan_path(root), &bytes).map_err(|_| "PLAN_WRITE_FAILED".to_string())
 }
 
+// A plan that nobody has updated for this long is from an abandoned task:
+// keeping it alive blocks the finish gate and pollutes unrelated turns.
+const PLAN_TTL_MS: u64 = 30 * 60 * 1000;
+
+fn plan_ttl_ms() -> u64 {
+    std::env::var("DAMAR_PLAN_TTL_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| *v >= 60_000)
+        .unwrap_or(PLAN_TTL_MS)
+}
+
+pub(super) fn plan_stale(plan: &Value, now: u64) -> bool {
+    if !plan.is_object() {
+        return false;
+    }
+    match plan["updatedAt"].as_u64() {
+        Some(at) => now.saturating_sub(at) > plan_ttl_ms(),
+        None => true,
+    }
+}
+
 pub(super) fn get_plan(root: &Path, channel: &str) -> Value {
     let ch = safe_channel(channel);
-    read_store(root)["channels"][ch.as_str()].clone()
+    let plan = read_store(root)["channels"][ch.as_str()].clone();
+    if plan_stale(&plan, now_ms()) {
+        return Value::Null;
+    }
+    plan
 }
 
 fn normalize_steps(raw: &Value) -> Result<Vec<Value>, String> {
@@ -320,6 +347,47 @@ pub(super) fn final_verification_note(executed: &[Value]) -> Option<String> {
     Some(format!("Catatan verifikasi perancah: langkah terakhir {name} berstatus {status}. {hint}").trim().to_string())
 }
 
+// Volatile fields change on every call even when the tool does the same thing
+// and gets the same result (timestamps, latencies). Strip them so loop
+// detection compares the actual call and its evidence.
+const VOLATILE_KEYS: &[&str] = &[
+    "atMs",
+    "finishedMs",
+    "elapsed_us",
+    "elapsed_ms",
+    "elapsedUs",
+    "elapsedMs",
+    "timestamp",
+    "received_ms",
+    "duration_ms",
+    "startedAt",
+    "finishedAt",
+];
+
+fn scrub_volatile(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            map.retain(|k, _| !VOLATILE_KEYS.contains(&k.as_str()));
+            for item in map.values_mut() {
+                scrub_volatile(item);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(scrub_volatile),
+        _ => {}
+    }
+}
+
+/// Stable signature of one tool round: tool name, exact arguments, and the
+/// result with volatile timing fields removed.
+pub(super) fn tool_fingerprint(name: &str, args: &Value, outcome: &Value) -> String {
+    let mut clean = outcome.clone();
+    scrub_volatile(&mut clean);
+    format!(
+        "{name}|{args}|{}",
+        clean.to_string().chars().take(2000).collect::<String>()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +413,44 @@ mod tests {
         let cleared = update(&root, "test-a", &json!({"clear": true})).unwrap();
         assert_eq!(cleared["cleared"], true);
         assert!(get_plan(&root, "test-a").is_null());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tool_fingerprint_ignores_timestamps_but_keeps_evidence() {
+        let args = json!({"actions": [{"kind": "click", "x": 0.5, "y": 0.5}], "dryRun": false});
+        let first = json!({"ok": true, "result": {"atMs": 1000, "finishedMs": 1400,
+            "steps": [{"kind": "click", "ok": true, "elapsed_us": 120}]}});
+        let second = json!({"ok": true, "result": {"atMs": 9000, "finishedMs": 9500,
+            "steps": [{"kind": "click", "ok": true, "elapsed_us": 99}]}});
+        let third = json!({"ok": false, "error": "CU_OWNER_APPROVAL_REQUIRED"});
+        assert_eq!(
+            tool_fingerprint("computer_use_act", &args, &first),
+            tool_fingerprint("computer_use_act", &args, &second)
+        );
+        assert_ne!(
+            tool_fingerprint("computer_use_act", &args, &first),
+            tool_fingerprint("computer_use_act", &args, &third)
+        );
+        assert_ne!(
+            tool_fingerprint("computer_use_act", &args, &first),
+            tool_fingerprint("computer_use_act", &json!({"actions": []}), &first)
+        );
+    }
+
+    #[test]
+    fn stale_plan_expires_from_context_and_finish_gate() {
+        let root = temp_root("stale-plan");
+        let saved = update(&root, "test-a", &json!({"steps":["a","b"]})).unwrap();
+        assert_eq!(saved["saved"], true);
+        assert!(get_plan(&root, "test-a").is_object());
+        let stale_at = now_ms().saturating_sub(plan_ttl_ms() + 60_000);
+        let mut store = read_store(&root);
+        store["channels"]["test-a"]["updatedAt"] = json!(stale_at);
+        write_store(&root, &store).unwrap();
+        assert!(get_plan(&root, "test-a").is_null());
+        assert!(context(&root, "test-a").is_empty());
+        assert!(incomplete_steps(&root, "test-a").is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

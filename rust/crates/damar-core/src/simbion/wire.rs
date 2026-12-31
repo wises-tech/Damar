@@ -29,16 +29,10 @@ fn inventory(hwnd_hex: &str) -> Result<Value> {
     #[cfg(windows)]
     {
         let req = json!({"op": "inventory", "hwnd": hwnd_hex, "limit": 120});
-        let out = ps_run(
-            "cu_act.ps1",
-            include_str!("cu_act.ps1"),
-            req.to_string().as_bytes(),
-            Duration::from_secs(20),
-        )?;
-        let line = out.lines().last().unwrap_or("").trim();
-        let v: Value = serde_json::from_str(line).map_err(|_| "WIRE_BAD_OUTPUT")?;
-        if v.get("error").is_some() {
-            return Err(format!("WIRE_{}", v["error"].as_str().unwrap_or("ERROR")));
+        let v = crate::cu_fast::simbion_op(&req, Duration::from_secs(20))
+            .map_err(|e| if e.starts_with("UIA_") { e } else { format!("WIRE_{e}") })?;
+        if let Some(code) = v["error"].as_str() {
+            return Err(format!("WIRE_{}", code.trim_start_matches("UIA_")));
         }
         Ok(v)
     }

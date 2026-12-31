@@ -355,23 +355,34 @@ fn align(g: &Grid, reverse: bool) -> Option<Grid> {
         if v == c || f[v] == 0 {
             continue;
         }
-        let marks = pts(v);
-        let (a, b) = marks[0];
-        let patch = shape.iter().find_map(|&(y, x)| {
-            let mut p = vec![];
-            for &(i, j) in &shape {
-                let u = (i + a).checked_sub(y)?;
-                let d = (j + b).checked_sub(x)?;
-                let color = *z.get(u)?.get(d)?;
-                if color != 0 && color as usize != v {
-                    return None;
+        let mut rest = pts(v);
+        let (t, l, bottom, right, _, _) = topology::anatomy(&shape);
+        while let Some(&(a, b)) = rest.first() {
+            let mut marks = vec![];
+            rest.retain(|&(i, j)| {
+                if i.abs_diff(a) <= bottom - t && j.abs_diff(b) <= right - l {
+                    marks.push((i, j));
+                    false
+                } else {
+                    true
                 }
-                p.push((u, d))
+            });
+            let patch = shape.iter().find_map(|&(y, x)| {
+                let mut p = vec![];
+                for &(i, j) in &shape {
+                    let u = (i + a).checked_sub(y)?;
+                    let d = (j + b).checked_sub(x)?;
+                    let color = *z.get(u)?.get(d)?;
+                    if color != 0 && color as usize != v {
+                        return None;
+                    }
+                    p.push((u, d))
+                }
+                marks.iter().all(|m| p.contains(m)).then_some(p)
+            })?;
+            for (i, j) in patch {
+                z[i][j] = v as u8
             }
-            marks.iter().all(|m| p.contains(m)).then_some(p)
-        })?;
-        for (i, j) in patch {
-            z[i][j] = v as u8
         }
     }
     Some(z)

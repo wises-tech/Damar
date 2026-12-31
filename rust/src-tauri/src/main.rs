@@ -1244,13 +1244,41 @@ fn bring_window_to_front(app: &tauri::AppHandle) {
     if win_is_minimized(&win) {
         let _ = win.unminimize();
     }
-    sync_surface(app, mode, Some(notch_state), Some(focus_held));
+    // Tray click, tray "Buka Dashboard", single-instance relaunch and
+    // Alt+D-from-hidden are explicit open commands: they must land on
+    // full Idle Presence, not resurrect whatever Orb/Notch surface was
+    // last shown. The renderer owns the layout transition (it expands,
+    // then syncs the full geometry), so ask it first; the fallback
+    // below guarantees the shell window itself reaches Full even if
+    // the renderer is desynced or its transition never lands.
+    let _ = (mode, notch_state, focus_held, standby);
+    emit_presence(
+        app,
+        "set-surface-mode",
+        serde_json::json!({ "mode": "presence" }),
+    );
     let _ = win.show();
-    if !standby || focus_held {
-        let _ = win.set_focusable(true);
-        let _ = win.set_focus();
-    }
-    emit_presence(app, "request-window-state-sync", serde_json::Value::Null);
+    let _ = win.set_focusable(true);
+    let _ = win.set_focus();
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1400));
+        let (mode, outro_hidden, quitting) =
+            with_state(|s| (s.mode, s.outro_hidden, s.quitting));
+        if mode != SurfaceMode::Full && !outro_hidden && !quitting {
+            sync_surface(&app2, SurfaceMode::Full, None, Some(true));
+            if let Some(win) = presence_win(&app2) {
+                let _ = win.show();
+                let _ = win.set_focusable(true);
+                let _ = win.set_focus();
+            }
+            emit_presence(
+                &app2,
+                "set-surface-mode",
+                serde_json::json!({ "mode": "presence" }),
+            );
+        }
+    });
 }
 
 fn open_control(_app: &tauri::AppHandle) {
@@ -2352,13 +2380,16 @@ const BRIDGE_JS: &str = r##"
     mediaControl: action => invoke('shell_media_control', { action: String(action || '') }),
     synthesizeVoice: async arg => {
       const text = typeof arg === 'string' ? arg : (arg && arg.text) || '';
-      const voice = (arg && arg.voice) || 'M2';
+      const voice = (arg && arg.voice) || ''; // empty = Core uses the saved preset (owner M5), never force M2
       const opts = arg && typeof arg === 'object' ? arg : {};
       const payload = { text, voice };
       if (Number.isInteger(opts.steps)) payload.steps = opts.steps;
       if (typeof opts.turnId === 'string' && opts.turnId) payload.turnId = opts.turnId;
       if (Number.isInteger(opts.chunkIndex)) payload.chunkIndex = opts.chunkIndex;
       if (typeof opts.surface === 'string' && opts.surface) payload.surface = opts.surface;
+      if (typeof opts.pitchSemitones === 'number') payload.pitchSemitones = opts.pitchSemitones;
+      if (typeof opts.style === 'string' && opts.style) payload.style = opts.style;
+      if (opts.recover === true) payload.recover = true;
       const r = await authFetch('/api/voice/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => null);
       const data = (d && d.data) || d;

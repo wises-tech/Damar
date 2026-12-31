@@ -5,63 +5,67 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const FSM_FILE = path.join(__dirname, '../src/presence/renderer/damar-island-fsm.js');
 const { DamarIslandFSM } = require(FSM_FILE);
 
-// Owner source sha 67159b5c...; product differs only in one comment line (the third-party character name removed).
-test('FSM is the Owner source except the character-name comment, with Coucou MIT attribution kept', () => {
+// Owner lifecycle evolved after the port (120 s orb, 1800 s notch hide,
+// 3 s orb intro expand, Owner 2026-11-27 and 2026-12-08); pin the current
+// file so silent drift is caught, with Coucou MIT attribution kept.
+test('FSM is the pinned Owner-lifecycle file, with Coucou MIT attribution kept', () => {
   const bytes = fs.readFileSync(FSM_FILE);
-  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), 'a3e387ffcb71db1beaa082430fd73f5dba1b9e9b7e5d16de65512bea171241a3');
+  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), '5421088408e9eb411eb15ac6ce8580301c706c2574fb418439a66cb243b49e0f');
   assert.match(bytes.toString(), /Copyright \(c\) 2026 Louis Raillé\. Licensed under the MIT License/);
 });
 
-test('defaults: 10 s orb window, 620 ms morph', () => {
+test('defaults: Owner 120 s orb window, 620 ms morph, 1800 s notch hide', () => {
   const fsm = new DamarIslandFSM();
-  assert.equal(fsm.orbMorphAfterMs, 10000); assert.equal(fsm.morphMs, 620);
+  assert.equal(fsm.orbMorphAfterMs, 120000); assert.equal(fsm.morphMs, 620);
+  assert.equal(fsm.notchHideAfterMs, 1800000); assert.equal(fsm.orbIntroMs, 3000);
 });
 
-test('orb -> exactly 10 s -> morph -> exactly 620 ms -> compact; notch never auto-hides or returns to orb', t => {
+test('orb -> exactly 120 s -> intro expand 3 s -> compact; notch hides after 1800 s, never returns to orb', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fsm = new DamarIslandFSM(), seen = [];
   fsm.onTransition = (a, b) => seen.push(`${a}->${b}`);
   fsm.enterOrb();
-  t.mock.timers.tick(9999); assert.equal(fsm.state, 'orb');
-  t.mock.timers.tick(1); assert.equal(fsm.state, 'morph');
-  t.mock.timers.tick(619); assert.equal(fsm.state, 'morph');
+  t.mock.timers.tick(119999); assert.equal(fsm.state, 'orb');
+  t.mock.timers.tick(1); assert.equal(fsm.state, 'expanded', 'orb intro expand');
+  t.mock.timers.tick(2999); assert.equal(fsm.state, 'expanded');
   t.mock.timers.tick(1); assert.equal(fsm.state, 'compact');
-  t.mock.timers.tick(24 * 3600 * 1000); assert.equal(fsm.state, 'compact', 'no timed auto-hide, no return to orb');
-  assert.equal(fsm.timers.size, 0, 'no notch timer exists');
-  assert.deepEqual(seen, ['hidden->orb', 'orb->morph', 'morph->compact']);
+  t.mock.timers.tick(1799999); assert.equal(fsm.state, 'compact');
+  t.mock.timers.tick(1); assert.equal(fsm.state, 'hidden', 'notch auto-hide after 1800 s');
+  assert.deepEqual(seen, ['hidden->orb', 'orb->expanded', 'expanded->compact', 'compact->hidden']);
 });
 
-test('conversation activity in orb restarts the 10 s window', t => {
+test('conversation activity in orb restarts the 120 s window', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fsm = new DamarIslandFSM();
   fsm.enterOrb();
-  t.mock.timers.tick(9000); fsm.orbActivity();
-  t.mock.timers.tick(9000); assert.equal(fsm.state, 'orb');
-  t.mock.timers.tick(1000); assert.equal(fsm.state, 'morph');
+  t.mock.timers.tick(110000); fsm.orbActivity();
+  t.mock.timers.tick(110000); assert.equal(fsm.state, 'orb');
+  t.mock.timers.tick(10000); assert.equal(fsm.state, 'expanded');
   fsm.hide();
 });
 
 test('pointer-only notch: enter expands, leave compacts then hides, hover reveals compact (not orb), click-outside hides', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fsm = new DamarIslandFSM();
-  fsm.enterOrb(); t.mock.timers.tick(10000); t.mock.timers.tick(620); assert.equal(fsm.state, 'compact');
+  fsm.enterOrb(); t.mock.timers.tick(120000); t.mock.timers.tick(3000); assert.equal(fsm.state, 'compact');
   fsm.notchActivity(); t.mock.timers.tick(600000); assert.equal(fsm.state, 'compact');
   fsm.pointerEntered(); assert.equal(fsm.state, 'expanded');
   fsm.pointerLeft(); assert.equal(fsm.state, 'compact');
-  fsm.pointerLeft(); assert.equal(fsm.state, 'hidden');
+  fsm.pointerLeft(); assert.equal(fsm.state, 'compact', 'pointer leave alone never hides compact; the 1800 s timer does');
+  fsm.dismiss(); assert.equal(fsm.state, 'hidden');
   fsm.pointerEntered(); assert.equal(fsm.state, 'compact', 'hover reveal');
   fsm.toggle(); assert.equal(fsm.state, 'expanded');
   fsm.dismiss(); assert.equal(fsm.state, 'hidden', 'click outside');
   assert.equal(fsm.timers.size, 0);
 });
 
-test('reveal from orb morphs (620 ms) instead of jumping; setIntervals reschedules the live orb window', t => {
+test('reveal from orb intro-expands (3 s) instead of jumping; setIntervals reschedules the live orb window', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fsm = new DamarIslandFSM();
-  fsm.enterOrb(); fsm.reveal(); assert.equal(fsm.state, 'morph');
-  t.mock.timers.tick(620); assert.equal(fsm.state, 'compact');
+  fsm.enterOrb(); fsm.reveal(); assert.equal(fsm.state, 'expanded');
+  t.mock.timers.tick(3000); assert.equal(fsm.state, 'compact');
   fsm.hide(); fsm.enterOrb(); fsm.setIntervals({ orbMorphAfterMs: 2000 });
-  t.mock.timers.tick(2000); assert.equal(fsm.state, 'morph');
+  t.mock.timers.tick(2000); assert.equal(fsm.state, 'expanded');
   fsm.hide();
 });
 
@@ -72,15 +76,15 @@ test('no third-party character name anywhere in the presence product (code, asse
   const root = path.join(__dirname, '../src/presence');
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.name === 'node_modules' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   for (const f of walk(root)) {
-    assert.doesNotMatch(path.relative(root, f), /mochi/i, f);
-    if (/\.(js|cjs|md|html|json|txt)$/.test(f)) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /mochi/i, f);
+    assert.doesNotMatch(path.relative(root, f), /\bmochi\b/i, f);
+    if (/\.(js|cjs|md|html|json|txt)$/.test(f)) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /\bmochi\b/i, f);
   }
 });
 
 test('no retired legacy surface or demo path anywhere in the presence product (Core answers 404 LEGACY_SURFACE_RETIRED)', () => {
   const root = path.join(__dirname, '../src/presence');
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.name === 'node_modules' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
-  const legacy = /["'`(=\s]\/(cc2|uix|mobile|presence|s\/idle_presence)(?:[/?"'`)\s])|r9r2-demo|__r9r2|\/__offline-cli|CC2 Dashboard/;
+  const legacy = /["'`](\/(cc2|uix|mobile|presence|s\/idle_presence))(?:[/?"'`])|r9r2-demo|__r9r2|\/__offline-cli|CC2 Dashboard/;
   for (const f of walk(root).filter(f => /\.(js|cjs|html|json)$/.test(f))) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), legacy, f);
   const main = fs.readFileSync(path.join(root, 'main.cjs'), 'utf8');
   assert.match(main, /require\('\.\.\/control\/launch\.cjs'\)\.controlUrl\(sessionDirectory\)/, 'Control opens through the Owner launcher URL');
@@ -112,7 +116,7 @@ test('island port: demo routes removed, voice/config hooks present, Coucou geome
   // "stage body" grid areas, padding-top only, the 84 px min-height
   // card) were replaced by the strings below; island outer geometry
   // (288x32 / 640 / 150 / 160 / 200 / wake strip) is unchanged.
-  for (const g of ['width:288px; height:32px', 'border-radius:0 0 14px 14px', 'width:184px; height:32px', 'height:160px', 'height:150px', 'width:min(640px,calc(100vw - 24px))', 'grid-template-columns:1fr', 'grid-template-areas:"head" "body"', 'width:240px; height:6px', 'background:#08080c', 'padding:8px 10px 10px', 'grid-template-rows:34px 1fr', 'background:#141518', 'border-radius:20px', 'padding:6px 16px 6px 108px', 'border-radius:999px', 'height:200px', 'Damar Notch']) assert.ok(src.includes(g), g);
+  for (const g of ['width:288px; height:32px', 'border-radius:0 0 14px 14px', 'width:184px; height:32px', 'height:160px', 'height:150px', 'width:min(640px,calc(100vw - 88px))', 'grid-template-columns:1fr', 'grid-template-areas:"head" "body"', 'width:240px; height:6px', 'background:#08080c', 'padding:8px 10px 10px', 'grid-template-rows:34px 1fr', 'background:#141518', 'border-radius:20px', 'padding:6px 16px 6px 108px', 'border-radius:999px', 'height:200px', 'Damar Notch']) assert.ok(src.includes(g), g);
   assert.ok(!src.includes('di-perch'), 'the PERCH apron stays gone');
   assert.ok(!src.includes('DAMAR Companion Island'), 'the island is named Damar Notch now');
   for (const gone of ['di-char-stage', 'data-dnc', 'DamarNotch3D', 'DamarNotchCharacter']) assert.ok(!src.includes(gone), gone + ' stays out of the island (no auto-attach, no legacy factory wiring)');

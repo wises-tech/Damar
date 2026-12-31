@@ -116,6 +116,9 @@ fn write_target(target: &str, args: &Value) -> Result<Value> {
     let path = target_path(target)?;
     let text = args["content"].as_str().ok_or("CONTENT_REQUIRED")?;
     let append = args["append"].as_bool().unwrap_or(false);
+    if !append {
+        undo::keep_previous(&path.to_string_lossy());
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|_| "WRITE_DIR")?;
     }
@@ -279,13 +282,13 @@ fn window_focus(target: &str) -> Result<Value> {
                 win::SwitchToThisWindow(h, 1);
             }
         }
-        let mut now = std::ptr::null_mut();
-        for _ in 0..8 {
-            thread::sleep(Duration::from_millis(60));
-            now = unsafe { win::GetForegroundWindow() };
+        let mut now = unsafe { win::GetForegroundWindow() };
+        for _ in 0..12 {
             if now == h {
                 break;
             }
+            thread::sleep(Duration::from_millis(40));
+            now = unsafe { win::GetForegroundWindow() };
         }
         Ok(json!({
             "hwnd": format!("{:x}", h as usize),
@@ -324,7 +327,8 @@ fn window_close(target: &str) -> Result<Value> {
     }
 }
 
-/// UIA adapter: one bounded PowerShell call (cu_act.ps1).
+/// UIA adapter: reuse the persistent UIA worker shared with computer-use
+/// instead of spawning a fresh PowerShell process per verb.
 fn uia(target: &str, args: &Value, op: &str) -> Result<Value> {
     let _ = (target, args, op);
     #[cfg(windows)]
@@ -338,31 +342,13 @@ fn uia(target: &str, args: &Value, op: &str) -> Result<Value> {
         if let Some(hex) = target.strip_prefix("window:") {
             req["hwnd"] = json!(hex);
         }
-        let out = ps_run(
-            "cu_act.ps1",
-            include_str!("cu_act.ps1"),
-            req.to_string().as_bytes(),
-            Duration::from_secs(20),
-        )?;
-        let line = out.lines().last().unwrap_or("").trim();
-        let v: Value = serde_json::from_str(line).map_err(|e| {
-            let tail: String = line
-                .chars()
-                .rev()
-                .take(160)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            format!(
-                "UIA_BAD_OUTPUT: {e} len={} head={} tail={}",
-                line.len(),
-                line.chars().take(120).collect::<String>(),
-                tail
-            )
-        })?;
-        if v.get("error").is_some() {
-            return Err(format!("UIA_{}", v["error"].as_str().unwrap_or("ERROR")));
+        let v = crate::cu_fast::simbion_op(&req, Duration::from_secs(20))?;
+        if let Some(code) = v["error"].as_str() {
+            return Err(if code.starts_with("UIA_") {
+                code.to_string()
+            } else {
+                format!("UIA_{code}")
+            });
         }
         Ok(v)
     }
@@ -487,6 +473,17 @@ fn startup_remove(target: &str) -> Result<Value> {
     }
 }
 
+/// Restore/focus the target window before an input-bearing UIA verb so a
+/// minimized or background window is on-screen and accepts input.
+fn focus_for_uia_action(target: &str, op: &str) {
+    if !matches!(op, "type" | "invoke" | "set" | "focus") {
+        return;
+    }
+    if target.starts_with("window:") {
+        let _ = window_focus(target);
+    }
+}
+
 fn execute(target: &str, verb: &str, args: &Value) -> Result<Value> {
     match verb {
         "shell" => sh(args),
@@ -513,8 +510,14 @@ fn execute(target: &str, verb: &str, args: &Value) -> Result<Value> {
         "kill" => proc_kill(target),
         "focus" => window_focus(target),
         "close" => window_close(target),
-        "type" => uia(target, args, "type"),
-        v if v.starts_with("uia.") => uia(target, args, &v[4..]),
+        "type" => {
+            focus_for_uia_action(target, "type");
+            uia(target, args, "type")
+        }
+        v if v.starts_with("uia.") => {
+            focus_for_uia_action(target, &v[4..]);
+            uia(target, args, &v[4..])
+        }
         "screen" => sense::capture(args),
         "keys.start" => sense::keys_start(),
         "keys.dump" => sense::keys_dump(args),

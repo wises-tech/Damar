@@ -14,10 +14,14 @@ mod counting;
 mod echo;
 #[path = "induction_encoding.rs"]
 mod encoding;
+#[path = "induction_engine.rs"]
+mod engine;
 #[path = "induction_extract.rs"]
 mod extract;
 #[path = "induction_flow.rs"]
 mod flow;
+#[path = "induction_focus.rs"]
+mod focus;
 #[path = "induction_growth.rs"]
 mod growth;
 #[path = "induction_landmarks.rs"]
@@ -26,6 +30,8 @@ mod landmarks;
 mod layers;
 #[path = "induction_layout.rs"]
 mod layout;
+#[path = "induction_logic.rs"]
+mod logic;
 #[path = "induction_motifs.rs"]
 mod motifs;
 #[path = "induction_motion.rs"]
@@ -64,6 +70,8 @@ mod substitution;
 mod topology;
 #[path = "induction_wave.rs"]
 mod wave;
+#[path = "induction_weave.rs"]
+mod weave;
 #[path = "induction_windows.rs"]
 mod windows;
 
@@ -338,6 +346,10 @@ fn mirrored(
             wave::learn,
             relay::learn,
             orbit::learn,
+            logic::learn,
+            weave::learn,
+            engine::learn,
+            focus::learn,
             encoding::learn,
             recolor::learn,
             substitution::learn,
@@ -453,6 +465,18 @@ pub(super) fn proposals(
         n += tested;
         out.extend(additions);
         let (tested, additions) = orbit::learn(xs, ys, test);
+        n += tested;
+        out.extend(additions);
+        let (tested, additions) = logic::learn(xs, ys, test);
+        n += tested;
+        out.extend(additions);
+        let (tested, additions) = weave::learn(xs, ys, test);
+        n += tested;
+        out.extend(additions);
+        let (tested, additions) = engine::learn(xs, ys, test);
+        n += tested;
+        out.extend(additions);
+        let (tested, additions) = focus::learn(xs, ys, test);
         n += tested;
         out.extend(additions);
         let (checked, added) = scene::programs(xs, ys, test);

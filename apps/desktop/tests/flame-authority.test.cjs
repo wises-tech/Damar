@@ -9,7 +9,7 @@ const full = [{ label: 'a', state: 'done' }, { label: 'b', state: 'done' }];   /
 
 function render(states) {
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONPATH: path.join(root, 'python-vendor') }; delete env.NO_COLOR;
-  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'prototype-w5-cli/20261114-000108')], { input: states.map(s => JSON.stringify(s)).join('\n') + '\n', encoding: 'utf8', env });
+  const r = spawnSync('python', ['-u', path.join(root, 'src/cli/w5-renderer.py'), '--prototype', path.join(root, 'w5-cli')], { input: states.map(s => JSON.stringify(s)).join('\n') + '\n', encoding: 'utf8', env });
   return r.stdout.trim().split('\n').map(l => JSON.parse(l).frame);
 }
 // Flame rows of one region: [{ text (dedented as a block), colours of the glyph cells }]

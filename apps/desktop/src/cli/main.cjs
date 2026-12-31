@@ -1,4 +1,8 @@
 'use strict';
+// Desktop private Core CLI (damar.cmd -> RUN_DAMAR_CLI.ps1 -> here): talks
+// to live Core at 127.0.0.1:29623. Distinct from the root daemon CLI
+// (src/cli/index.js); see that file. Private-session errors hint at
+// START_DAMAR_CORE.ps1.
 const readline=require('node:readline'),fs=require('node:fs'),path=require('node:path');
 const {InterruptController}=require('./interrupt.cjs');
 const {OwnedWork}=require('./owned-work.cjs');
@@ -304,7 +308,7 @@ async function main(args=process.argv.slice(2),{prototype=false}={}){
 }
 function safeError(error){return typeof error?.message==='string'&&/^[A-Z][A-Z0-9_]{0,95}$/.test(error.message)?error.message:'CLI_FAILED: check runtime and private session; diagnostic details suppressed';}
 // Beginner-facing recovery: a next step for common errors and closest-command suggestions. Text only.
-const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This action needs its explicit private session. For the normal CLI, ensure live Core is running at 127.0.0.1:29623 and retry.',
+const HINTS=Object.freeze({EXPLICIT_PRIVATE_SESSION_REQUIRED:'This action needs its explicit private session. For the normal CLI, ensure live Core is running at 127.0.0.1:29623 (start it with START_DAMAR_CORE.ps1) and retry.',
  INTERACTIVE_TTY_REQUIRED:'Run damar in an interactive terminal. Non-interactive commands: damar status, damar skills, damar doctor, damar chat <text>.',
  SESSION_NOT_ATTACHED:'This session expired. Use damar resume <id> to reconnect before continuing.',
  SESSION_ATTACHED_ELSEWHERE:'Another terminal holds this session. Close it before retrying.',

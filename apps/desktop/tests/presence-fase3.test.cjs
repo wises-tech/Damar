@@ -40,7 +40,10 @@ test('media projection: unavailable stays null, live media is trimmed', () => {
   assert.equal(projectMedia(null), null);
   assert.equal(projectMedia({ available: false, reason: 'NO_SESSION' }), null);
   const m = projectMedia({ available: true, title: 'T', artist: 'A', sourceApp: 'Spotify.exe', status: 'Playing' });
-  assert.deepEqual(m, { title: 'T', artist: 'A', sourceApp: 'Spotify.exe', status: 'Playing', playing: true });
+  assert.deepEqual(m, { title: 'T', artist: 'A', sourceApp: 'Spotify.exe', status: 'Playing', playing: true, positionSec: 0, durationSec: 0, artwork: '' });
+  const m2 = projectMedia({ available: true, title: 'T2', artist: 'A', sourceApp: 'Spotify.exe', status: 'Paused', positionSec: 12.5, durationSec: 200, artwork: 'data:image/png;base64,x', secret: 'no' });
+  assert.equal(m2.positionSec, 12.5); assert.equal(m2.durationSec, 200);
+  assert.equal(m2.artwork, 'data:image/png;base64,x'); assert.equal('secret' in m2, false);
 });
 
 test('project() carries sessionPills + media from Core state', () => {

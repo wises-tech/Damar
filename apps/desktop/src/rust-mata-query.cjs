@@ -1,71 +1,36 @@
 'use strict';
-// Read-only adapter for Rust agent turns. Use the same policy, feeds and
-// location resolver as the desktop organ. Never send the chat transcript.
+// Read-only, cache-only adapter for Rust agent turns.
+// Council decision prop-council-1797911284542 (ACC owner):
+//  - A chat message mentioning "BMKG" is not a command to fetch data.
+//  - The process that receives chat messages has NO egress and NO credentials, so this
+//    module only reads the verified cache written by the scheduled poller
+//    (apps/desktop/src/mata-dewa/poller.cjs) through mata-dewa/cache-only.cjs.
+//  - It never imports egress.cjs / index.cjs / key-store.cjs, never calls fetch and never
+//    opens http/https/net/dns.
 const fs = require('node:fs');
-const path = require('node:path');
-const q = require('./mata-dewa/query.cjs');
-function resolvePython() {
-  const explicit = process.env.DAMAR_PYTHON;
-  if (explicit && path.isAbsolute(explicit) && fs.existsSync(explicit)) return explicit;
-  const dirs = String(process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
-  for (const d of dirs) {
-    if (/windowsapps/i.test(d)) continue;
-    for (const name of ['python.exe', 'python3.exe', 'python']) {
-      const candidate = path.join(d, name);
-      try { if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate; } catch (_) {}
-    }
-  }
-  return explicit || null;
-}
-function resolveKeyDir(dir) {
-  if (process.env.DAMAR_KEY_STORE) return process.env.DAMAR_KEY_STORE;
-  const local = path.join(dir, 'provider-keys');
-  if (fs.existsSync(local)) return local;
-  const roaming = process.env.APPDATA && path.join(process.env.APPDATA, 'Damar', 'provider-keys');
-  if (roaming && fs.existsSync(roaming)) return roaming;
-  const localAppData = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'DAMAR', 'provider-keys');
-  if (localAppData && fs.existsSync(localAppData)) return localAppData;
-  return local;
-}
+const cacheOnly = require('./mata-dewa/cache-only.cjs');
+
 async function run(input, dir) {
-  let settings = {};
-  try { settings = JSON.parse(fs.readFileSync(path.join(dir, 'core-settings.json'), 'utf8')); } catch (_) {}
-  const cfg = settings.mataDewa || {};
-  if (cfg?.consent !== true) return {error:'MATA_DEWA_CONSENT_REQUIRED'};
-  const normalized = q.normalizeKind(input.kind, '') || q.normalizeKind('', input.kind);
-  if (!normalized) return {error:'MATA_DEWA_KIND_UNKNOWN'};
-  const place = String(input.place || '').trim();
-  let resolved = q.resolvePlace({place});
-  const cacheFile = path.join(dir, 'mata-geocode-cache.json');
-  let cache = {};
-  try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch (_) {}
-  const cacheKey = q.norm(place);
-  if (place && cache[cacheKey]?.lat && cache[cacheKey]?.lon) resolved = cache[cacheKey];
-  else if (place) {
-    const online = await q.resolvePlaceOnline({place});
-    if (online) {
-      resolved = online;
-      if (online.via && online.via.includes('OpenStreetMap')) {
-        cache[cacheKey] = online;
-        try { fs.writeFileSync(cacheFile, JSON.stringify(cache)); } catch (_) {}
-      }
-    }
-  }
-  if (place && !resolved) return {error:'MATA_DEWA_PLACE_UNKNOWN'};
-  if (!resolved && !cfg.areas?.length) return {error:'MATA_DEWA_PLACE_REQUIRED'};
-  const keyStore = require('./core-host/key-store.cjs').createKeyStore({
-    dir: resolveKeyDir(dir), python: resolvePython()
-  });
-  const organ = require('./mata-dewa/index.cjs').createMataDewa({
-    settings:{mataDewa:()=>({mataDewa:cfg})}, keyStore,
-    cacheFile:path.join(dir,'mata-dewa-agent-cache.json'), timeoutMs:7500
-  });
-  const answer = await organ.query({kind:normalized,place,limit:normalized==='cctv'?12:5,resolvedPlace:resolved},'requester');
-  return {...answer,locationSource:resolved?.via || 'area konfigurasi',locationSourceUrl:resolved?.sourceUrl || null};
+  return cacheOnly.queryFromCache(input || {}, { dataDir: dir || process.cwd() });
 }
-if (require.main === module) {
-  Promise.resolve().then(()=>run(JSON.parse(fs.readFileSync(0,'utf8')),process.argv[2]))
-    .catch(()=>({error:'MATA_DEWA_QUERY_FAILED'}))
-    .then(data=>process.stdout.write(JSON.stringify(data),()=>process.exit(0)));
+
+function main() {
+  const dir = process.argv[2] || process.cwd();
+  let raw = '';
+  try { raw = fs.readFileSync(0, 'utf8'); } catch (_) { raw = ''; }
+  let input = {};
+  try { input = JSON.parse(raw || '{}'); } catch (_) { input = {}; }
+  run(input, dir).then(out => {
+    process.stdout.write(JSON.stringify(out));
+  }).catch(err => {
+    process.stdout.write(JSON.stringify({
+      ok: false, cacheOnly: true, egress: 'none',
+      error: 'MATA_DEWA_CACHE_ONLY_FAILED',
+      note: String(err && err.message || err),
+    }));
+  });
 }
-module.exports={run, resolvePython, resolveKeyDir};
+
+if (require.main === module) main();
+
+module.exports = { run };

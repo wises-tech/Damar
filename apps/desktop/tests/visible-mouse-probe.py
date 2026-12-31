@@ -51,7 +51,7 @@ def main():
     diag_path = directory / "input-diag.jsonl"
     diag_path.write_text("", encoding="utf-8")
     os.environ["DAMAR_INPUT_DIAG"] = str(diag_path)
-    spec = importlib.util.spec_from_file_location('clip', root / 'prototype-w5-cli/20261114-000108/console_input.py')
+    spec = importlib.util.spec_from_file_location('clip', root / 'w5-cli/console_input.py')
     clip = importlib.util.module_from_spec(spec); sys.modules[spec.name] = clip; spec.loader.exec_module(clip)
     original_clipboard = clip.get_clipboard_text()
     clipboard_sentinel = "DAMAR-CLIPBOARD-PROBE"

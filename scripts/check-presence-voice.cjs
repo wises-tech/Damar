@@ -282,12 +282,18 @@ test('skip clicks only a visible enabled YouTube control, once, before expiry', 
 
 test('conversation preserves Mata Dewa, suppresses stale replies and only speaks the final brief', async () => {
   let speech=[], opens=[], requests=[], deliver;
-  const el={classList:{add(){},remove(){}},replaceChildren(){}};
+  const makeEl=()=>{const classes=new Set();return {children:[],textContent:'',innerHTML:'',className:'',scrollTop:0,scrollHeight:0,
+    classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c),toggle:(c,f)=>{f?classes.add(c):classes.delete(c)}},
+    replaceChildren(...kids){this.children=kids},append(...kids){this.children.push(...kids)},appendChild(k){this.children.push(k);return k}}};
+  const el=makeEl();
   const env = {
     window:{DamarVoiceCapture:voice, addEventListener(){}, removeEventListener(){}},
-    performance, document:{getElementById:()=>el}, currentWorkspace:'matadewa', voiceRequestSeq:0, callModeActive:false,
+    performance, setInterval:()=>0, clearInterval(){}, setStreamStepStatus(){},
+    document:{getElementById:()=>el,createElement:()=>makeEl()}, currentWorkspace:'matadewa', voiceRequestSeq:0, callModeActive:false,
     uiSurfaceMode:'DASHBOARD', stopSpeech(){},dismissDialogueCapsule(){},setDamarState(){},
-    setVoicePhase(){},
+    setVoicePhase(){},renderTurnControl(){},presentTruthUnavailable(){},stopCallBargeMonitor(){},startCallBargeMonitor(){},resumeCallListening(){},
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+    damarState:'IDLE', presenceTruth:{}, runtime:null, callModeController:null,
     activeTranscriptionEpoch: 0, voiceMetricsStart: seed => seed, voiceMetricsUpdate: patch => patch, voiceMetricsFinish: patch => patch,
     syncGreetingVisibility(){},resetIdleTimer(){},start60sCountdown(){},liveMicActive:false,voiceTranscribing:false,
     stopCallBargeMonitor(){}, scheduleWakeWordRearm(){},clearTimeout(){},setTimeout(){},

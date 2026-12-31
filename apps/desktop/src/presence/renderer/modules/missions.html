@@ -1025,7 +1025,7 @@
       <div class="modal-box wide">
         <div class="modal-head">
           <div>
-            <span class="modal-kicker">PENGAJUAN FINAL DAMAR · SIAP KIRIM KE APLIKASI PROJECT</span>
+            <span class="modal-kicker" id="proj-kicker">PENGAJUAN FINAL DAMAR · SIAP KIRIM KE APLIKASI PROJECT</span>
             <h3 id="proj-title" class="modal-title">Belum ada Proposal Project final</h3>
           </div>
           <button id="btn-close-proj" class="close-btn" type="button">TUTUP</button>
@@ -1040,11 +1040,17 @@
             <pre id="proj-json-preview"></pre>
           </div>
           <div class="sub-panel font-sans" id="proj-folder-box">
-            <span class="modal-kicker" style="letter-spacing:0.12em;">Tujuan Lokasi Folder Project (Wajib via Pemilih Folder)</span>
+            <span class="modal-kicker" style="letter-spacing:0.12em;">Jenis Pengajuan (otomatis, bisa dikoreksi)</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button id="btn-kind-new" class="hud-btn accent" type="button">Project Baru</button>
-              <button id="btn-kind-improve" class="hud-btn" type="button">Perbaikan Project Ada</button>
+              <select id="proj-kind-select" class="modal-input" style="margin-top:0;">
+                <option value="new_project">Project Baru</option>
+                <option value="project_improvement">Perbaikan Project Ada</option>
+                <option value="damar_internal">Perbaikan Damar</option>
+                <option value="decision">Keputusan / Aturan</option>
+                <option value="research">Riset</option>
+              </select>
             </div>
+            <div id="proj-kind-note" class="font-mono" style="font-size:11px;color:rgba(253,230,138,0.75);margin-top:6px;"></div>
             <div id="proj-folder-new-row" style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
               <button id="btn-pick-folder" class="btn-outline-gold" type="button">PILIH FOLDER...</button>
               <span id="proj-picked-folder" class="font-mono" style="font-size:11px;color:rgba(253,230,138,0.82);word-break:break-all;">Belum ada folder dipilih</span>
@@ -1909,8 +1915,8 @@
       const council = state.mapped?.council;
       if (council?.project) {
         banner.classList.remove('hidden');
-        title.textContent = `PROPOSAL PROJECT SIAP: ${council.project.title}`;
-        btn.textContent = 'REVIEW PROJECT';
+        title.textContent = `PENGAJUAN ${String(council.project.kindLabel || 'Council').toUpperCase()} SIAP: ${council.project.title}`;
+        btn.textContent = 'TINJAU & ACC';
       } else if (council?.brief) {
         banner.classList.remove('hidden');
         title.textContent = `BRIEF RISET DAMAR SIAP (${council.brief.literature.length} LIT, ${council.brief.hypotheses.length} HIP)`;
@@ -2239,7 +2245,7 @@
       }
 
       document.getElementById('proj-revision-note').value = '';
-      state.projectKind = 'new';
+      state.proposalKind = proj?.proposalKind || 'research';
       state.pickedTargetDir = null;
       syncProjectFolderUi();
       document.getElementById('btn-copy-json').disabled = !hasProject;
@@ -2249,20 +2255,30 @@
       document.getElementById('modal-project').classList.remove('hidden');
     }
 
+    const PROJ_KIND_META = {
+      new_project: { label: 'ACC -> Project', note: 'Project baru: pilih folder tujuan project.' },
+      project_improvement: { label: 'ACC -> Perbaikan Project', note: 'Perbaikan project ada: pilih project yang diperbaiki.' },
+      damar_internal: { label: 'ACC -> Antrean Perbaikan Damar', note: 'Perbaikan internal Damar: tanpa folder project, sesudah ACC masuk antrean perbaikan Damar.' },
+      decision: { label: 'ACC -> Terapkan Keputusan', note: 'Keputusan atau aturan: tanpa folder project, sesudah ACC masuk antrean penerapan keputusan.' },
+      research: { label: 'ACC -> Antrean Riset', note: 'Riset: tanpa folder project, sesudah ACC masuk antrean riset.' },
+    };
     function syncProjectFolderUi() {
-      const kind = state.projectKind === 'improvement' ? 'improvement' : 'new';
-      const btnNew = document.getElementById('btn-kind-new');
-      const btnImp = document.getElementById('btn-kind-improve');
+      const kind = PROJ_KIND_META[state.proposalKind] ? state.proposalKind : 'research';
+      state.proposalKind = kind;
+      const kindSel = document.getElementById('proj-kind-select');
       const rowNew = document.getElementById('proj-folder-new-row');
       const rowImp = document.getElementById('proj-folder-improve-row');
       const pickedEl = document.getElementById('proj-picked-folder');
       const selEl = document.getElementById('proj-existing-select');
       const pathEl = document.getElementById('proj-existing-path');
       const approved = state.mapped?.council?.approvedProjects || [];
-      if (btnNew) btnNew.classList.toggle('accent', kind === 'new');
-      if (btnImp) btnImp.classList.toggle('accent', kind === 'improvement');
-      if (rowNew) rowNew.classList.toggle('hidden', kind !== 'new');
-      if (rowImp) rowImp.classList.toggle('hidden', kind !== 'improvement');
+      if (kindSel) kindSel.value = kind;
+      if (rowNew) rowNew.classList.toggle('hidden', kind !== 'new_project');
+      if (rowImp) rowImp.classList.toggle('hidden', kind !== 'project_improvement');
+      const noteEl = document.getElementById('proj-kind-note');
+      if (noteEl) noteEl.textContent = PROJ_KIND_META[kind].note;
+      const approveBtn = document.getElementById('btn-proj-approve');
+      if (approveBtn) approveBtn.textContent = PROJ_KIND_META[kind].label;
       if (pickedEl) pickedEl.textContent = state.pickedTargetDir || 'Belum ada folder dipilih';
       if (selEl) {
         const proj = state.mapped?.council?.project;
@@ -2570,8 +2586,7 @@
       document.getElementById('btn-brief-revise').addEventListener('click', () => sendBriefDecision('revise'));
       document.getElementById('btn-brief-reject').addEventListener('click', () => sendBriefDecision('reject'));
 
-      document.getElementById('btn-kind-new').addEventListener('click', () => { state.projectKind = 'new'; syncProjectFolderUi(); });
-      document.getElementById('btn-kind-improve').addEventListener('click', () => { state.projectKind = 'improvement'; syncProjectFolderUi(); });
+      document.getElementById('proj-kind-select').addEventListener('change', (ev) => { state.proposalKind = ev.target.value; syncProjectFolderUi(); });
       document.getElementById('btn-pick-folder').addEventListener('click', () => {
         bridge.postAction('council-pick-folder', { title: 'Pilih Folder Tujuan Project Baru' });
       });
@@ -2585,17 +2600,18 @@
         const proj = state.mapped?.council?.project;
         if (!proj) return;
         const note = document.getElementById('proj-revision-note').value.trim();
-        const projectKind = state.projectKind === 'improvement' ? 'improvement' : 'new';
+        const proposalKind = state.proposalKind || 'research';
+        const projectKind = proposalKind === 'project_improvement' ? 'improvement' : 'new';
         let targetDir = null;
         let existingProjectId = null;
         if (decision === 'approve') {
-          if (projectKind === 'new') {
+          if (proposalKind === 'new_project') {
             if (!state.pickedTargetDir) {
               showToast('Pilih folder tujuan project terlebih dahulu lewat tombol PILIH FOLDER.');
               return;
             }
             targetDir = state.pickedTargetDir;
-          } else {
+          } else if (proposalKind === 'project_improvement') {
             const sel = document.getElementById('proj-existing-select');
             const opt = sel?.selectedOptions?.[0];
             existingProjectId = sel?.value || null;
@@ -2606,7 +2622,7 @@
             }
           }
         }
-        bridge.postAction('council-project-decision', { proposalId: proj.id, projectId: proj.id, decision, note, projectKind, targetDir, existingProjectId });
+        bridge.postAction('council-project-decision', { proposalId: proj.id, projectId: proj.id, decision, note, proposalKind, projectKind, targetDir, existingProjectId });
         document.getElementById('modal-project').classList.add('hidden');
         showToast(`Mengirim keputusan Project (${decision}) ke Core...`);
       };

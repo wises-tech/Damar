@@ -110,6 +110,11 @@ fn personalize(db: &Connection, r: &mut Value, now: u64) -> Fallible<()> {
             continue;
         };
         let losers: Vec<String> = serde_json::from_str(&v.get::<_, String>(1)?)?;
+        // Winning against a different runner-up is not evidence against
+        // the current leader. Count direct comparisons only.
+        if i != 0 && !losers.contains(&names[0]) {
+            continue;
+        }
         let mut matched = false;
         for (j, name) in names.iter().enumerate() {
             if losers.contains(name) {
@@ -269,6 +274,30 @@ mod tests {
         db.execute("UPDATE grid_memories SET answer='[[3]]'", [])
             .unwrap();
         assert!(recall(&db, "a", 103).is_err());
+    }
+    #[test]
+    fn votes_between_alternatives_cannot_replace_an_unseen_leader() {
+        let db = Connection::open_in_memory().unwrap();
+        initialise(&db).unwrap();
+        for i in 0..4 {
+            db.execute(
+                "INSERT INTO grid_votes VALUES(?,?,?,?)",
+                params![i.to_string(), 100, "rotate", "[\"mirror\"]"],
+            )
+            .unwrap();
+        }
+        let mut task = json!({"candidates":[
+            {"program":["crop"],"origin":"inferred"},
+            {"program":["mirror"],"origin":"inferred"},
+            {"program":["rotate"],"origin":"inferred"}
+        ]});
+        let original = task.clone();
+        personalize(&db, &mut task, 110).unwrap();
+        assert_eq!(task, original);
+        db.execute("UPDATE grid_votes SET opponents='[\"crop\"]'", [])
+            .unwrap();
+        personalize(&db, &mut task, 110).unwrap();
+        assert_eq!(task["candidates"][0]["program"], json!(["rotate"]));
     }
     #[test]
     fn confirmed_rules_generalize_without_reading_answers() {

@@ -1,6 +1,8 @@
 //! New domains arise from observed native capabilities, formats and structural fingerprints.
 //! The scheduler can fit and evaluate predictors. It has no route to tool dispatch.
 use super::*;
+mod sequence;
+mod transfer;
 use std::collections::{BTreeMap, BTreeSet};
 const LIMIT_DOMAINS: usize = 48;
 
@@ -165,6 +167,9 @@ pub(super) fn record(
 
 #[derive(Default)]
 struct History {
+    events: Vec<transfer::Event>,
+    first_seq: u64,
+    outcomes: Vec<usize>,
     counts: [usize; 3],
     recent: [usize; 3],
     last: usize,
@@ -173,6 +178,7 @@ struct History {
     boots: BTreeSet<String>,
     routes: BTreeMap<String, [usize; 3]>,
     errors: Vec<f64>,
+    paired: Vec<[f64; 3]>,
     bins: [[f64; 3]; 10],
     baseline: f64,
     short: f64,
@@ -197,7 +203,7 @@ fn histories(db: &Connection, now: u64) -> Fallible<BTreeMap<String, History>> {
     if !exists(db)? {
         return Ok(map);
     }
-    let mut stmt=db.prepare("SELECT domain,seq,tool,scope,format,variant,outcome,observed,boot,forecast FROM discovery_events WHERE observed BETWEEN ? AND ? ORDER BY seq")?;
+    let mut stmt=db.prepare("SELECT domain,seq,tool,scope,format,variant,outcome,observed,boot,forecast,turn_hash FROM discovery_events WHERE observed BETWEEN ? AND ? ORDER BY seq")?;
     let mut rows = stmt.query(params![now.saturating_sub(MAX_AGE), now])?;
     let mut sequences = BTreeMap::<String, Vec<usize>>::new();
     while let Some(row) = rows.next()? {
@@ -208,6 +214,9 @@ fn histories(db: &Connection, now: u64) -> Fallible<BTreeMap<String, History>> {
         let past = sequences.entry(id.clone()).or_default();
         let h = map.entry(id).or_default();
         h.seq = row.get(1)?;
+        if h.rows == 0 {
+            h.first_seq = h.seq;
+        }
         let tool: String = row.get(2)?;
         h.scope = row.get(3)?;
         h.format = row.get(4)?;
@@ -217,6 +226,13 @@ fn histories(db: &Connection, now: u64) -> Fallible<BTreeMap<String, History>> {
             return Err("INVALID_OBSERVATION".into());
         }
         h.at = row.get(7)?;
+        h.events.push(transfer::Event {
+            seq: h.seq,
+            at: h.at,
+            turn: row.get(10)?,
+            variant: variant.clone(),
+            y,
+        });
         h.boots.insert(row.get(8)?);
         if let Some(p) = row.get::<_, Option<String>>(9)? {
             let p: [f64; 3] = serde_json::from_str(&p)?;
@@ -226,6 +242,13 @@ fn histories(db: &Connection, now: u64) -> Fallible<BTreeMap<String, History>> {
                 return Err("BAD_FORECAST".into());
             }
             h.errors.push(loss(p, y));
+            if h.rows >= 4 {
+                h.paired.push([
+                    loss(p, y),
+                    loss(forecast(h.recent), y),
+                    loss(forecast(h.counts), y),
+                ]);
+            }
             let b = &mut h.bins[((p[0] * 10.) as usize).min(9)];
             b[0] += 1.;
             b[1] += p[0];
@@ -235,6 +258,7 @@ fn histories(db: &Connection, now: u64) -> Fallible<BTreeMap<String, History>> {
             h.baseline += loss(forecast(h.counts), y);
             h.short += loss(forecast(h.recent), y);
         }
+        h.outcomes.push(y);
         h.counts[y] += 1;
         h.recent[y] += 1;
         past.push(y);
@@ -271,8 +295,9 @@ fn review(db: &Connection, id: &str) -> Fallible<Option<(u64, u64, Value)>> {
 pub(super) fn idle(db: &Connection, now: u64) -> Fallible<()> {
     prune(db, now)?;
     let mut due = vec![];
-    for (id, h) in histories(db, now)? {
-        let (seq, at, _) = review(db, &id)?.unwrap_or_default();
+    let all = histories(db, now)?;
+    for (id, h) in &all {
+        let (seq, at, _) = review(db, id)?.unwrap_or_default();
         if h.seq != seq && h.rows >= 2 {
             due.push((at, id, h));
         }
@@ -282,7 +307,7 @@ pub(super) fn idle(db: &Connection, now: u64) -> Fallible<()> {
     };
     let n = h.rows.saturating_sub(4);
     let recent = n >= 8 && h.variants.len() >= 4 && h.short + 0.02 * (n as f64) < h.baseline;
-    let result = json!({"source":"historical_replay","pairs":n,"full":(n>0).then(||h.baseline/n as f64),
+    let result = json!({"transfer":transfer::review(h,&all),"sequence":sequence::review(h, &all),"source":"historical_replay","pairs":n,"full":(n>0).then(||h.baseline/n as f64),
  "recent":(n>0).then(||h.short/n as f64),"window":if recent{4}else{64},"effects":false});
     db.execute(
         "INSERT OR REPLACE INTO discovery_reviews VALUES(?,?,?,?)",
@@ -294,10 +319,31 @@ pub(super) fn idle(db: &Connection, now: u64) -> Fallible<()> {
 
 pub(super) fn summary(db: &Connection, now: u64) -> Fallible<Value> {
     let mut domains = Vec::new();
-    for (id, h) in histories(db, now)? {
-        let reviewed = review(db, &id)?.filter(|(_, at, _)| *at <= now && now - *at <= MAX_AGE);
+    let all = histories(db, now)?;
+    for (id, h) in &all {
+        let reviewed = review(db, id)?.filter(|(_, at, _)| *at <= now && now - *at <= MAX_AGE);
         let selected = reviewed.as_ref().is_some_and(|(_, _, r)| r["window"] == 4);
-        let prediction = forecast(if selected { h.recent } else { h.counts });
+        let comparison = sequence::compare(&h.paired);
+        let simulation = reviewed
+            .as_ref()
+            .filter(|(seq, _, _)| *seq == h.seq && comparison["pause"] != true)
+            .and_then(|(_, _, r)| sequence::simulate(h, &all, &r["sequence"]));
+        let transfer = reviewed
+            .as_ref()
+            .filter(|(seq, _, _)| {
+                *seq == h.seq && simulation.is_none() && comparison["pause"] != true
+            })
+            .and_then(|(_, _, r)| transfer::predict(h, &all, &r["transfer"], now));
+        let prediction = transfer
+            .as_ref()
+            .or(simulation.as_ref().map(|s| &s["next"]))
+            .cloned()
+            .unwrap_or_else(|| json!(forecast(if selected { h.recent } else { h.counts })));
+        let risk = simulation.as_ref().map_or_else(
+            || transfer.as_ref().map_or(0., |p| number(&p[1])),
+            |s| number(&s["next"][1]).max(0.75 * number(&s["second"][1])),
+        );
+        let anticipate = risk >= 0.55 && h.last == 0;
         let n = h.errors.len();
         let ece = h.bins.iter().map(|b| (b[1] - b[2]).abs()).sum::<f64>() / n.max(1) as f64;
         let surprise = (h.errors.last().copied().unwrap_or(0.) / 2.).sqrt();
@@ -308,6 +354,8 @@ pub(super) fn summary(db: &Connection, now: u64) -> Fallible<Value> {
             "resolve_uncertainty"
         } else if h.last == 1 {
             "recover"
+        } else if anticipate {
+            "anticipate_failure"
         } else if !reliable {
             "generalize"
         } else if n < 10 {
@@ -318,6 +366,7 @@ pub(super) fn summary(db: &Connection, now: u64) -> Fallible<Value> {
             "monitor"
         };
         let (progress, required) = match objective {
+            "anticipate_failure" => (0, 1),
             "calibrate" => (n, 10),
             "reduce_bias" => (((1. - ece) * 100.).floor() as usize, 85),
             _ => (h.streak.len().min(target), target),
@@ -347,8 +396,8 @@ pub(super) fn summary(db: &Connection, now: u64) -> Fallible<Value> {
             .unwrap_or("damar_inspect");
         let title = format!("{} · {} · {}", h.format, h.scope, &id[..8]);
         domains.push(json!({"id":id,"domain":title,"format":h.format,"capability":h.scope,"samples":h.rows,"variants":h.variants.len(),
-   "sessions":h.boots.len(),"latest":h.at,"last":(["pass","fail","unknown"][h.last]),"routes":routes,"probe":probe,
-   "objective":objective,"progress":progress,"target":required,"forecast":prediction,"scored":n,
+   "sessions":h.boots.len(),"latest":h.at,"last":(["pass","fail","unknown"][h.last]),"routes":routes,"probe":probe,"transfer_active":transfer.is_some(),
+   "objective":objective,"progress":progress,"target":required,"forecast":prediction,"issued_comparison":comparison,"simulation":simulation,"risk":risk,"scored":n,
    "brier":(n>0).then(||h.errors.iter().sum::<f64>()/n as f64),"ece":(n>0).then_some(ece),
    "surprise":surprise,"deficit":deficit,"review":reviewed.map(|(_,_,v)|v),"scope":"verified_observations","origin":"native_feedback"}));
     }
@@ -368,6 +417,7 @@ pub(super) fn attend(
     let mut best = None;
     let mut best_score = -1.;
     let mut surprise: f64 = 0.;
+    let initial_concern = *concern;
     let mut weight = 0.;
     let now = model["as_of"].as_u64().unwrap_or_default();
     let mut relevant = Vec::new();
@@ -390,7 +440,12 @@ pub(super) fn attend(
                     || d["capability"] == s
                     || d["id"].as_str().is_some_and(|id| s == &id[..8])
             });
-        let priority = error + lack + uncertainty * (0.5 + *drive) + if matched { 1. } else { 0. };
+        let risk = number(&d["risk"]) * recency;
+        let priority = risk * (0.5 + initial_concern)
+            + error
+            + lack
+            + uncertainty * (0.5 + *drive)
+            + if matched { 1. } else { 0. };
         if active && priority > best_score {
             best_score = priority;
             best = Some(d);
@@ -398,6 +453,7 @@ pub(super) fn attend(
         if matched {
             relevant.push(d.clone());
             surprise = surprise.max(error);
+            *concern = concern.max(risk);
             weight += recency * (lack + error);
             if active {
                 slots.push(json!({"id":format!("domain-{}",d["id"].as_str().unwrap()),"app":d["domain"],"reason":"DISCOVERED_GAP",

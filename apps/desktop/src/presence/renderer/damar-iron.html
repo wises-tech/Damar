@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Damar Iron — Presence 3D</title>
+<style>
+  html,body{margin:0;height:100%;background:radial-gradient(ellipse at 50% 30%,#1a1a1f 0%,#050507 70%);overflow:hidden}
+  #stage{position:fixed;inset:0}
+  #hud{position:fixed;left:12px;bottom:10px;font:12px/1.4 ui-monospace,Consolas,monospace;color:#c9a64a;opacity:.7;pointer-events:none}
+  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#e0b050;font:14px ui-monospace,monospace;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud">damar-iron · state: <span id="state">idle</span></div>
+<div id="err"></div>
+<script src="./vendor/three.min.js"></script>
+<script src="./vendor/GLTFLoader.js"></script>
+<script src="./damar-iron.js"></script>
+</body>
+</html>

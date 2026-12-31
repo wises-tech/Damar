@@ -14,7 +14,7 @@ const LEGACY=['animate_banner','hud_position','language','model','provider','the
 // core_session: the last private Core data directory (a path, never a credential) so `damar resume <id>` needs no flags.
 const CORE_SESSION=v=>typeof v==='string'&&v.length<=260&&path.isAbsolute(v)&&!/["\r\n]/.test(v);
 const LANGUAGES=['id','en'];
-const DEFAULTS=Object.freeze({theme:'damar-ember',animate_banner:true,language:'en',hud_position:'left'});
+const DEFAULTS=Object.freeze({theme:'damar-ember',animate_banner:true,language:'id',hud_position:'left'}); // Indonesian default, same as Core CLI_DEFAULTS
 function validate(value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('INVALID_UI_SETTINGS');
  const keys=Object.keys(value);
@@ -42,7 +42,7 @@ class UISettings{
  }
  // Effective values: Core's (last known) > a not-yet-imported legacy profile > defaults; plus the local core_session.
  load(){
-  const l=this.local(),legacy=Object.fromEntries(Object.entries(l).filter(([k,v])=>k!=='provider'&&k!=='model'&&LEGACY.includes(k)&&!(k==='language'&&v==='id')));
+  const l=this.local(),legacy=Object.fromEntries(Object.entries(l).filter(([k])=>k!=='provider'&&k!=='model'&&LEGACY.includes(k)));
   const appearance=this.known?.cli?fromCore(this.known.cli):{...DEFAULTS,...legacy};
   const sel=this.known?.lastSelection||(l.provider?{provider:l.provider,model:l.model}:this.legacySelection);
   return {schema:1,...appearance,...(l.core_session?{core_session:l.core_session}:{}),...(sel?{provider:sel.provider,model:sel.model}:{})};
@@ -53,8 +53,7 @@ class UISettings{
   let data;try{data=await this.core.read();this.offline=false;}catch{this.offline=true;return this.load();}
   const l=this.local(),legacy=LEGACY.filter(k=>k in l);
   if(legacy.length&&!data.cli&&this.core.canWrite?.()){
-   // Old CLI builds wrote language:'id' into every profile (it was the default, not a choice): a fresh DAMAR starts in English, so 'id' is not imported.
-   const cli=toCore({theme:l.theme,bannerMode:l.animate_banner===undefined?undefined:l.animate_banner?'flame':'static',language:l.language==='en'?'en':undefined,hudPosition:l.hud_position});
+   const cli=toCore({theme:l.theme,bannerMode:l.animate_banner===undefined?undefined:l.animate_banner?'flame':'static',language:LANGUAGES.includes(l.language)?l.language:undefined,hudPosition:l.hud_position});
    try{data={...data,cli:await this.core.write(cli)};}catch{this.known=data;return this.load();}
   }
   if(legacy.length&&data.cli){

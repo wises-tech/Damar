@@ -797,8 +797,14 @@
     .ai-dialogue-capsule { display: none; position: relative; left: auto; transform: none; bottom: auto; margin-top: 8px; width: min(94%, 680px); max-height: min(40vh, 360px); flex: 0 1 auto; min-height: 0; background: rgba(8, 8, 11, 0.95); border: 1px solid rgba(212, 175, 55, 0.30); border-radius: 12px; padding: 10px 15px 13px; text-align: left; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.9); overflow: hidden; z-index: 8; }
     .ai-dialogue-capsule.visible { display: flex; flex-direction: column; }
     .capsule-top-row { flex: none; }
-    .capsule-top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .capsule-title { font-family: var(--font-mono); font-size: 10px; letter-spacing: .14em; color: var(--gold-champagne); }
+    .capsule-top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } 
     .capsule-close { flex:none; background: rgba(212,175,55,.10); border: 1px solid rgba(212,175,55,.55); border-radius: 999px; color: var(--gold-champagne); font-family: var(--font-mono); font-size: 10px; padding: 3px 10px; cursor: pointer; }
+      .capsule-turn-btn { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; flex:none; background:transparent; color:#f3d98b; border:none; border-radius:0; padding:0; cursor:pointer; }
+      .capsule-close-icon { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; padding:0; background:transparent; border:none; border-radius:0; }
+      .capsule-turn-btn:hover, .capsule-close-icon:hover { color:var(--gold-bright); filter:drop-shadow(0 0 6px rgba(212,175,55,.65)); }
+      .capsule-turn-btn[hidden] { display:none; }
+      .capsule-turn-cancel { color:#f0b4a8; background:transparent; }
+      .capsule-turn-cancel:hover { color:#ffd2c7; filter:drop-shadow(0 0 6px rgba(224,122,95,.65)); }
     .capsule-close:hover { color: var(--gold-bright); }
     .ai-stream-text { border-top: 1px solid rgba(212,175,55,.18); padding-top: 8px; font-size: 12.5px; line-height: 1.48; color: var(--text-ivory); white-space: pre-line; overflow-y: auto; max-height: 288px; min-height: 0; flex: 1 1 auto; padding-right: 6px; }
     .ai-stream-text::-webkit-scrollbar { width: 4px; height: 4px; }
@@ -812,10 +818,17 @@
     .mod-content.is-hovering::-webkit-scrollbar-thumb, .mod-content:active::-webkit-scrollbar-thumb, .mod-content.is-scrolling::-webkit-scrollbar-thumb,
     .doc-viewer.is-hovering::-webkit-scrollbar-thumb, .doc-viewer:active::-webkit-scrollbar-thumb, .doc-viewer.is-scrolling::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.42); }
     .ai-stream-status { flex: 1 1 auto; min-width: 0; margin: 0 10px; font-size: 11px; line-height: 1.35; color: rgba(243,229,187,.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-    .capsule-steps-toggle { flex: none; background: rgba(212,175,55,.08); border: 1px solid rgba(212,175,55,.35); border-radius: 999px; color: var(--gold-champagne); font-family: var(--font-mono); font-size: 10px; padding: 2px 9px; cursor: pointer; }
-    .capsule-steps-toggle:hover { background: rgba(212,175,55,.18); }
+    .capsule-steps-toggle { flex: none; background: transparent; border: none; border-radius: 0; color: var(--gold-champagne); font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; cursor: pointer; }
+    .capsule-steps-toggle:hover { color: var(--gold-bright); text-shadow: 0 0 8px rgba(212,175,55,.65); }
     .capsule-steps-toggle[hidden] { display: none; }
-    .ai-stream-steps { display: none; flex-direction: column; gap: 4px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; flex: none; padding-right: 6px; }
+    .ai-stream-steps { display: none; flex-direction: column; gap: 4px; margin-bottom: 6px; max-height: 220px; overflow-y: auto; flex: none; padding-right: 6px; scrollbar-width: thin; }
+      .ai-step-line .ai-step-ic { display:inline-flex; width:13px; height:13px; margin-right:6px; vertical-align:-2px; color:var(--gold-champagne); }
+      .ai-step-line .ai-step-ic svg { width:13px; height:13px; }
+      .ai-step-line.running .ai-step-ic svg { animation: aiStepSpin 1s linear infinite; }
+      @keyframes aiStepSpin { to { transform: rotate(360deg); } }
+      .ai-step-detail { margin:2px 0 4px 19px; }
+      .ai-step-detail summary { cursor:pointer; font-size:10px; color:rgba(243,229,187,.55); }
+      .ai-step-detail pre { margin:4px 0 0; padding:6px 8px; background:rgba(0,0,0,.35); border:1px solid rgba(212,175,55,.18); border-radius:8px; font-size:10px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; max-height:140px; overflow-y:auto; scrollbar-width:thin; }
     .ai-stream-steps.expanded { display: flex; }
     .ai-stream-steps:empty { display: none; }
     .ai-step-line a { color: var(--gold-champagne); text-decoration: none; } .ai-step-line a:hover { text-decoration: underline; }
@@ -1189,9 +1202,9 @@
 
           <div class="settings-title" style="margin-top:8px;">Pewaktu Siaga Otomatis (Diam X Detik)</div>
           <div class="state-sim-grid" style="margin-bottom:10px;">
-            <button class="toggle-pill" id="idle15" onclick="setIdleTimeoutSec(15)">15 Detik</button>
-            <button class="toggle-pill active" id="idle30" onclick="setIdleTimeoutSec(30)">30 Detik</button>
             <button class="toggle-pill" id="idle60" onclick="setIdleTimeoutSec(60)">60 Detik</button>
+            <button class="toggle-pill active" id="idle120" onclick="setIdleTimeoutSec(120)">120 Detik</button>
+            <button class="toggle-pill" id="idle300" onclick="setIdleTimeoutSec(300)">300 Detik</button>
           </div>
 
           <div class="settings-title">Mode Presentasi dan Visual</div>
@@ -1235,10 +1248,11 @@
 
           <div class="ai-dialogue-capsule" id="aiDialogueCapsule">
             <div class="capsule-top-row">
-              <span class="capsule-title">RESPONS DAMAR</span>
               <span class="ai-stream-status" id="aiStreamStatus" role="status"></span>
               <button class="capsule-steps-toggle" id="aiStepsToggle" type="button" aria-expanded="false" aria-controls="aiStreamSteps" onclick="toggleStreamSteps()" hidden>Proses</button>
-              <button class="capsule-close" aria-label="Tutup jawaban" onclick="dismissDialogueCapsule()">Tutup</button>
+              <button class="capsule-turn-btn" id="aiTurnPauseBtn" type="button" title="Jeda" aria-label="Jeda" onclick="toggleTurnPause()" hidden><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
+              <button class="capsule-turn-btn capsule-turn-cancel" id="aiTurnCancelBtn" type="button" title="Batal" aria-label="Batal" onclick="cancelRunningTurn()" hidden><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+              <button class="capsule-close capsule-close-icon" type="button" title="Tutup" aria-label="Tutup" onclick="dismissDialogueCapsule()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
             <div class="ai-stream-steps" id="aiStreamSteps"></div>
             <div class="ai-inline-approval" id="aiInlineApproval"></div>
@@ -1364,7 +1378,7 @@
     let uiSurfaceMode = 'DASHBOARD'; // 'DASHBOARD' | 'STANDBY_ORB' | 'COMPUTER_USE'
     // UI-only launch choreography; never canonical Presence/runtime state.
     let startupState = 'BOOT', startupController = null, introSettled = null;
-    let idleTimeoutSeconds = 30;
+    let idleTimeoutSeconds = 120; // Core presence.idleToOrbSec default; Core config overrides via damar-presence-idle
     let turnInFlight = false;
     let idleTimerHandle = null;
 
@@ -1721,15 +1735,16 @@
 
     window.addEventListener('damar-presence-idle', e => {
       const sec = Number(e.detail?.idleToOrbSec);
-      if (Number.isFinite(sec) && sec >= 5 && sec <= 3600 && sec !== idleTimeoutSeconds) { idleTimeoutSeconds = sec; resetIdleTimer(); }
+      if (Number.isFinite(sec) && sec >= 5 && sec <= 3600 && sec !== idleTimeoutSeconds) { idleTimeoutSeconds = sec; syncIdleButtons(sec); resetIdleTimer(); }
     });
 
+    function syncIdleButtons(sec) {
+      for (const v of [60, 120, 300]) document.getElementById('idle' + v)?.classList.toggle('active', sec === v);
+    }
     function setIdleTimeoutSec(sec) {
       playAcoustic('click');
       idleTimeoutSeconds = sec;
-      document.getElementById('idle15').classList.toggle('active', sec === 15);
-      document.getElementById('idle30').classList.toggle('active', sec === 30);
-      document.getElementById('idle60').classList.toggle('active', sec === 60);
+      syncIdleButtons(sec);
       resetIdleTimer();
       showToast(`AUTO-STANDBY ORB TIMER: ${sec} DETIK`);
     }
@@ -3017,7 +3032,12 @@
         }
       }
       if (uiSurfaceMode === 'DASHBOARD' && !document.body.classList.contains('siri-dock-active') && !document.body.classList.contains('orb-shell-collapsed')) {
-        callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-already' });
+        // Renderer/shell desync guard: the page may think it is already
+        // the dashboard while the island FSM (notch/orb) still drives
+        // the shell window small. Opening Presence must converge every
+        // layer, so hide the island first, then sync the full surface.
+        callIslandMode('hide', { source: 'wakeFromMiniOrb-already', to: 'presence' });
+        callIslandMode('syncWindowState', { source: 'wakeFromMiniOrb-already', to: 'presence' });
         scheduleWakeWordRearm(150);
         return;
       }
@@ -3053,6 +3073,21 @@
       resetIdleTimer();
       scheduleWakeWordRearm(260);
     }
+
+    // Single shared entry point for every surface that opens full Idle
+    // Presence: Orb right-click, Notch pill/jump/Buka Presence, tray and
+    // Alt+D (via set-surface-mode), CLI/Core organ-open. Island code in
+    // damar-island.js dispatches 'damar-open-presence'; it must never
+    // depend on a bare global function declaration surviving script
+    // scoping, so the opener is exposed explicitly here.
+    function openFullPresence(source) {
+      try { window.damarDesktop?.logModeTransition?.({ ok: true, action: 'open-presence', to: 'presence', source: String(source || 'unknown').slice(0, 64), detail: 'surface=' + uiSurfaceMode }); } catch {}
+      wakeFromMiniOrb();
+      return true;
+    }
+    window.wakeFromMiniOrb = wakeFromMiniOrb;
+    window.__damarOpenPresence = openFullPresence;
+    window.addEventListener('damar-open-presence', e => openFullPresence(e?.detail?.source || 'island'));
 
     function triggerWakeWordResponse(spokenText, meta) {
       if (liveMicActive || voiceTranscribing || isShuttingDown) return;
@@ -3468,7 +3503,7 @@
         window.damarDesktop.on('play-outro-before-close', () => playOrbCollapseOutro());
         window.damarDesktop.on('window-restored', () => {
           lastIgnoreState = false;
-          if (uiSurfaceMode === 'STANDBY_ORB' && window.__DAMAR_ISLAND__?.getState?.() === 'hidden') wakeFromMiniOrb();
+          if (uiSurfaceMode === 'STANDBY_ORB' || ['compact','expanded','morph'].includes(window.__DAMAR_ISLAND__?.getState?.())) openFullPresence('window-restored');
           resetIdleTimer();
           pulseWave = 1.1;
           showToast('Damar window restored.');
@@ -3485,7 +3520,7 @@
         window.damarDesktop.on('set-surface-mode', (payload) => {
           if (isShuttingDown) return;
           const mode = typeof payload === 'string' ? payload : String(payload?.mode || '');
-          if (mode === 'presence') { if (uiSurfaceMode !== 'DASHBOARD') wakeFromMiniOrb(); }
+          if (mode === 'presence') { openFullPresence('set-surface-mode'); }
           else if (mode === 'orb') { if (uiSurfaceMode === 'DASHBOARD') enterStandbyMiniOrb(); }
           else if (mode === 'notch') {
             if (uiSurfaceMode === 'DASHBOARD') { enterStandbyMiniOrb(); setTimeout(() => callIslandMode('reveal', { source: 'set-surface-mode', to: 'notch' }), 950); }
@@ -4567,6 +4602,46 @@
       }
     }
 
+    // Jeda/Lanjut/Batal turn berjalan (owner 2026-12-31): tombol nyata ke
+    // Core, bukan label. Jeda menghentikan tool/model di gerbang Core,
+    // Batal membatalkan turn. Input tidak dikunci.
+    window.__damarTurnControl = { id: null, paused: false, running: false };
+    function renderTurnControl() {
+      const c = window.__damarTurnControl;
+      const pb = document.getElementById('aiTurnPauseBtn');
+      const cb = document.getElementById('aiTurnCancelBtn');
+      if (pb) { pb.hidden = !c.running; pb.title = c.paused ? 'Lanjut' : 'Jeda'; pb.setAttribute('aria-label', c.paused ? 'Lanjut' : 'Jeda');
+        pb.querySelector('svg').innerHTML = c.paused ? '<path d="M8 5v14l11-7z"/>' : '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>'; }
+      if (cb) cb.hidden = !c.running;
+    }
+    async function toggleTurnPause() {
+      const c = window.__damarTurnControl;
+      if (!c.running) return;
+      const target = !c.paused;
+      const st = document.getElementById('aiStreamStatus');
+      try {
+        const res = await canonicalAdapter.request(target ? '/api/ui/conversations/pause' : '/api/ui/conversations/resume',
+          'POST', { turnId: c.id || '', paused: target });
+        // Core is the authority: a refused or no-op pause (changed 0)
+        // rolls the button back and says so, never fakes success.
+        const changed = res?.data?.data?.changed;
+        if (!res?.ok || changed === 0) throw new Error(res?.error?.kind || res?.error?.message || 'PAUSE_REFUSED');
+        c.paused = target;
+        if (st) st.textContent = target ? 'Dijeda oleh owner' : 'Dilanjutkan';
+      } catch (e) {
+        c.paused = !target;
+        if (st) st.textContent = (target ? 'Gagal menjeda' : 'Gagal melanjutkan') + ' (' + String(e?.message || e) + ')';
+      }
+      renderTurnControl();
+    }
+    async function cancelRunningTurn() {
+      const c = window.__damarTurnControl;
+      if (!c.running) return;
+      const st = document.getElementById('aiStreamStatus');
+      if (st) st.textContent = 'Membatalkan...';
+      try { await canonicalAdapter.request('/api/ui/conversations/cancel', 'POST', { turnId: c.id || '' }); } catch {}
+      c.paused = false; renderTurnControl();
+    }
     function setStreamStepStatus(text, count) {
       const st = document.getElementById('aiStreamStatus');
       const tg = document.getElementById('aiStepsToggle');
@@ -4715,6 +4790,8 @@
       // membawa isi (titik tunggu tanpa kata, lalu teks jawaban yang mengalir),
       // tidak ada pembaca status kedua yang bisa berbeda pendapat.
       turnInFlight = true;
+      window.__damarTurnControl = { id: null, paused: false, running: true };
+      renderTurnControl();
       window.__turnCloseKind = null;
       stopSpeech(); dismissDialogueCapsule(true); setVoicePhase('mengirim');
       if (!keepWs && !viaVoice && !runtime?.uiAction?.workspace) returnToOrb();
@@ -4736,8 +4813,42 @@
       // the rest roll. A failed turn's last lines become its failure record.
       const stepsEl = document.getElementById('aiStreamSteps');
       const stepLines = [];
-      const renderSteps = fail => { if (!stepsEl) return; stepsEl.replaceChildren(...stepLines.slice(-6).map(x => { const d = document.createElement('div'); d.className = 'ai-step-line' + (fail && x.fail ? ' fail' : ''); const t=document.createElement('span'); t.textContent=x.text; d.appendChild(t); if (Array.isArray(x.sources) && x.sources.length) { const chips=document.createElement('div'); chips.className='ai-source-chips'; x.sources.slice(0,8).forEach((src,i) => { const a=document.createElement('a'); a.href=src.url; a.target='_blank'; a.rel='noopener'; a.textContent=(i+1)+' · '+(src.host||'sumber'); a.title=src.title||src.url; chips.appendChild(a); }); d.appendChild(chips); } return d; })); if (stepsEl.classList.contains('expanded')) stepsEl.scrollTop = stepsEl.scrollHeight; const last = stepLines[stepLines.length - 1]; setStreamStepStatus(last ? last.text : '', stepLines.length); };
-      const onStep = e => { if (turnClosed) return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return; if (d.key) { const i = stepLines.findIndex(x => x.key === d.key); const item = { key: d.key, text: d.step, sources: d.sources }; if (i >= 0) stepLines[i] = item; else stepLines.push(item); } else stepLines.push({ key: null, text: d.step, sources: d.sources }); renderSteps(false); resetIdleTimer(); armSilence(); };
+      const stepIcon = st => st === 'done'
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 12.5l5 5L20 6.5"/></svg>'
+        : st === 'fail'
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>';
+      const renderSteps = fail => { if (!stepsEl) return;
+        stepsEl.replaceChildren(...stepLines.map(x => {
+          const d = document.createElement('div');
+          d.className = 'ai-step-line ' + (x.status || '') + (fail && x.fail ? ' fail' : '');
+          const ic = document.createElement('span'); ic.className = 'ai-step-ic'; ic.innerHTML = stepIcon(x.status);
+          const t = document.createElement('span');
+          const elapsed = x.status === 'running' && x.startedAt
+            ? ' (' + ((Date.now() - x.startedAt) / 1000).toFixed(1) + ' detik)' : '';
+          t.textContent = x.text + elapsed;
+          d.append(ic, t);
+          if (Array.isArray(x.sources) && x.sources.length) { const chips=document.createElement('div'); chips.className='ai-source-chips'; x.sources.slice(0,8).forEach((src,i) => { const a=document.createElement('a'); a.href=src.url; a.target='_blank'; a.rel='noopener'; a.textContent=(i+1)+' \u00b7 '+(src.host||'sumber'); a.title=src.title||src.url; chips.appendChild(a); }); d.appendChild(chips); }
+          if (x.detail) { const det = document.createElement('details'); det.className = 'ai-step-detail';
+            const sum = document.createElement('summary'); sum.textContent = 'Detail teknis';
+            const pre = document.createElement('pre'); pre.textContent = x.detail;
+            det.append(sum, pre); d.appendChild(det); }
+          return d;
+        }));
+        if (stepsEl.classList.contains('expanded')) stepsEl.scrollTop = stepsEl.scrollHeight;
+        const active = [...stepLines].reverse().find(x => x.status === 'running') || stepLines[stepLines.length - 1];
+        const elapsed = active && active.status === 'running' && active.startedAt
+          ? ' (' + ((Date.now() - active.startedAt) / 1000).toFixed(1) + ' detik)' : '';
+        setStreamStepStatus(active ? active.text + elapsed : '', stepLines.length);
+      };
+      const stepTicker = setInterval(() => { if (!turnClosed && stepLines.some(x => x.status === 'running')) renderSteps(false); }, 500);
+      const onStep = e => { if (turnClosed) return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return;
+        const prev = d.key ? stepLines.find(x => x.key === d.key) : null;
+        const item = { key: d.key || null, text: d.step, sources: d.sources, detail: d.detail || '',
+          status: d.status || 'done', fail: d.status === 'fail',
+          startedAt: prev && prev.status === 'running' ? prev.startedAt : Date.now() };
+        if (prev) stepLines[stepLines.indexOf(prev)] = item; else stepLines.push(item);
+        renderSteps(false); resetIdleTimer(); armSilence(); };
       const onPhase = e => {
         if (turnClosed) return;
         if (e.detail === 'berpikir') {
@@ -4758,9 +4869,10 @@
       function closeTurn(kind) {
         if (turnClosed) return; turnClosed = true;
         window.__turnCloseKind = kind;
-        clearTimeout(silenceTimer);
+        clearTimeout(silenceTimer); clearInterval(stepTicker);
         window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep);
         window.__damarCancelTurn = null; turnInFlight = false;
+        window.__damarTurnControl.running = false; window.__damarTurnControl.paused = false; renderTurnControl();
         if (kind === 'cancel' || voice) {
           try { canonicalAdapter.request('/api/ui/conversations/cancel', 'POST', voice ? {turnId: voice.id} : {}).catch(() => {}); } catch {}
         }
@@ -4789,12 +4901,18 @@
           let terminal = null;
           const onEvent = ev => {
             if (!ev || typeof ev !== 'object') return;
+            if (ev.type === 'turn' && typeof ev.turnId === 'string') {
+              window.__damarTurnControl.id = ev.turnId; renderTurnControl(); return;
+            }
             if (ev.type === 'phase' && typeof ev.phase === 'string') {
+              if (ev.phase === 'dijeda' || ev.phase === 'dilanjut') {
+                window.__damarTurnControl.paused = ev.phase === 'dijeda'; renderTurnControl();
+                const st = document.getElementById('aiStreamStatus');
+                if (st) st.textContent = ev.phase === 'dijeda' ? 'Dijeda oleh owner' : 'Dilanjutkan';
+              }
               window.dispatchEvent(new CustomEvent('damar-chat-phase', { detail: ev.phase }));
             } else if (ev.type === 'step' && typeof ev.step === 'string') {
-              window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: ev.step, key: ev.key || null, sources: ev.sources || null } }));
-            } else if (ev.type === 'action' && typeof ev.name === 'string') {
-              window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: 'Aksi: ' + ev.name, key: 'action' } }));
+              window.dispatchEvent(new CustomEvent('damar-chat-step', { detail: { step: ev.step, key: ev.key || null, sources: ev.sources || null, detail: ev.detail || '', status: ev.status || 'done', durationMs: ev.durationMs ?? null } }));
             } else if (ev.type === 'reset') {
               streamedText = '';
               streamEl.textContent = '\u2026';
@@ -4819,9 +4937,10 @@
         }
       }
       finally {
-        window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep); clearTimeout(silenceTimer);
+        window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep); clearTimeout(silenceTimer); clearInterval(stepTicker);
         if (seq === voiceRequestSeq) {
           window.__damarCancelTurn = null; turnInFlight = false; currentVoiceRequest = null;
+          window.__damarTurnControl.running = false; window.__damarTurnControl.paused = false; renderTurnControl();
           if (voice) stopCallBargeMonitor();
         }
       }
@@ -5660,6 +5779,18 @@
           if (target && typeof target.postMessage === 'function') {
             try { target.postMessage({ type: 'damar-module-data', module: ev.data.module || currentWorkspace, truth: buildModuleTruthSnapshot(), sentAt: Date.now() }, window.location.origin); } catch {}
           }
+          return;
+        }
+        if (ev.data.type === 'damar-module-fetch') {
+          // Module stages under damar-presence:// cannot fetch (CSP); the
+          // parent brokers through the preload/main IPC to Core.
+          const { id, path, method, body } = ev.data;
+          let out = { type: 'damar-module-fetch-result', id, ok: false, status: 503, body: { success: false, error: 'BRIDGE_UNAVAILABLE' } };
+          try {
+            const r = await canonicalAdapter.request(String(path || ''), String(method || 'GET'), body);
+            out = { type: 'damar-module-fetch-result', id, ok: r?.ok === true, status: r?.status || (r?.ok ? 200 : 502), body: r?.ok ? r.data : { success: false, error: r?.error?.kind || r?.error?.message || 'CORE_REQUEST_FAILED' } };
+          } catch {}
+          try { ev.source?.postMessage(out, window.location.origin); } catch {}
           return;
         }
         if (ev.data.type === 'damar-module-action' && ev.data.action === 'authority-decide') {

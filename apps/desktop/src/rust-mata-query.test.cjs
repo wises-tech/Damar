@@ -8,7 +8,7 @@ test('Mata Dewa checks consent, rejects unknown locations and resolves configure
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'damar-mata-test-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const config=consent=>fs.writeFileSync(path.join(dir,'core-settings.json'),JSON.stringify({
-    mataDewa:{consent,areas:[{name:'Test',lat:-6,lon:110}],refreshSec:{}}
+    mataDewa:{consent,areas:[{id:'test',name:'Test',lat:-6,lon:110,radiusKm:150}],refreshSec:{}}
   }));
   config(false);
   assert.equal((await run({kind:'cuaca',place:'Bogor'},dir)).error,'MATA_DEWA_CONSENT_REQUIRED');

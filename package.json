@@ -76,6 +76,9 @@
   "allowScripts": {
     "sqlite3@6.0.1": true,
     "node-llama-cpp@3.20.0": true,
-    "node@26.5.1": true
+    "node@26.5.1": true,
+    "@whiskeysockets/baileys@6.7.24": true,
+    "node-pty@1.1.0": true,
+    "protobufjs@7.6.5": true
   }
 }

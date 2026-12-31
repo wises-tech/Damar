@@ -74,7 +74,7 @@ const CHANNELS = Object.freeze({
   invoke: ['damar-runtime-request', 'damar-navigate-surface', 'launch-damar-cli', 'damar-presence-get', 'damar-ensure-core', 'permission-decision', 'damar-onboarding-save', 'damar-onboarding-connect', 'damar-onboarding-chat', 'damar-voice-synthesize', 'damar-voice-transcribe', 'damar-council-action', 'damar-pick-folder'],
   send: ['set-ignore-mouse', 'set-standby-mode', 'sync-window-state', 'window-control', 'log-mode-transition'],
   // main -> renderer
-  events: ['play-outro-before-close', 'window-restored', 'toggle-standby-orb', 'enter-standby', 'request-window-state-sync', 'damar-presence'],
+  events: ['play-outro-before-close', 'window-restored', 'toggle-standby-orb', 'enter-standby', 'request-window-state-sync', 'damar-presence', 'damar-runtime-stream-event'],
 });
 
 // The Owner page's read models (prototype main.js:39-43 allowlist), now answered from the cached Core projection.
@@ -83,7 +83,7 @@ const CHANNELS = Object.freeze({
 // CLI/Control. Presence never approves anything.
 const UI_READS = Object.freeze({ '/api/ui/presence/state': 'presence', '/api/ui/approvals': 'approvals', '/api/ui/missions': 'missions', '/api/ui/notifications': 'notifications', '/api/ui/presence/providers': 'providers', '/api/ui/presence/matadewa': 'matadewa', '/api/ui/presence/cyber': 'cyber', '/api/ui/presence/otomasi': 'otomasi', '/api/ui/presence/missions': 'missionsLive' });
 function uiResponse(request, projection) {
-  const method = String(request?.method || 'GET').toUpperCase(), route = String(request?.path || '');
+  const method = String(request?.method || 'GET').toUpperCase(), route = String(request?.path || '').split('?')[0];
   const fail = (kind, status, message) => ({ ok: false, error: { kind, status, message } });
   if (method !== 'GET' || !Object.hasOwn(UI_READS, route)) {
     // Conversation routes never reach this policy: main.cjs brokers them to Core's agent turns

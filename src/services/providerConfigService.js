@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const path = require("node:path");
 
 const JsonStore = require("../core/config/JsonStore");
@@ -126,13 +127,33 @@ class ProviderConfigService {
 
         this.seededFromEnv = false;
 
+        this.fileStamp = null;
+
     }
 
     get presets() {
         return PRESETS;
     }
 
+    fileSignature() {
+        try {
+            const stat = fs.statSync(CONFIG_PATH);
+            return `${stat.mtimeMs}:${stat.size}`;
+        } catch {
+            return null;
+        }
+    }
+
     read() {
+
+        // configs/providers.json can be edited by the owner, installer, or another
+        // process while Damar runs. Reload when the file on disk changed instead of
+        // serving the first read forever.
+        const stamp = this.fileSignature();
+        if (stamp !== this.fileStamp && this.store.cache !== null) {
+            this.store.reset();
+        }
+        this.fileStamp = stamp;
 
         const config = this.store.read();
 

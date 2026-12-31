@@ -13,8 +13,14 @@ pub(crate) fn view(state: &Value) -> Value {
         return Value::Null;
     }
     let c = &state["core_v8"];
+    let review=&c["mind"]["continuity"]["goal"];
+    let goal=if review["active"]==true && review["related"]==true {
+        review["objective"].as_str()
+    }else{
+        c["mind"]["discovery"]["goal"]["domain"].as_str().or_else(||c["mind"]["goal"]["domain"].as_str())
+    };
     json!({"version":"9.0","binding":c["perspective_binding_id"],"subject":c["mind"]["subject"],
- "focus":c["attention"]["focus_id"],"strategy":c["mind"]["strategy"],"goal":c["mind"]["discovery"]["goal"]["domain"].as_str().or_else(||c["mind"]["goal"]["domain"].as_str())})
+ "focus":c["attention"]["focus_id"],"strategy":c["mind"]["strategy"],"goal":goal})
 }
 pub(crate) fn scoped_turn<T>(state: &Value, f: impl FnOnce() -> T) -> T {
     struct Reset(Value);
@@ -116,7 +122,7 @@ pub(super) fn read_model(db: &Connection, now: u64) -> Fallible<Value> {
     recent.sort_by_key(|x| std::cmp::Reverse(count(&x["observed"])));
     recent.truncate(5);
     Ok(
-        json!({"discovery":discovery::summary(db,now)?,"subject":subject(db)?,"memory":recent,"world":world,"as_of":now}),
+        json!({"continuity":continuity::read(db,now)?,"discovery":discovery::summary(db,now)?,"subject":subject(db)?,"memory":recent,"world":world,"as_of":now}),
     )
 }
 
@@ -224,9 +230,11 @@ pub(super) fn integrate(model: &Value, v: &Value, goal: &str, slots: &mut Vec<Va
         (drive + 0.15_f64 * (valence / 5.)).clamp(0., 1.),
         concern,
     );
-    json!({"discovery":discovered,"available":true,"subject":model["subject"],"memory":model["memory"],"goal":next,
+    let mut integrated = json!({"discovery":discovered,"available":true,"subject":model["subject"],"memory":model["memory"],"goal":next,
  "self_model":world,"imagination":simulations,"epistemic":drive,
- "affect":{"concern":concern,"valence":(valence/5.).clamp(-1.,1.)},"scope":"observed_checks_only"})
+ "affect":{"concern":concern,"valence":(valence/5.).clamp(-1.,1.)},"scope":"observed_checks_only"});
+    continuity::integrate(&mut integrated,model,goal,slots);
+    integrated
 }
 
 pub(super) fn focus(m: &mut Value, slots: &[Value]) {
@@ -238,7 +246,7 @@ pub(super) fn focus(m: &mut Value, slots: &[Value]) {
     let strategy = match reason {
         Some("UNRESOLVED_EFFECT" | "EVIDENCE_UNAVAILABLE") => "hold",
         Some(
-            "SEQUENCE_GAP" | "DEPENDENCY_RISK" | "DISCOVERED_GAP" | "CHECK_PRIOR_GAP"
+            "MEMORY_REVIEW" | "SEQUENCE_GAP" | "DEPENDENCY_RISK" | "DISCOVERED_GAP" | "CHECK_PRIOR_GAP"
             | "READBACK_FAILED" | "OVERCONFIDENT",
         ) => "verify_first",
         _ => d
@@ -341,6 +349,7 @@ pub(crate) fn describe(state: &Value) -> String {
             .unwrap_or("belum dipilih"),
         unit(&m["affect"]["concern"])
     )];
+    if let Some(summary)=continuity::describe(m) {lines.push(summary);}
     if let Some(reason) = c["attention"]["selection"]["reason"].as_str() {
         let other = &c["attention"]["selection"]["without_focus"];
         lines.push(format!("Pemicu fokus {reason}. Strategi {}. Dalam simulasi tanpa fokus teratas, strategi menjadi {}.",m["strategy"].as_str().unwrap_or("-"),other["strategy"].as_str().unwrap_or("-")));
@@ -381,6 +390,7 @@ pub(crate) fn describe(state: &Value) -> String {
     let g = &m["discovery"]["goal"];
     if let Some(domain) = g["domain"].as_str() {
         let why = match g["objective"].as_str() {
+            Some("anticipate_failure") => "memeriksa risiko sebelum kegagalan berulang",
             Some("recover") => "memulihkan pemeriksaan setelah kegagalan",
             Some("resolve_uncertainty") => "melengkapi bukti yang belum pasti",
             Some("calibrate") => "menguji prediksi pada giliran baru",
@@ -389,6 +399,14 @@ pub(crate) fn describe(state: &Value) -> String {
         };
         lines.push(format!("Tujuan dari pengalaman di {domain} adalah {why}. Kemajuan {} dari {}. Bukti berasal dari {} sesi.",g["progress"],g["target"],g["sessions"]));
     }
+    if g["transfer_active"] == true {
+        if let Some(source) = g["review"]["transfer"]["capability"].as_str() {
+            lines.push(format!("Hasil terbaru dari {source} berkaitan dengan perkiraan risiko gagal {:.0}% pada pemeriksaan berikutnya. Hubungan ini belum membuktikan sebab akibat.", 100. * unit(&g["forecast"][1])));
+        }
+    }
+    if let Some(p) = g["simulation"]["next"][1].as_f64() {
+        lines.push(format!("Pola {} hasil terakhir memperkirakan risiko gagal {:.0}% pada pemeriksaan berikut dan {:.0}% pada pemeriksaan kedua. Angka ini hanya menunjukkan hubungan dalam urutan kejadian.",g["review"]["sequence"]["order"],100.*p,100.*unit(&g["simulation"]["second"][1])));
+    }
     if let Some(d) = m["goal"]["domain"].as_str() {
         lines.push(format!("Tujuan latihan mandiri berikutnya adalah menguji pemeriksaan {d} secara sintetis. {} dari 3 tahap selesai.",m["goal"]["progress"]));
     } else {
@@ -396,6 +414,12 @@ pub(crate) fn describe(state: &Value) -> String {
     }
     if let Some(obj) = m["imagination"].as_object() {
         for (d, b) in obj {
+            if d=="table_review" {
+                if let Some(rate)=b["estimated_disagreement"].as_f64() {
+                    lines.push(format!("Berdasarkan {} isian yang dapat dibandingkan, estimasi ketidakcocokan berikutnya {:.0}%. Ini perkiraan dari riwayat, bukan kebenaran isi tabel.",b["n"],100.*rate));
+                }
+                continue;
+            }
             let n = count(&b["samples"]);
             if n == 0 {
                 lines.push(format!("{d} belum memiliki bukti untuk perkiraan."));

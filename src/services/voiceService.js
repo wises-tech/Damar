@@ -52,8 +52,8 @@ async function edgeSpeak(text, voice) {
  *            memberi banyak suara & dukungan bahasa Indonesia.
  *
  * Semua opsional & degradasinya anggun: tanpa STT, mic melapor
- * belum siap; tanpa TTS neural, Console jatuh ke suara OS
- * (speechSynthesis). Rahasia disimpan di configs/voice.json
+ * belum siap; tanpa Rust Core, ucapan ditahan jujur.
+ * Suara OS (speechSynthesis) dilarang di semua surface Damar. Rahasia disimpan di configs/voice.json
  * (gitignored) dan dimasking saat ditampilkan.
  */
 const store = new JsonStore(
@@ -249,6 +249,15 @@ class VoiceService {
     async voices() {
 
         if (!this.ttsConfigured) {
+            const core = await this.coreVoice();
+            if (core?.ttsReady) {
+                return {
+                    source: "rust-core",
+                    current: "supertonic-M5",
+                    voices: ["F1","F2","F3","F4","F5","M1","M2","M3","M4","M5"]
+                        .map(id => ({ id: `supertonic-${id}`, name: `Supertonic ${id}` }))
+                };
+            }
             return { source: "none", voices: [] };
         }
 
@@ -292,43 +301,103 @@ class VoiceService {
 
     }
 
+    /**
+     * Suara hidup Damar ada di Rust Core (whisper.cpp + Supertonic),
+     * bukan backend Node lama. Status Node wajib mencerminkan Core
+     * supaya Console tidak menampilkan voice mati padahal Core siap.
+     */
+    async coreVoice() {
+
+        const now = Date.now();
+        if (this._coreVoice && now - this._coreVoice.at < 5000) return this._coreVoice.value;
+
+        let value = null;
+        try {
+            const base = process.env.DAMAR_CORE_URL || "http://127.0.0.1:29623";
+            // Core voice status is token-guarded; read the live local
+            // console token in place (never logged or returned).
+            let token = process.env.DAMAR_CORE_TOKEN || "";
+            if (!token) {
+                try {
+                    const dir = process.env.DAMAR_RUST_DATA_DIR ||
+                        path.join(process.env.APPDATA || "", "Damar");
+                    const tokens = JSON.parse(fs.readFileSync(path.join(dir, "core-tokens.json"), "utf8"));
+                    token = tokens.console || tokens.owner || "";
+                }
+                catch { token = ""; }
+            }
+            const res = await fetch(`${base}/api/r9/voice/status`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+                signal: AbortSignal.timeout(1500)
+            });
+            if (res.ok) {
+                const data = await res.json().catch(() => null);
+                const v = data?.data ?? data;
+                if (v && typeof v === "object") {
+                    value = {
+                        sttReady: Boolean(v.stt_ready ?? v.sttReady ?? v.stt?.ready),
+                        ttsReady: Boolean(v.tts_ready ?? v.ttsReady ?? v.tts?.ready),
+                        micPresent: v.micPresent ?? null,
+                        preset: v.preset ?? null,
+                        mode: v.mode ?? null,
+                        wake: v.wake ?? null,
+                        raw: v
+                    };
+                }
+            }
+        }
+        catch { value = null; }
+
+        this._coreVoice = { at: now, value };
+        return value;
+
+    }
+
     async status() {
 
-        const [sttOnline, ttsOnline] = await Promise.all([
+        const [sttOnline, ttsOnline, core] = await Promise.all([
             this.sttConfigured ? this.reachable(this.sttUrl) : Promise.resolve(false),
-            this.ttsConfigured ? this.reachable(this.ttsUrl) : Promise.resolve(false)
+            this.ttsConfigured ? this.reachable(this.ttsUrl) : Promise.resolve(false),
+            this.coreVoice()
         ]);
 
         const mati = [];
         if (this.sttConfigured && !sttOnline) mati.push("STT");
         if (this.ttsConfigured && !ttsOnline) mati.push("TTS");
 
+        const coreStt = Boolean(core?.sttReady);
+        const coreTts = Boolean(core?.ttsReady);
+
         return {
+            source: (coreStt || coreTts) ? "rust-core" : "unavailable",
+            core: core ? { sttReady: coreStt, ttsReady: coreTts, micPresent: core.micPresent, wake: core.wake, preset: core.preset, mode: core.mode } : null,
             stt: {
-                configured: this.sttConfigured,
-                online: sttOnline,
+                configured: this.sttConfigured || coreStt,
+                online: sttOnline || coreStt,
                 url: this.sttUrl,
-                model: this.sttModel,
+                model: coreStt ? "whisper.cpp small-id-q8_0 (Rust Core)" : this.sttModel,
+                engine: coreStt ? "whisper.cpp (Rust Core)" : null,
                 lastError: this.lastError
             },
             tts: {
-                // Neural bila dikonfigurasi DAN hidup; kalau tidak,
-                // renderer memakai suara OS (speechSynthesis).
-                neural: this.ttsConfigured && ttsOnline,
-                configured: this.ttsConfigured,
-                online: ttsOnline,
+                // Satu sumber kebenaran: Rust Core Supertonic.
+                // Core mati berarti ucapan ditahan, bukan suara OS.
+                neural: (this.ttsConfigured && ttsOnline) || coreTts,
+                configured: this.ttsConfigured || coreTts,
+                online: ttsOnline || coreTts,
                 url: this.ttsUrl,
-                model: this.ttsModel,
-                voice: this.ttsVoice,
-                engine: (this.ttsConfigured && ttsOnline)
-                    ? "neural (OpenAI-compatible)"
-                    : "speechSynthesis (OS)"
+                model: coreTts ? "supertonic-3 (Rust Core)" : this.ttsModel,
+                voice: coreTts ? (core.preset || "supertonic-M5") : null,
+                engine: coreTts
+                    ? "supertonic-3 (Rust Core)"
+                    : (this.ttsConfigured && ttsOnline)
+                        ? "neural (OpenAI-compatible)"
+                        : "tidak tersedia (Rust Core mati, ucapan ditahan)"
             },
             lastEngine: this.lastEngine,
             lastTtsError: this.lastTtsError,
-            hint: mati.length
-                ? `${mati.join(" & ")} terkonfigurasi tetapi servisnya tidak menjawab. ` +
-                  "Jalankan: docker compose -f deploy/voice/docker-compose.yml up -d"
+            hint: (!coreStt && !coreTts)
+                ? "Rust Core voice tidak menjawab di 127.0.0.1:29623; ucapan ditahan, tidak ada fallback suara OS."
                 : null
         };
 
@@ -350,20 +419,16 @@ class VoiceService {
 
         const attempts = [];
 
-        const edgeVoice = resolveEdge(voice || this.ttsVoice);
-
-        if (edgeVoice && !localOnly) {
-            try {
-                const out = await edgeSpeak(text, edgeVoice);
-                this.lastEngine = "edge";
-                telemetry.publish("voice:spoken", { chars: text.length, voice: edgeVoice, engine: "edge" });
-                return { audio: out.audio, contentType: out.contentType, engine: "edge" };
-            }
-            catch (error) {
-                attempts.push(`edge(${edgeVoice}): ${error.message}`);
-                telemetry.warn(`[voice] edge-tts gagal: ${error.message}`);
-            }
+        // Jalur utama dan satu-satunya suara Damar: Rust Core Supertonic
+        // dengan preset tersimpan owner (M5 Auto). Jalur Node lama hanya
+        // cadangan neural eksplisit, tidak pernah suara OS.
+        try {
+            const core = await this.coreSpeak(text, { voice, signal });
+            if (core) return core;
+        } catch (error) {
+            attempts.push(`rust-core: ${error.message}`);
         }
+
 
         if (this.ttsConfigured && (!localOnly || isLocalEndpoint(this.ttsUrl))) {
 
@@ -446,19 +511,6 @@ class VoiceService {
 
         }
 
-        if (!localOnly && edgeVoice !== "id-ID-ArdiNeural") {
-            try {
-                const out = await edgeSpeak(text, "id-ID-ArdiNeural");
-                this.lastEngine = "edge-fallback";
-                telemetry.publish("voice:spoken", {
-                    chars: text.length, voice: "id-ID-ArdiNeural", engine: "edge-fallback"
-                });
-                return { audio: out.audio, contentType: out.contentType, engine: "edge-fallback" };
-            }
-            catch (error) {
-                attempts.push("edge(Ardi): " + error.message);
-            }
-        }
 
         this.lastEngine = null;
         this.lastTtsError = attempts.join(" | ");
@@ -466,11 +518,58 @@ class VoiceService {
         const err = new Error(
             "Semua mesin TTS gagal → " +
             (attempts.join(" | ") || "tidak ada yang dikonfigurasi") +
-            ". Pasang CLI edge-tts atau nyalakan backend neural."
+            ". Ucapan ditahan, tidak ada fallback suara OS."
         );
         err.code = "TTS_ALL_FAILED";
         throw err;
 
+    }
+
+
+    coreBase() { return process.env.DAMAR_CORE_URL || "http://127.0.0.1:29623"; }
+
+    coreToken() {
+        let token = process.env.DAMAR_CORE_TOKEN || "";
+        if (!token) {
+            try {
+                const dir = process.env.DAMAR_RUST_DATA_DIR ||
+                    path.join(process.env.APPDATA || "", "Damar");
+                const tokens = JSON.parse(fs.readFileSync(path.join(dir, "core-tokens.json"), "utf8"));
+                token = tokens.owner || tokens.console || "";
+            } catch { token = ""; }
+        }
+        return token;
+    }
+
+    async coreSpeak(text, { voice = null, signal = null } = {}) {
+        const token = this.coreToken();
+        const res = await fetch(`${this.coreBase()}/api/voice/tts`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ text: String(text ?? ""), voice: voice || "" }),
+            signal: signal || AbortSignal.timeout(30000)
+        });
+        const data = await res.json().catch(() => null);
+        const d = data?.data ?? data;
+        const b64 = d?.wavBase64 || d?.audioBase64;
+        if (!res.ok || !b64) throw new Error(d?.error || data?.error || `HTTP ${res.status}`);
+        this.lastEngine = "supertonic-3 (Rust Core)";
+        telemetry.publish("voice:spoken", { chars: String(text ?? "").length, voice: d.voice || null, engine: "supertonic-3" });
+        return { audio: Buffer.from(b64, "base64"), contentType: "audio/wav", engine: "supertonic-3", voice: d.voice || null };
+    }
+
+    async coreTranscribe(audio, { language = "id", signal = null } = {}) {
+        const token = this.coreToken();
+        const res = await fetch(`${this.coreBase()}/api/voice/stt`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ audioBase64: Buffer.from(audio).toString("base64"), language }),
+            signal: signal || AbortSignal.timeout(60000)
+        });
+        const data = await res.json().catch(() => null);
+        const d = data?.data ?? data;
+        if (!res.ok || typeof d?.text !== "string") throw new Error(d?.error || data?.error || `HTTP ${res.status}`);
+        return { text: d.text, engine: d.engine || "whisper.cpp", model: d.model || null };
     }
 
     /**
@@ -546,11 +645,16 @@ class VoiceService {
      */
     async transcribe(audio, { mimeType = "audio/webm", language = "id", localOnly = false, signal = null } = {}) {
 
+        // Rust Core whisper.cpp adalah jalur utama; Node lama cadangan.
+        if (audio && audio.length) {
+            try { return await this.coreTranscribe(audio, { language, signal }); }
+            catch (error) { this.lastError = `rust-core: ${error.message}`; }
+        }
+
         if (!this.sttConfigured) {
 
             const error = new Error(
-                "STT belum dikonfigurasi. Set DAMAR_STT_URL ke endpoint transcribe " +
-                "kompatibel-OpenAI (mis. faster-whisper-server) di mesin daemon."
+                "STT Rust Core tidak menjawab dan jalur Node lama belum dikonfigurasi."
             );
 
             error.code = "STT_NOT_CONFIGURED";

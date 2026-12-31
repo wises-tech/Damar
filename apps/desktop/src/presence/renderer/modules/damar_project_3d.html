@@ -3552,16 +3552,16 @@
               <span class="text-[10px] font-mono text-amber-300 shrink-0">MENUNGGU ACC</span>
             </div>
             <p class="text-xs text-ember-200/75 leading-relaxed">${escapeHtml((p.mission || '').slice(0, 260))}</p>
-            <div class="flex items-center justify-between gap-2 p-2 bg-void/90 border border-ember-400/25">
-              <span class="font-mono text-[10.5px] text-ember-200 truncate">${escapeHtml(pickedDir || 'Pilih folder tujuan untuk ACC Project Baru')}</span>
+            ${p.needsFolder ? `<div class="flex items-center justify-between gap-2 p-2 bg-void/90 border border-ember-400/25">
+              <span class="font-mono text-[10.5px] text-ember-200 truncate">${escapeHtml(pickedDir || 'Pilih folder tujuan project')}</span>
               <button data-pick-prop-dir="${escapeHtml(p.proposalId)}" type="button" class="px-2.5 py-1 border border-ember-400/45 text-[10px] font-mono text-ember-100 shrink-0">PILIH FOLDER...</button>
-            </div>
+            </div>` : `<div class="text-[10.5px] font-mono text-ember-200/70">${escapeHtml(p.kindLabel || 'Pengajuan')} · tanpa folder project, sesudah ACC masuk antrean sesuai jenisnya.</div>`}
             <div class="flex items-center justify-between gap-2 pt-1">
               <div class="flex gap-1.5">
                 <button data-reject-cb="${escapeHtml(p.proposalId)}" type="button" class="px-2.5 py-1 border border-red-400/50 text-[10.5px] font-mono text-red-400">Tolak</button>
                 <button data-revise-cb="${escapeHtml(p.proposalId)}" type="button" class="px-2.5 py-1 border border-ember-400/40 text-[10.5px] font-mono text-ember-200">Revisi</button>
               </div>
-              <button data-acc-cb="${escapeHtml(p.proposalId)}" type="button" class="blade-btn px-4 py-1.5 text-xs font-bold">ACC &amp; Masuk lewat Gate</button>
+              <button data-acc-cb="${escapeHtml(p.proposalId)}" type="button" class="blade-btn px-4 py-1.5 text-xs font-bold">${escapeHtml(p.accLabel || 'ACC')}</button>
             </div>
           </div>`;
       }).join('');
@@ -3574,9 +3574,10 @@
       }));
       list.querySelectorAll('[data-acc-cb]').forEach((b) => b.addEventListener('click', () => {
         const pid = b.dataset.accCb;
+        const prop = state.pendingProposals.find(x => x.proposalId === pid) || {};
         const dir = state.accPickedFolders[pid];
-        if (!dir) { showToast('Pilih folder tujuan terlebih dahulu lewat PILIH FOLDER...'); return; }
-        moduleBridge?.postAction('council-project-decision', { proposalId: pid, decision: 'approve', projectKind: 'new', targetDir: dir, note: '' });
+        if (prop.needsFolder && !dir) { showToast('Pilih folder tujuan terlebih dahulu lewat PILIH FOLDER...'); return; }
+        moduleBridge?.postAction('council-project-decision', { proposalId: pid, decision: 'approve', proposalKind: prop.proposalKind || 'research', projectKind: prop.proposalKind === 'project_improvement' ? 'improvement' : 'new', targetDir: dir || null, note: '' });
         document.getElementById('modal-council').classList.add('hidden');
         showToast('Mengirim ACC ke Core...');
       }));

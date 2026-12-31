@@ -18,7 +18,7 @@ for width, height in [(80, 24), (100, 30), (140, 40)]:
                            "scroll": 10 if scenario == "long-transcript" else 0,
                            "scenario": scenario})
 process = subprocess.run(["python", "-B", str(root / "src/cli/w5-renderer.py"), "--profile", "--prototype",
-                          str(root / "prototype-w5-cli/20261114-000108")],
+                          str(root / "w5-cli")],
                          input="".join(json.dumps(state) + "\n" for state in states),
                          capture_output=True, text=True, encoding="utf-8", timeout=60,
                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})

@@ -186,7 +186,15 @@ fn cone(g: &Grid, k: u8, ink: u8) -> Option<Grid> {
     }
     Some(z)
 }
-fn pattern(g: &Grid, c: u8, key: u8, negative: bool, exact: bool, mirror: bool) -> Option<Grid> {
+pub(super) fn pattern(
+    g: &Grid,
+    c: u8,
+    key: u8,
+    negative: bool,
+    exact: bool,
+    mirror: bool,
+    consume: bool,
+) -> Option<Grid> {
     let mut z = g.clone();
     let p: Vec<_> = g
         .iter()
@@ -214,7 +222,8 @@ fn pattern(g: &Grid, c: u8, key: u8, negative: bool, exact: bool, mirror: bool) 
             for d in w..=g[0].len() + if negative { w - 1 } else { 0 } {
                 if (0..h).all(|i| {
                     (0..w).all(|j| {
-                        let Some(&v) = g.get(a - h + i).and_then(|r| r.get(d - w + j)) else {
+                        let source = if consume { &z } else { g };
+                        let Some(&v) = source.get(a - h + i).and_then(|r| r.get(d - w + j)) else {
                             return mask[i][j];
                         };
                         if mask[i][j] != negative {
@@ -273,7 +282,7 @@ pub(super) fn learn(xs: &[Grid], ys: &[Grid], test: &Grid) -> (usize, Vec<(&'sta
                         for strict in [false, true] {
                             for mirror in [false, true] {
                                 fit(if neg { "negative_mask" } else { "rotated_key" }, &|g| {
-                                    pattern(g, c, j as u8, neg, strict, mirror)
+                                    pattern(g, c, j as u8, neg, strict, mirror, false)
                                 })
                             }
                         }

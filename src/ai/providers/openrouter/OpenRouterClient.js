@@ -152,9 +152,10 @@ class OpenRouterClient {
             online: response.success === true,
             latency: Date.now() - started,
             authenticated: Boolean(this.config.apiKey),
+            endpoint: this.config.baseUrl,
             error: response.success
                 ? null
-                : (response.error ?? response.statusText ?? "unreachable")
+                : `endpoint ${this.config.baseUrl} tidak menjawab (${response.error ?? response.statusText ?? "unreachable"})`
         };
 
     }

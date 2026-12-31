@@ -85,8 +85,17 @@ pub(crate) fn settle(dir:&Path,tool:&str,path:&Path,out:&mut Value) {
     if verdict!=Some(true) {
         out["ok"]=json!(false);
         if out["error"].is_null(){out["error"]=json!("WORKSPACE_UNCONFIRMED_DO_NOT_REPEAT");}
-    } else if tool!="workspace_read" && out["result"]["dnoi"]["persisted"]==true {
+    } else if out["result"]["dnoi"]["persisted"]==true {
         if let Some(b)=bytes{
+            let complete_read=tool=="workspace_read" && out["result"]["truncated"]==false
+                && out["result"]["content"].as_str().is_some_and(|s|s.as_bytes()==b)
+                && out["result"]["dry_run"]!=true && out["result"]["status"]!="SIMULATED"
+                && out["result"]["task_verified"]!=false;
+            if tool=="workspace_read" && !complete_read{return;}
+            if let Some(v)=super::learning::relations::observe(dir,path,&b,complete_read){
+                out["result"]["relations"]=v;
+            }
+            if tool=="workspace_read"{return;}
             let learned=super::learning::learn(dir,path,&b,verdict);
             if !learned.is_null(){out["result"]["evolution"]=learned;}
         }
@@ -229,38 +238,83 @@ fn gate_revocation() {
     assert!(g.validate(Some(4), g.focus, Duration::ZERO).is_err());
     fs::remove_file(g.stop).unwrap();
 }
+fn steering(tool: &str) -> &'static str {
+    match tool {
+        "computer_use_act" => {
+            "jangan ulangi input yang sama; jalankan computer_use_observe dulu, pastikan jendela fokus, lalu coba koordinat/target lain"
+        }
+        "workspace_read" | "workspace_write" | "workspace_edit" => {
+            "baca ulang file dan verifikasi isinya sebelum menulis lagi; jangan ulangi efek yang sama"
+        }
+        "browser_open" | "browser_act" => {
+            "ambil state/extract halaman terkini dulu; ganti selector atau jalur, jangan ulangi aksi yang sama"
+        }
+        "media_verify" | "media.image" => {
+            "verifikasi path dan media input; jangan ulangi probe yang sama tanpa perubahan"
+        }
+        "damar_control" | "simbion.act" => {
+            "periksa receipt/health dulu; ganti target atau verb daripada mengulang aksi yang gagal"
+        }
+        _ => "periksa hasil mentah, ganti argumen/jalur, atau laporkan penghalang; jangan ulangi panggilan yang sama",
+    }
+}
+
 pub(crate) fn warnings(dir: &Path) -> String {
     let Ok(store) = Store::load(&dir.join("dnoi-beliefs.json")) else {
         return "storage unavailable".into();
     };
     let environment = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-    let list: Vec<_> = store
-        .beliefs
-        .iter()
-        .filter(|r| {
-            r.key.model == "native-verifier"
-                && r.key.environment == environment
-                && r.key.tool_version == env!("CARGO_PKG_VERSION")
-                && matches!(
-                    r.key.tool.as_str(),
-                    "workspace_read"
-                        | "workspace_write"
-                        | "workspace_edit"
-                        | "computer_use_act"
-                        | "hover"
-                        | "move"
-                        | "media_verify"
-                )
-                && (r.belief.due() || matches!(r.belief.status(), "UNUSABLE" | "DEGRADED"))
-        })
-        .map(|r| r.key.tool.as_str())
-        .take(8)
-        .collect();
-    if list.is_empty() {
-        "none".into()
-    } else {
-        list.join(", ")
+    // Aggregate every tool (not a narrow whitelist, and regardless of the
+    // version that recorded it): the model needs to know which routes are
+    // failing and what to do instead. Keep the worst record per tool.
+    let mut worst: std::collections::BTreeMap<String, (u8, u32, String)> =
+        std::collections::BTreeMap::new();
+    for r in store.beliefs.iter() {
+        if r.key.model != "native-verifier" || r.key.environment != environment {
+            continue;
+        }
+        let status = r.belief.status();
+        let due = r.belief.due();
+        let bad = matches!(status, "UNUSABLE" | "DEGRADED") || due;
+        if !bad {
+            continue;
+        }
+        let rank = if status == "UNUSABLE" {
+            0
+        } else if due {
+            1
+        } else {
+            2
+        };
+        let label = if due {
+            format!("{status}, diagnostic_due")
+        } else {
+            status.to_string()
+        };
+        let entry = worst
+            .entry(r.key.tool.clone())
+            .or_insert((rank, 0, label.clone()));
+        if rank < entry.0
+            || (rank == entry.0 && r.belief.failure_streak > entry.1)
+        {
+            *entry = (rank, r.belief.failure_streak, label);
+        }
     }
+    if worst.is_empty() {
+        return "none".into();
+    }
+    let mut rows: Vec<_> = worst.into_iter().collect();
+    rows.sort_by_key(|(tool, (rank, streak, _))| (*rank, std::cmp::Reverse(*streak), tool.clone()));
+    rows.into_iter()
+        .take(8)
+        .map(|(tool, (_, streak, label))| {
+            format!(
+                "- {tool} [{label}, failure_streak={streak}]: {}",
+                steering(&tool)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn media(dir: &Path, root: &Path, path: &Path, args: &Value) -> Result<Value, String> {

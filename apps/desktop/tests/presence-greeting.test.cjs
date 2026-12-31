@@ -1,6 +1,6 @@
 'use strict';
 // Greeting feature: the display name lives ONLY in Core's centralized settings
-// (default: the Owner's name, "Maronns"); Presence ships no hard-coded name and
+// (default empty until onboarding sets it; no personal name ships); Presence
 // renders "Good <band>, <name>" from the config value + local machine time.
 // Bands (Owner spec): morning 05:00-10:59, afternoon 11:00-14:59,
 // evening 15:00-18:59, night 19:00-04:59.
@@ -49,17 +49,18 @@ test('greeting text: config name is used, empty name omits it, both languages sh
   assert.equal(I.t('greeting', 23, ''), 'Selamat malam.');
 });
 
-test('config: default name is the Owner default from centralized Core settings; Dashboard update is what Presence reads', () => {
+test('config: default name is empty from centralized Core settings; Dashboard update is what Presence reads', () => {
   const { createCoreSettings } = require('../src/core-host/core-settings.cjs');
   const { settingsFrom, DEFAULTS } = require('../src/presence/core-presence.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'damar-greet-'));
   const settings = createCoreSettings({ file: path.join(dir, 'core-settings.json'), isProtected: () => false });
-  // Fresh install: the centralized default is the Owner's name, and the
-  // Presence-side fallback default agrees (one value, two readers).
-  assert.equal(settings.view().presence.displayName, 'Maronns');
-  assert.equal(DEFAULTS.displayName, 'Maronns');
-  assert.equal(settingsFrom({}).displayName, 'Maronns');
-  assert.equal(settingsFrom({ presence: settings.view().presence }).displayName, 'Maronns');
+  // Fresh install: no name ships; onboarding/Control sets it. The
+  // Presence-side fallback default agrees (one value, two readers), and
+  // the greeting without a name is still a complete greeting.
+  assert.equal(settings.view().presence.displayName, '');
+  assert.equal(DEFAULTS.displayName, '');
+  assert.equal(settingsFrom({}).displayName, '');
+  assert.equal(settingsFrom({ presence: settings.view().presence }).displayName, '');
   // Owner renames in Control Dashboard -> the same value reaches Presence.
   settings.update({ presence: { displayName: 'Bray' } });
   assert.equal(settings.view().presence.displayName, 'Bray');
@@ -70,7 +71,7 @@ test('config: default name is the Owner default from centralized Core settings; 
   // Invalid values are rejected at the Dashboard boundary and fall back to the
   // default on the Presence reader.
   assert.throws(() => settings.update({ presence: { displayName: 'x'.repeat(41) } }), /PRESENCE_SETTINGS_INVALID/);
-  assert.equal(settingsFrom({ presence: { displayName: 'x'.repeat(41) } }).displayName, 'Maronns');
+  assert.equal(settingsFrom({ presence: { displayName: 'x'.repeat(41) } }).displayName, '');
   assert.equal(settingsFrom({ presence: { displayName: ' Ada ' } }).displayName, 'Ada');
 });
 
@@ -81,6 +82,7 @@ test('salutation: the configured address overrides the display name; changing co
   const settings = createCoreSettings({ file: path.join(dir, 'core-settings.json'), isProtected: () => false });
   const addressOf = cfg => (cfg.salutation && cfg.salutation.trim()) || cfg.displayName || '';
   // Default: no salutation stored -> the greeting addresses the display name.
+  settings.update({ presence: { displayName: 'Maronns' } });
   let cfg = settingsFrom({ presence: settings.view().presence });
   assert.equal(cfg.salutation, '');
   assert.equal(addressOf(cfg), 'Maronns');

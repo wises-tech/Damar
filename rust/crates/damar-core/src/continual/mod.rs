@@ -6,6 +6,8 @@ pub(crate) mod autonomy;
 mod autonomy_tests;
 pub(crate) mod body;
 pub(crate) mod cognition;
+pub(crate) mod continuity;
+mod perspective;
 mod discovery;
 pub(crate) mod grid_memory;
 mod guard;
@@ -370,7 +372,7 @@ fn purge(db: &Connection) -> Fallible<()> {
     mind::clear(db)?;
     discovery::clear(db)?;
     world::clear(db)?;
-    db.execute_batch("DROP TABLE IF EXISTS grid_votes;DROP TABLE IF EXISTS grid_attempts;DROP TABLE IF EXISTS grid_memories;DROP TABLE IF EXISTS research_outcomes")?;
+    db.execute_batch("DROP TABLE IF EXISTS cognitive_events;DROP TABLE IF EXISTS grid_votes;DROP TABLE IF EXISTS grid_attempts;DROP TABLE IF EXISTS grid_memories;DROP TABLE IF EXISTS research_outcomes")?;
     db.execute_batch(
         "DELETE FROM heads;DELETE FROM certificates;DELETE FROM quarantine;DELETE FROM reflections;DELETE FROM retention;DELETE FROM episodes;DELETE FROM skills;DELETE FROM trials;DELETE FROM releases;",
     )?;

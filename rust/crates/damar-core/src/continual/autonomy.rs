@@ -136,6 +136,7 @@ pub(crate) fn record_bound(turn: &str, calls: &[Value], epoch: u64, state: &Valu
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let now = now_ms();
     discovery::record(&tx, turn, calls, state, now)?;
+    continuity::record(&tx,turn,calls,state,now)?;
     let ref_id = |domain: &str| hash(format!("{}:{turn}:{domain}", identity()).as_bytes());
     for (domain, (_, verdict, reason)) in groups {
         tx.execute(

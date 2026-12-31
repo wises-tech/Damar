@@ -1270,6 +1270,16 @@
     if (fsm.state !== 'expanded') activate();
   });
 
+  // Shared full-Presence opener (see idle_present.html openFullPresence):
+  // dispatch the event the page listens for, with the explicit global as
+  // fallback. Never rely on a bare wakeFromMiniOrb global alone.
+  function openPresence(source) {
+    fsm.hide();
+    if (typeof window.__damarOpenPresence === 'function') { window.__damarOpenPresence(source); return; }
+    try { window.dispatchEvent(new CustomEvent('damar-open-presence', { detail: { source } })); } catch {}
+    if (typeof window.wakeFromMiniOrb === 'function') window.wakeFromMiniOrb();
+  }
+
   // Tab, Pill, & Action clicks inside the Island
   island.addEventListener('click', async event => {
     const tabBtn = event.target.closest('[data-tab]');
@@ -1302,6 +1312,11 @@
     const pillBtn = event.target.closest('[data-pill-id]');
     if (pillBtn) {
       focusedItemId = pillBtn.dataset.pillId;
+      const item = buildOverviewItems().find(it => it.id === focusedItemId);
+      // The Presence pill is an entry point to full Idle Presence, not
+      // just a focus selector: one click opens it. Other pills focus
+      // their card; the jump arrow opens their target surface.
+      if (item && item.target === 'presence') { openPresence('notch-pill'); return; }
       renderOverview();
       syncIslandView();
       return;
@@ -1339,10 +1354,9 @@
       const items = buildOverviewItems();
       const focused = items.find(it => it.id === focusedItemId) || items[0];
       const tgt = focused?.target || 'presence';
-      fsm.hide();
-      if (tgt === 'dashboard') await desktop()?.navigateSurface?.('dashboard');
-      else if (tgt === 'cli') await desktop()?.launchCli?.({ visible: event.isTrusted === true });
-      else if (typeof window.wakeFromMiniOrb === 'function') window.wakeFromMiniOrb();
+      if (tgt === 'dashboard') { fsm.hide(); await desktop()?.navigateSurface?.('dashboard'); }
+      else if (tgt === 'cli') { fsm.hide(); await desktop()?.launchCli?.({ visible: event.isTrusted === true }); }
+      else openPresence('notch-jump');
     } else if (action === 'dashboard') {
       fsm.hide();
       await desktop()?.navigateSurface?.('dashboard');
@@ -1350,8 +1364,7 @@
       fsm.hide();
       await desktop()?.launchCli?.({ visible: event.isTrusted === true });
     } else if (action === 'presence') {
-      fsm.hide();
-      if (typeof window.wakeFromMiniOrb === 'function') window.wakeFromMiniOrb();
+      openPresence('notch-presence-button');
     } else if (['allow-once', 'allow-session', 'deny'].includes(action) && permission) {
       const decision = action === 'deny' ? 'deny' : action === 'allow-session' ? 'session' : 'once';
       slot.invoke('reactDecision', action === 'deny' ? 'deny' : 'approve');
@@ -1998,6 +2011,17 @@
     const talkNow = coreSpeaking() && !(now < sig.alertUntil) && !(sig.pending > 0);
     slot.invoke('setSpeaking', talkNow);
     if (talkNow) { try { if (typeof voiceAmp === 'number' && Number.isFinite(voiceAmp)) slot.invoke('setSpeechLevel', Math.max(0, Math.min(1, voiceAmp))); } catch {} }
+    // damar-iron viewer lip-sync: voice amplitude while Damar speaks.
+    try {
+      if (window.damarIron) {
+        if (talkNow) {
+          const amp = (typeof voiceAmp === 'number' && Number.isFinite(voiceAmp)) ? Math.max(0, Math.min(1, voiceAmp)) : 0.3;
+          window.damarIron.setAmplitude(amp);
+        } else {
+          window.damarIron.setState('idle');
+        }
+      }
+    } catch {}
   }, 90);
 
   window.addEventListener('damar-presence-behavior', e => { sig.pc = e.detail?.pcActivity || null; });

@@ -1580,8 +1580,10 @@
     history.sort((a, b) => (b.at || 0) - (a.at || 0));
 
     // 6. Real Brief & Project proposals from Core (only when Core actually supplies them)
-    const rawBrief = ml?.briefProposal || ml?.proposals?.brief || null;
-    const rawProject = ml?.projectProposal || ml?.proposals?.project || null;
+    const pendingProposal = Array.isArray(ml?.pendingProposals) && ml.pendingProposals.length
+      ? ml.pendingProposals[0] : null;
+    const rawBrief = ml?.briefProposal || ml?.proposals?.brief || pendingProposal || null;
+    const rawProject = ml?.projectProposal || ml?.proposals?.project || pendingProposal || null;
     const brief = rawBrief && typeof rawBrief === 'object' ? {
       id: rawBrief.id || null,
       title: String(rawBrief.title || 'Brief Riset Pandawa'),
@@ -1589,7 +1591,12 @@
       literature: Array.isArray(rawBrief.literature) ? rawBrief.literature : literature,
       hypotheses: Array.isArray(rawBrief.hypotheses) ? rawBrief.hypotheses : hypotheses,
       status: rawBrief.status || 'PENDING',
-      at: parseTs(rawBrief.at) || asOf,
+      proposalKind: String(rawBrief.proposalKind || rawBrief.kind || 'research'),
+      kindLabel: String(rawBrief.kindLabel || 'Riset'),
+      needsFolder: rawBrief.needsFolder === true,
+      accLabel: String(rawBrief.accLabel || 'ACC'),
+      mission: String(rawBrief.mission || ''),
+      at: parseTs(rawBrief.at || rawBrief.createdAt) || asOf,
     } : null;
     const project = rawProject && typeof rawProject === 'object' ? {
       id: rawProject.id || rawProject.proposalId || null,
@@ -1606,7 +1613,11 @@
       literature: Array.isArray(rawProject.literature) ? rawProject.literature : literature,
       hypotheses: Array.isArray(rawProject.hypotheses) ? rawProject.hypotheses : hypotheses,
       status: rawProject.status || 'PENDING_OWNER',
-      at: parseTs(rawProject.at) || asOf,
+      proposalKind: String(rawProject.proposalKind || rawProject.kind || 'research'),
+      kindLabel: String(rawProject.kindLabel || 'Riset'),
+      needsFolder: rawProject.needsFolder === true,
+      accLabel: String(rawProject.accLabel || 'ACC'),
+      at: parseTs(rawProject.at || rawProject.createdAt) || asOf,
     } : null;
     const approvedProjects = Array.isArray(ml?.approvedProjects) ? ml.approvedProjects : (Array.isArray(truth?.extras?.councilProjects) ? truth.extras.councilProjects : []);
 
@@ -2104,6 +2115,12 @@
       packages: Array.isArray(pr.packages) ? pr.packages : [],
       dataRequirements: Array.isArray(pr.dataRequirements) ? pr.dataRequirements : [],
       autonomous: pr.autonomous === true,
+      proposalKind: String(pr.proposalKind || pr.kind || 'research'),
+      kindLabel: String(pr.kindLabel || 'Riset'),
+      needsFolder: pr.needsFolder === true,
+      accLabel: String(pr.accLabel || 'ACC'),
+      queueTarget: String(pr.queueTarget || ''),
+      restoredFromRejected: pr.restoredFromRejected === true,
       createdAt: parseTs(pr.createdAt || pr.at) || null,
       status: String(pr.status || 'PENDING_OWNER'),
     })).filter(pr => pr.id);
@@ -2156,7 +2173,7 @@
         id: pr.proposalId,
         title: pr.title,
         domain: pr.domain,
-        badge: 'MENUNGGU ACC',
+        badge: `MENUNGGU ACC · ${pr.kindLabel || 'Riset'}`,
         subtitle: pr.mission ? pr.mission.slice(0, 140) : 'Brief selesai disusun Pandawa Council · menunggu keputusan Owner.',
         suggestedRoot: pr.suggestedRoot,
         at: pr.createdAt,

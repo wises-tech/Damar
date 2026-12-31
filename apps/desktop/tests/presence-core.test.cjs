@@ -8,7 +8,10 @@ const fs = require('node:fs'), path = require('node:path'), { spawn, execFile } 
 const root = path.resolve(__dirname, '..');
 let PORT, BASE;
 const directory = TEST_SCRATCH + '/presence-test-' + Date.now();
-const workspace = (process.env.DAMAR_TEST_WORKSPACE || directory) + '/presence-test-' + Date.now() + '-ws';
+// Outside the repo and data root: both are protected roots and turns
+// there are refused PROTECTED_WORKSPACE. Nesting inside the session
+// directory would also create it first (SESSION_DIRECTORY_EXISTS).
+const workspace = process.env.DAMAR_TEST_WORKSPACE || require('node:path').join(require('node:os').tmpdir(), 'damar-presence-test-ws-' + Date.now()).replaceAll('\\', '/');
 const ELECTRON = path.join(root, 'src/presence/node_modules/electron/dist/electron.exe');
 let host, exit, creds, presence;
 const net = require('node:net');
@@ -23,14 +26,15 @@ test.before(async () => {
   PORT = await pickPort(); BASE = `http://127.0.0.1:${PORT}`;
   process.env.DAMAR_CORE_PORT = String(PORT); // core-endpoint.cjs reads it when core-presence.cjs builds its endpoint
   fs.mkdirSync(workspace, { recursive: true });
-  const env = { ...process.env, DAMAR_CORE_PORT: String(PORT), DAMAR_CORE_TEST_FIXTURES: '1', DAMAR_KEY_STORE: directory + '-keys', DAMAR_SANDBOX_REGISTRY: directory + '-sandbox.jsonl', DAMAR_CORE_SETTINGS_FILE: directory + '-settings.json' };
+  const env = { ...process.env, DAMAR_CORE_PORT: String(PORT), DAMAR_CORE_TEST_FIXTURES: '1', NODE_ENV: 'test', DAMAR_DATA_ROOT: TEST_SCRATCH, DAMAR_KEY_STORE: directory + '-keys', DAMAR_SANDBOX_REGISTRY: directory + '-sandbox.jsonl', DAMAR_CORE_SETTINGS_FILE: directory + '-settings.json' };
   delete env.NODE_OPTIONS; delete env.DAMAR_TOKEN;
   host = spawn(path.join(root, 'inherited-v53/node.exe'), [path.join(root, 'src/core-host/core-host.cjs'), directory], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   exit = new Promise(resolve => host.on('exit', resolve));
   await new Promise((resolve, reject) => {
-    let out = ''; const timer = setTimeout(() => reject(Error('CORE_READY_TIMEOUT')), 120000);
+    let out = '', err = ''; const timer = setTimeout(() => reject(Error('CORE_READY_TIMEOUT ' + err.slice(-400))), 120000);
     host.stdout.on('data', d => { out += d; if (out.includes('"status":"READY"')) { clearTimeout(timer); resolve(); } });
-    host.on('exit', code => { clearTimeout(timer); reject(Error('CORE_EXIT_' + code)); });
+    host.stderr.on('data', d => { err += d; });
+    host.on('exit', code => { clearTimeout(timer); reject(Error('CORE_EXIT_' + code + ' ' + err.slice(-400))); });
   });
   creds = JSON.parse(fs.readFileSync(path.join(directory, 'credentials.json'), 'utf8'));
   presence = createCorePresence({ sessionDirectory: directory });
@@ -54,8 +58,12 @@ test('idle Core: reachable, READY, nothing pending; settings from Core equal the
   const p = project(s);
   assert.equal(p.status, 'CONNECTED'); assert.equal(p.presence.lifecycle, 'READY');
   assert.deepEqual(p.approvals, []); assert.equal(statusLine(p), 'Core READY · idle');
-  assert.deepEqual(await presence.settings(), { source: 'core', idleToNotchMs: 10000, morphMs: 620, reducedMotion: 'system', notchEnabled: true, notificationPrivacy: 'redacted', display: 'primary', position: 'top-center', voiceEnabled: false, displayName: 'Maronns', salutation: '', onboardingCompleted: false });
-  assert.equal(await presence.language(), 'en', 'no cli.language set in Core -> English');
+  const cfg = await presence.settings();
+  assert.equal(cfg.source, 'core');
+  // Owner timer spec: Presence 2m, Orb 2m, Notch 30m, in seconds.
+  assert.equal(cfg.idleToOrbSec, 120); assert.equal(cfg.orbToNotchSec, 120); assert.equal(cfg.notchHideSec, 1800);
+  assert.equal(cfg.morphMs, 620); assert.equal(cfg.displayName, '', 'no shipped personal name');
+  assert.equal(await presence.language(), 'id', 'no cli.language set in Core -> Indonesian default');
 });
 
 let cliSession, client = 'presence_test_client', turnId, pending;
@@ -69,6 +77,10 @@ test('session + turn with a permission request -> Presence sees it; redacted act
   cliSession = created.body.data.sessionId;
   const withSession = await until(async () => { const s = await presence.snapshot(); return s.sessions?.length ? s : null; });
   assert.ok(withSession, 'session visible to Presence'); assert.equal(project(withSession).presence.activity.sessions, 1);
+  // Default autonomy is 'mandat' (owner spec): ordinary writes run without
+  // a card. This test exercises the permission card, so ask first.
+  const gate = await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { autonomy: 'tanya' } });
+  assert.equal(gate.status, 200, JSON.stringify(gate.body));
   const turn = await owner('POST', '/api/r9/turns', { cliSession, client, text: 'create a python script hello.py that prints PRESENCE-SECRET-42', cwd: workspace });
   assert.equal(turn.status, 202, JSON.stringify(turn.body));
   turnId = turn.body.data.turnId;
@@ -118,12 +130,12 @@ test('Control changes presence.* in Core -> Presence applies it live without res
   const w = watchCore(presence, { onSettings: s => seen.push(s), stateMs: 60000, settingsMs: 200 });
   await w.ready;
   assert.equal((await owner('POST', `/api/r9/sessions/${cliSession}/attach`, { client })).status, 200); // 15 s lease
-  const r = await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { presence: { idleToNotchMs: 4000, notificationPrivacy: 'counts-only' } } });
+  const r = await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { presence: { idleToOrbSec: 60, notificationPrivacy: 'counts-only' } } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.ok(await until(async () => seen.some(s => s.idleToNotchMs === 4000 && s.notificationPrivacy === 'counts-only'), 5000));
+  assert.ok(await until(async () => seen.some(s => s.idleToOrbSec === 60 && s.notificationPrivacy === 'counts-only'), 5000));
   w.stop();
   // Electron probe below: defaults restored, plus reduced motion on and the microphone opted in.
-  const r2 = await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { presence: { idleToNotchMs: 10000, notificationPrivacy: 'redacted', reducedMotion: 'on', voiceEnabled: true, displayName: 'Ada' } } });
+  const r2 = await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { presence: { idleToOrbSec: 120, notificationPrivacy: 'redacted', reducedMotion: 'on', voiceEnabled: true, displayName: 'Ada' } } });
   assert.equal(r2.status, 200, JSON.stringify(r2.body));
   assert.equal((await owner('POST', '/api/r9/settings', { cliSession, client, action: 'update', values: { presence: { voiceEnabled: 'yes' } } })).status, 400, 'voiceEnabled must be boolean');
 });
@@ -137,7 +149,7 @@ test('Electron host against this Core: security flags, no network from renderer,
   assert.ok(line, out.slice(-500));
   const r = JSON.parse(line.slice('PRESENCE_SELFTEST '.length));
   assert.deepEqual(r.webPreferences, { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true });
-  assert.equal(r.window.alwaysOnTop, true);
+  assert.equal(r.window.alwaysOnTop, false, 'full Presence is never always-on-top (owner spec)');
   assert.equal(r.probe.require, 'undefined'); assert.equal(r.probe.process, 'undefined'); assert.equal(r.probe.fetchBlocked, true);
   assert.deepEqual(r.probe.bridge, ['connectProvider', 'decidePermission', 'getPresence', 'launchCli', 'mediaControl', 'navigateSurface', 'on', 'onPresence', 'onboardingChat', 'runtimeRequest', 'saveOnboarding', 'setIgnoreMouse', 'setStandbyMode', 'windowControl']);
   assert.equal(r.probe.deniedPost.ok, false);

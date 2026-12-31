@@ -18,8 +18,9 @@ Contoh text to video:
      "width":1280,"height":720,"seed":42}
 
 Auto memilih wan22-ti2v-5b. Syarat jujur per backend ada di status,
-termasuk VRAM minimal dan lisensi. Di PC tanpa NVIDIA, job auto antre
-dengan executed false, backend eksplisit ditolak 503. Tidak ada video
+termasuk VRAM minimal dan lisensi. Di PC tanpa NVIDIA, job video
+ditolak jujur 503 MEDIA_BACKEND_UNAVAILABLE, termasuk backend auto,
+bukan antre mati yang tidak dieksekusi siapa pun. Tidak ada video
 zoom foto palsu.
 
 Worker text to video: worker_t2v.py, kontraknya

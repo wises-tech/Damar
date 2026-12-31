@@ -305,8 +305,13 @@ pub(crate) fn attach(root: &Path, v: &mut Value, goal: &str) {
     }
     mind["sequence_goals"] = json!(agenda);
     let alternatives = sequence_interventions(&slots);
+    let mut no_feedback=slots.clone();
+    no_feedback.retain(|s|s["reason"]!="MEMORY_REVIEW");
+    let replay=select(&mut no_feedback);
     let mut selection = select(&mut slots);
     selection["sequence_interventions"] = alternatives;
+    selection["without_memory_slot"]=json!({"reason":replay["reason"],"probe":replay["probe"],
+        "focus_changed":no_feedback.first().map(|x|&x["id"])!=slots.first().map(|x|&x["id"]),"simulation":true});
     let mut without_focus = mind.clone();
     mind::focus(&mut without_focus, slots.get(1..).unwrap_or_default());
     selection["without_focus"] = json!({"strategy":without_focus["strategy"],"next_probe":slots.get(1).map(|s|&s["probe"]),"simulation":true});
@@ -348,6 +353,11 @@ pub(crate) fn attach(root: &Path, v: &mut Value, goal: &str) {
         state["research"] = plan;
     }
     state["body"] = body::snapshot(&goal, &calibration["effects"]);
+    state["body"]["artifact_history"]=state["mind"]["continuity"]["recent"].clone();
+    if goal.starts_with("simulasi kognitif perspektif") {
+        state["mind"]["perspective_task"]=perspective::simulate(&goal)
+            .unwrap_or_else(|| json!({"status":"invalid","dispatch":false}));
+    }
     state["public_learning"] = calibration["reading"].clone();
     selection["prediction_error"] = state["mind"]["discovery"]["prediction_error"].clone();
     state["attention"]["selection"] = selection;
@@ -419,6 +429,7 @@ pub(crate) fn report(v: &Value) -> String {
         return "Snapshot V9.0 tidak tersedia.".into();
     }
     let s = &v["core_v8"];
+    if let Some(answer)=perspective::describe(&s["mind"]["perspective_task"]){return answer;}
     let p = &s["prediction"];
     let n = p["n"].as_u64().unwrap_or(0);
     let confidence=match p["brier"].as_f64(){
@@ -435,6 +446,7 @@ pub(crate) fn report(v: &Value) -> String {
         Some("DEPENDENCY_RISK") => {
             "Pemeriksaan kedua sering bermasalah walaupun pemeriksaan pertama berhasil."
         }
+        Some("MEMORY_REVIEW") => "Periksa kembali isian tabel sebelum menggunakan prediksi.",
         Some("PREDICTED_RISK") => "Periksa hasil sebelum menyimpulkan keberhasilan.",
         Some("CHECK_PRIOR_GAP") => "Periksa kembali bukti yang belum lengkap.",
         Some("UNRESOLVED_EFFECT") => "Periksa bukti tindakan yang belum pasti sebelum mengulang.",

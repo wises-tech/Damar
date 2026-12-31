@@ -20,8 +20,9 @@ const PORT = Number(process.env.DAMAR_PORT || 29623);
 const BASE = `http://127.0.0.1:${PORT}`;
 const BEFORE = path.join(ROOT, 'scratch', 'paint-demo-before.png');
 const AFTER = path.join(ROOT, 'artifacts', 'paint-demo-damar.png');
-const PROMPT = process.argv.slice(2).join(' ') ||
-  'Jendela Paint sudah dibuka dan berada di layar. Lakukan dengan damar_control action simbion.*: (1) simbion.act target "window:Paint" verb "focus" (tanpa grant; approval owner sudah aktif), (2) simbion.act target "window:Paint" verb "uia.invoke" args {"name":"Pencil","kind":"Button"} untuk memilih alat Pencil, (3) gambar garis di kanvas dengan computer_use_act (drag mouse: down di satu titik kanvas, gerakkan, up) atau computer_use_ground/act. Laporkan receipt.verified tiap langkah dan apa yang sudah digambar.';
+const PROMPT = process.env.DEMO_PROMPT_FILE
+  ? fs.readFileSync(process.env.DEMO_PROMPT_FILE, 'utf8').trim()
+  : (process.argv.slice(2).join(' ') || 'Jendela Paint sudah dibuka dan berada di layar. Lakukan dengan damar_control action simbion.*: (1) simbion.act target "window:Paint" verb "focus" (tanpa grant; approval owner sudah aktif), (2) simbion.act target "window:Paint" verb "uia.invoke" args {"name":"Pencil","kind":"Button"} untuk memilih alat Pencil, (3) gambar garis di kanvas dengan computer_use_act (drag mouse: down di satu titik kanvas, gerakkan, up) atau computer_use_ground/act. Laporkan receipt.verified tiap langkah dan apa yang sudah digambar.');
 
 function ps(script) {
   const enc = Buffer.from(script, 'utf16le').toString('base64');

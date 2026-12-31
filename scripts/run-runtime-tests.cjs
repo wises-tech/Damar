@@ -45,8 +45,18 @@ run("scan-finance-public", py[0],
     [...py[1], path.join(__dirname, "scan-finance-public.py"), "--tracked"]);
 
 const cargoArgs = [];
-if (process.env.DAMAR_CARGO_TOOLCHAIN) {
-    cargoArgs.push(`+${process.env.DAMAR_CARGO_TOOLCHAIN}`);
+let toolchain = process.env.DAMAR_CARGO_TOOLCHAIN || "";
+if (!toolchain && process.platform === "win32") {
+    // The GNU host toolchain needs dlltool.exe, which a plain Windows
+    // install does not have; CI and release builds use MSVC. Default
+    // to it when installed so `npm test` is a real gate locally too.
+    const probe = spawnSync("rustup", ["toolchain", "list"], { cwd: root, encoding: "utf8" });
+    if (!probe.error && /stable-x86_64-pc-windows-msvc/.test(probe.stdout || "")) {
+        toolchain = "stable-x86_64-pc-windows-msvc";
+    }
+}
+if (toolchain) {
+    cargoArgs.push(`+${toolchain}`);
 }
 cargoArgs.push("test", "--manifest-path", path.join("rust", "Cargo.toml"),
     "--workspace", "--", "--test-threads=1");

@@ -7,7 +7,7 @@ test('Core settings persist profiles and directory grants, pin plugin trust, and
   const file = path.join(dir, 'settings.json');
   try {
     const settings = createCoreSettings({ file, isProtected: p => p === path.join(dir, 'protected') });
-    assert.equal(settings.autonomy(), 'ask');
+    assert.equal(settings.autonomy(), 'mandat', 'canonical autonomy default');
     assert.throws(() => settings.update({ extraDirs: [path.parse(dir).root] }), /EXTRA_DIR_DRIVE_ROOT/);
     settings.update({ autonomy: 'workspace-auto', extraDirs: [extra], skills: { routing: 'auto' } });
     const plugin = path.join(workspace, '.damar', 'plugins', 'safe'); fs.mkdirSync(plugin, { recursive: true });
@@ -31,6 +31,7 @@ test('Core settings persist profiles and directory grants, pin plugin trust, and
     assert.equal(settings.route(workspace, 'Please inspect this').length, 1);
     settings.update({ skills: { routing: 'off' } }); assert.equal(settings.route(workspace, 'Please inspect this').length, 0);
     const restored = createCoreSettings({ file, isProtected: () => false });
-    assert.equal(restored.autonomy(), 'workspace-auto'); assert.deepEqual(restored.extraDirs(), [extra]);
+    assert.equal(restored.autonomy(), 'workspace-auto', 'legacy stored value persists');
+    assert.equal(require('../src/core-host/agent-turns.cjs').gateMode(restored.autonomy()), 'mandat', 'legacy resolves to mandat at the broker'); assert.deepEqual(restored.extraDirs(), [extra]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

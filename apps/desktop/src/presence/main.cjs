@@ -366,7 +366,12 @@ async function hostMetrics() {
 
 ipcMain.handle('damar-runtime-request', async (event, request) => {
   if (!fromMain(event)) return { ok: false, error: { kind: 'NOT_ALLOWED', message: 'Runtime bridge unavailable.' } };
-  const method = String(request?.method || 'GET').toUpperCase(), route = String(request?.path || '');
+  const method = String(request?.method || 'GET').toUpperCase();
+  // Renderer reads may carry a query (?view=summary); policy and dispatch
+  // match on the pathname only, the query never widens the allowlist.
+  const route = String(request?.path || '').split('?')[0];
+  const streamId = typeof request?.streamId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(request.streamId) ? request.streamId : null;
+  const streamEmit = ev => { if (streamId) { try { event.sender.send('damar-runtime-stream-event', { streamId, ev }); } catch {} } };
   if (method === 'GET' && route === '/api/ui/presence/extras') {
     if (!core) return { ok: false, error: { kind: 'UNAVAILABLE', status: 503, message: 'DAMAR Core tidak terjangkau.' } };
     try { const x = await core.extras(); return { ok: true, status: 200, data: { success: true, data: x } }; }
@@ -414,12 +419,21 @@ ipcMain.handle('damar-runtime-request', async (event, request) => {
   }
   // Conversation is brokered to Core's agent turns (core-presence.chat): the page's one conversation lives on
   // Presence's own attached Core session. Everything else stays on the read-only projection policy.
+  if (method === 'POST' && (route === '/api/ui/conversations/pause' || route === '/api/ui/conversations/resume')) {
+    if (!core) return { ok: false, status: 503, error: { kind: 'UNAVAILABLE', status: 503, message: 'DAMAR Core tidak terjangkau.' } };
+    const paused = route.endsWith('/pause');
+    try {
+      const r = await core.pauseActiveTurn(paused, typeof request?.body?.turnId === 'string' ? request.body.turnId : '');
+      if (!r.ok) return { ok: false, status: r.status || 409, error: { kind: r.error || 'TURN_NOT_PAUSED', status: r.status || 409, message: paused ? 'Giliran tidak bisa dijeda.' : 'Giliran tidak bisa dilanjutkan.' } };
+      return { ok: true, status: 200, data: { success: true, data: { paused: r.paused, changed: r.changed, turnId: r.turnId } } };
+    } catch { return { ok: false, status: 500, error: { kind: 'PAUSE_FAILED', status: 500, message: 'Gagal mengubah jeda giliran.' } }; }
+  }
   if (method === 'POST' && route === '/api/ui/conversations/cancel') {
     if (!core) return { ok: false, status: 503, error: { kind: 'UNAVAILABLE', status: 503, message: 'DAMAR Core tidak terjangkau.' } };
     try { const cancelled = await core.cancelActiveTurn?.(); return { ok: true, status: 200, data: { success: true, cancelled: Boolean(cancelled) } }; }
     catch { return { ok: false, status: 500, error: { kind: 'CANCEL_FAILED', status: 500, message: 'Gagal membatalkan giliran aktif.' } }; }
   }
-  if (method === 'POST' && route === '/api/ui/conversations/messages') {
+  if (method === 'POST' && (route === '/api/ui/conversations/messages' || route === '/api/ui/conversations/messages/stream')) {
     // A direct command to open one of Damar's own organs is executed as a
     // UI action here, before any model turn: "buka cybersec" opens the
     // Cybersec panel, it never becomes a text explanation of Cybersec.
@@ -435,20 +449,26 @@ ipcMain.handle('damar-runtime-request', async (event, request) => {
       logBridgeFailure({ route, method, status: 503, code: 'CORE_CONNECTING', message: 'DAMAR Core belum terhubung.' });
       return { ok: false, error: { kind: 'CONNECTING', status: 503, code: 'CORE_CONNECTING', message: 'Menghubungkan ke DAMAR Core.' } };
     }
+    let streamedLen = 0;
     const runTurn = () => core.chat(String(request?.body?.text ?? ''), delta => {
       // Progressive reply: partial text is pushed on the presence channel;
       // the final answer still returns with this request (identical text).
       const tid = core?.lastTurnId?.() || lastKnownTurnId || null;
       if (tid) lastKnownTurnId = tid;
       try { event.sender.send('damar-presence', { kind: 'chat-delta', text: delta, turnId: tid }); } catch {}
+      if (typeof delta === 'string' && delta.length > streamedLen) { streamEmit({ type: 'token', text: delta.slice(streamedLen) }); streamedLen = delta.length; }
     }, phase => {
       const tid = core?.lastTurnId?.() || null;
-      if (tid) lastKnownTurnId = tid;
+      if (tid) { lastKnownTurnId = tid; streamEmit({ type: 'turn', turnId: tid }); }
       // Single turn-status statement: Core accepted the turn (Berpikir).
       try { event.sender.send('damar-presence', { kind: 'chat-phase', phase }); } catch {}
-    }, (step, key) => {
-      // Snippet lines: the turn's real actions/reasoning, streamed live.
-      try { event.sender.send('damar-presence', { kind: 'chat-step', step, key }); } catch {}
+      streamEmit({ type: 'phase', phase });
+    }, (step, key, meta) => {
+      // Snippet lines: the turn's real actions/reasoning, streamed live,
+      // with the full payload the renderer reads (sources/detail/status).
+      const payload = { step, key: key || null, sources: meta?.sources || null, detail: meta?.detail || '', status: meta?.status || 'done', durationMs: meta?.durationMs ?? null };
+      try { event.sender.send('damar-presence', { kind: 'chat-step', ...payload }); } catch {}
+      streamEmit({ type: 'step', ...payload });
     }, action => {
       // Damar opened one of his own organs mid-turn (organ_open tool).
       try { event.sender.send('damar-presence', { kind: 'ui-action', action }); } catch {}
@@ -482,6 +502,18 @@ ipcMain.handle('damar-runtime-request', async (event, request) => {
   if (method === 'GET' && /^\/api\/ui\/conversations\/[A-Za-z0-9_-]+$/.test(route)) {
     if (!core) return { ok: false, error: { kind: 'UNAVAILABLE', status: 503, message: 'DAMAR Core tidak terjangkau.' } };
     return { ok: true, status: 200, data: { success: true, data: { turns: core.conversationHistory() } } };
+  }
+  // Module-stage Core routes (voice/finance/models/memory...) brokered to
+  // Core with the owner token in main; the projection policy below still
+  // refuses every other mutation.
+  if (core && typeof core.ownerRequest === 'function'
+      && (/^\/api\/(r9|finance|voice|media)\//.test(route) || route === '/api/wises' || route === '/api/presence'
+        || route.startsWith('/api/ui/action-') || route.startsWith('/api/v1/console/memory/entries'))) {
+    try {
+      const r = await core.ownerRequest(String(request?.path || ''), method, request?.body);
+      if (r.ok) return { ok: true, status: r.status || 200, data: r.body };
+      return { ok: false, status: r.status || 502, error: { kind: r.body?.error || 'CORE_REQUEST_FAILED', status: r.status || 502, message: r.body?.error || 'CORE_REQUEST_FAILED' } };
+    } catch { return { ok: false, status: 503, error: { kind: 'UNAVAILABLE', status: 503, message: 'DAMAR Core tidak terjangkau.' } }; }
   }
   const resp = uiResponse(request, projection);
   if (resp.ok) bridgeLog.recovered(route);

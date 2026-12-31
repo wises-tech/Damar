@@ -9,7 +9,7 @@ use std::cell::RefCell;
 // Direct browser actions keep their own short deadline at execution time.
 const FRESH_TTL: u64 = 30000;
 const EXEC_TTL: u64 = 180000;
-const DIRECT_TTL: u64 = 8000;
+const DIRECT_TTL: u64 = 30000;
 #[derive(Clone)]
 struct Ticket {
     id: String,
@@ -424,6 +424,435 @@ fn direct(t: &Ticket, action: &str, query: &str) -> Result<Value, String> {
     Ok(out)
 }
 
+// ---------- Fast voice desktop lane (pre-LLM) ----------
+// Common spoken desktop orders ("buka notepad lalu ketik halo lalu tekan enter",
+// "klik Simpan") run through the same validated computer-use executor without
+// waiting for a model round trip. Anything ambiguous or consequential simply
+// returns None and falls through to the normal agent loop, which keeps the
+// existing approval-card and authority gate behavior intact.
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum DesktopOp {
+    Launch(&'static str),
+    Cu(Value),
+}
+
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    if text.len() >= prefix.len()
+        && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+    {
+        Some(&text[prefix.len()..])
+    } else {
+        None
+    }
+}
+
+fn strip_any_prefix<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    prefixes
+        .iter()
+        .find_map(|prefix| strip_prefix_ci(text, prefix))
+}
+
+fn desktop_clauses(text: &str) -> Option<Vec<&str>> {
+    let lower = text.to_ascii_lowercase();
+    let seps = [" setelah itu ", " kemudian ", " lalu ", " terus "];
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    loop {
+        let mut best: Option<(usize, usize)> = None;
+        for sep in seps {
+            if let Some(pos) = lower[start..].find(sep) {
+                let abs = start + pos;
+                if best.map_or(true, |(p, _)| abs < p) {
+                    best = Some((abs, sep.len()));
+                }
+            }
+        }
+        match best {
+            Some((pos, len)) => {
+                parts.push(&text[start..pos]);
+                start = pos + len;
+            }
+            None => {
+                parts.push(&text[start..]);
+                break;
+            }
+        }
+    }
+    if parts.iter().any(|p| p.trim().is_empty()) {
+        return None;
+    }
+    Some(parts)
+}
+
+fn voice_key(raw: &str) -> Option<String> {
+    let norm = normalize(raw);
+    if norm.is_empty() {
+        return None;
+    }
+    let aliases: &[(&str, &str)] = &[
+        ("enter", "enter"), ("masuk", "enter"), ("return", "enter"),
+        ("ok", "enter"), ("ya", "enter"),
+        ("esc", "esc"), ("escape", "esc"), ("keluar", "esc"),
+        ("tab", "tab"), ("spasi", "space"), ("space", "space"),
+        ("backspace", "backspace"), ("hapus", "backspace"), ("hapus satu", "backspace"),
+        ("delete", "delete"), ("del", "delete"),
+        ("atas", "up"), ("panah atas", "up"),
+        ("bawah", "down"), ("panah bawah", "down"),
+        ("kiri", "left"), ("panah kiri", "left"),
+        ("kanan", "right"), ("panah kanan", "right"),
+        ("home", "home"), ("end", "end"),
+        ("page up", "pageup"), ("page down", "pagedown"),
+        ("select all", "Control+a"), ("pilih semua", "Control+a"),
+        ("copy", "Control+c"), ("salin", "Control+c"),
+        ("paste", "Control+v"), ("tempel", "Control+v"),
+        ("cut", "Control+x"), ("potong", "Control+x"),
+        ("undo", "Control+z"), ("redo", "Control+y"),
+        ("save", "Control+s"), ("simpan", "Control+s"),
+        ("find", "Control+f"), ("cari", "Control+f"),
+        ("print", "Control+p"), ("cetak", "Control+p"),
+        ("new", "Control+n"), ("baru", "Control+n"),
+        ("refresh", "f5"), ("muat ulang", "f5"),
+        ("tutup jendela", "Alt+F4"), ("tutup aplikasi", "Alt+F4"),
+        ("ganti jendela", "Alt+Tab"), ("alt tab", "Alt+Tab"),
+    ];
+    if let Some((_, key)) = aliases.iter().find(|(alias, _)| *alias == norm) {
+        return Some((*key).to_string());
+    }
+    let tokens: Vec<&str> = norm
+        .split(|c: char| c == ' ' || c == '+')
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() || tokens.len() > 4 {
+        return None;
+    }
+    let last = *tokens.last().unwrap();
+    if matches!(
+        last,
+        "ctrl" | "control" | "kontrol" | "alt" | "shift" | "win" | "windows" | "super" | "meta"
+    ) {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::with_capacity(tokens.len());
+    for tok in &tokens {
+        let mapped = match *tok {
+            "ctrl" | "control" | "kontrol" => "Control".to_string(),
+            "alt" => "Alt".to_string(),
+            "shift" => "Shift".to_string(),
+            "win" | "windows" | "super" | "meta" => "win".to_string(),
+            other if cu_key_code(other).is_some() => other.to_string(),
+            _ => return None,
+        };
+        parts.push(mapped);
+    }
+    let combo = parts.join("+");
+    cu_parse_combo(&combo).ok()?;
+    Some(combo)
+}
+
+fn desktop_clause(raw: &str) -> Option<DesktopOp> {
+    let mut head = raw.trim();
+    loop {
+        head = head
+            .trim_start_matches([',', '.', '!', '?'])
+            .trim_start();
+        let Some(rest) = strip_any_prefix(
+            head,
+            &["tolong ", "coba ", "damar, ", "damar ", "sekarang ", "langsung "],
+        ) else {
+            break;
+        };
+        head = rest.trim_start();
+    }
+    if head.is_empty() {
+        return None;
+    }
+    if let Some(rest) = strip_any_prefix(
+        head,
+        &["buka aplikasi ", "jalankan aplikasi ", "jalankan ", "buka ", "start "],
+    ) {
+        let app = rest.trim().trim_matches(['.', '!', '?']).to_ascii_lowercase();
+        let exe = match app.as_str() {
+            "notepad" | "notepad windows" | "catatan" | "notes" | "aplikasi catatan" => "notepad.exe",
+            "kalkulator" | "calculator" | "calc" => "calc.exe",
+            "paint" | "mspaint" | "aplikasi paint" => "mspaint.exe",
+            "explorer" | "file explorer" | "penjelajah berkas" | "folder" => "explorer.exe",
+            _ => return None,
+        };
+        return Some(DesktopOp::Launch(exe));
+    }
+    if let Some(rest) = strip_any_prefix(
+        head,
+        &["klik kanan tombol ", "klik kanan pada ", "klik kanan "],
+    ) {
+        let target = rest.trim();
+        if target.is_empty() || target.chars().count() > 200 {
+            return None;
+        }
+        return Some(DesktopOp::Cu(
+            json!({"kind":"ground_click","name":target,"button":"right"}),
+        ));
+    }
+    if let Some(rest) = strip_any_prefix(
+        head,
+        &["klik tombol ", "klik pada ", "klik ", "click ", "pilih tombol "],
+    ) {
+        let target = rest.trim();
+        if target.is_empty() || target.chars().count() > 200 {
+            return None;
+        }
+        return Some(DesktopOp::Cu(
+            json!({"kind":"ground_click","name":target,"button":"left"}),
+        ));
+    }
+    if let Some(rest) = strip_any_prefix(head, &["ketik ", "tulis ", "type "]) {
+        let text = rest.trim_start();
+        if text.is_empty() || text.chars().count() > 2000 {
+            return None;
+        }
+        return Some(DesktopOp::Cu(json!({"kind":"type","text":text})));
+    }
+    if let Some(rest) = strip_any_prefix(head, &["tekan tombol ", "pencet tombol "]) {
+        let target = rest.trim();
+        if target.is_empty() || target.chars().count() > 200 {
+            return None;
+        }
+        return Some(DesktopOp::Cu(
+            json!({"kind":"ground_click","name":target,"button":"left"}),
+        ));
+    }
+    if let Some(rest) = strip_any_prefix(head, &["tekan ", "pencet ", "press "]) {
+        let key = voice_key(rest)?;
+        return Some(DesktopOp::Cu(json!({"kind":"key","key":key})));
+    }
+    let norm = normalize(head);
+    if matches!(
+        norm.as_str(),
+        "tutup jendela" | "tutup aplikasi" | "tutup ini"
+    ) {
+        return Some(DesktopOp::Cu(json!({"kind":"key","key":"Alt+F4"})));
+    }
+    None
+}
+
+pub(super) fn desktop_plan(text: &str) -> Option<Vec<DesktopOp>> {
+    if text.trim().is_empty() || text.chars().count() > 2000 {
+        return None;
+    }
+    let clauses = desktop_clauses(text)?;
+    let mut ops = Vec::new();
+    for clause in clauses {
+        ops.push(desktop_clause(clause)?);
+    }
+    if ops.is_empty()
+        || ops
+            .iter()
+            .filter(|o| matches!(o, DesktopOp::Cu(_)))
+            .count()
+            > 50
+    {
+        return None;
+    }
+    Some(ops)
+}
+
+fn desktop_op_label(op: &DesktopOp) -> String {
+    match op {
+        DesktopOp::Launch(exe) => match *exe {
+            "notepad.exe" => "membuka Notepad".to_string(),
+            "calc.exe" => "membuka Kalkulator".to_string(),
+            "mspaint.exe" => "membuka Paint".to_string(),
+            "explorer.exe" => "membuka File Explorer".to_string(),
+            other => format!("membuka {other}"),
+        },
+        DesktopOp::Cu(a) => match a["kind"].as_str().unwrap_or("") {
+            "ground_click" => format!("mengklik {}", a["name"].as_str().unwrap_or("")),
+            "type" => {
+                let text = a["text"].as_str().unwrap_or("");
+                let brief: String = text.chars().take(40).collect();
+                format!(
+                    "mengetik \"{}\"{}",
+                    brief,
+                    if text.chars().count() > 40 { "..." } else { "" }
+                )
+            }
+            "key" => format!("menekan {}", a["key"].as_str().unwrap_or("")),
+            _ => "menjalankan aksi".to_string(),
+        },
+    }
+}
+
+fn desktop_launch(exe: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::process::Stdio;
+        let before = win_cu::foreground();
+        std::process::Command::new(exe)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "APP_LAUNCH_FAILED".to_string())?;
+        // Wait until the newly launched window takes focus so following
+        // type/key steps cannot land in the previous application.
+        let start = std::time::Instant::now();
+        let mut stable = 0u32;
+        while start.elapsed() < Duration::from_millis(2200) {
+            thread::sleep(Duration::from_millis(40));
+            let now = win_cu::foreground();
+            if now != before {
+                stable += 1;
+                if stable >= 2 {
+                    break;
+                }
+            } else {
+                stable = 0;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        Err("APP_LAUNCH_UNSUPPORTED".into())
+    }
+}
+
+fn launch_authorized(mode: &str) -> bool {
+    // Launching an app in one voice turn skips the approval card only under the
+    // two ordinary modes. "tanya" asks for every consequential step and
+    // "read-only" never launches; both fall through to the agent loop card.
+    matches!(authority_mode_of(mode), "nonaktif" | "mandat")
+}
+
+fn desktop_fast(
+    t: &Ticket,
+    text: &str,
+    sink: Option<&TurnEventSink>,
+) -> Option<Result<Value, String>> {
+    let ops = desktop_plan(text)?;
+    let actions: Vec<Value> = ops
+        .iter()
+        .filter_map(|o| match o {
+            DesktopOp::Cu(a) => Some(a.clone()),
+            _ => None,
+        })
+        .collect();
+    let authorized = if actions.is_empty() {
+        launch_authorized(authority_mode())
+    } else {
+        let args = json!({"actions": actions, "dryRun": false});
+        matches!(
+            authority_gate_decision(authority_mode(), "computer_use_act", &args),
+            AuthorityGateDecision::Allow | AuthorityGateDecision::AllowApproved
+        )
+    };
+    if !authorized {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    emit_turn_event(sink, json!({"type":"phase","phase":"bertindak"}));
+    emit_step_rich(
+        sink,
+        "voice-desktop",
+        "Menjalankan perintah desktop",
+        "running",
+        &format!("{} langkah", ops.len()),
+        None,
+    );
+    let mut outcomes: Vec<Value> = Vec::new();
+    let mut done_labels: Vec<String> = Vec::new();
+    let mut failure: Option<String> = None;
+    let mut idx = 0usize;
+    while idx < ops.len() && failure.is_none() {
+        match &ops[idx] {
+            DesktopOp::Launch(exe) => {
+                match desktop_launch(exe) {
+                    Ok(()) => done_labels.push(desktop_op_label(&ops[idx])),
+                    Err(e) => failure = Some(e),
+                }
+                idx += 1;
+            }
+            DesktopOp::Cu(_) => {
+                let mut batch = Vec::new();
+                let mut labels = Vec::new();
+                while idx < ops.len() {
+                    if let DesktopOp::Cu(a) = &ops[idx] {
+                        batch.push(a.clone());
+                        labels.push(desktop_op_label(&ops[idx]));
+                        idx += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let args = json!({"actions": batch, "dryRun": false});
+                let outcome = execute_tool_approved("computer_use_act", &args, true);
+                let ok = outcome["ok"] == true;
+                if ok {
+                    done_labels.extend(labels);
+                } else {
+                    let code = outcome["error"].as_str().unwrap_or("CU_FAILED");
+                    let failed_step = outcome["result"]["steps"]
+                        .as_array()
+                        .and_then(|steps| steps.iter().find(|s| s["ok"] == false));
+                    let step_err = failed_step
+                        .and_then(|s| s["error"].as_str())
+                        .unwrap_or("");
+                    let step_kind = failed_step
+                        .and_then(|s| s["kind"].as_str())
+                        .unwrap_or("");
+                    let step_name = failed_step
+                        .and_then(|s| s["name"].as_str())
+                        .unwrap_or("");
+                    failure = Some(match (step_err.is_empty(), step_name.is_empty()) {
+                        (false, false) => {
+                            format!("{code}: {step_kind} {step_name} ({step_err})")
+                        }
+                        (false, true) => format!("{code} ({step_err})"),
+                        (true, _) => code.to_string(),
+                    });
+                }
+                outcomes.push(outcome);
+            }
+        }
+    }
+    let ok = failure.is_none();
+    let summary = done_labels.join(", ");
+    let answer = if ok {
+        if summary.is_empty() {
+            "Selesai.".to_string()
+        } else {
+            format!("Selesai: {summary}.")
+        }
+    } else {
+        let err = failure.as_deref().unwrap_or("CU_FAILED");
+        if summary.is_empty() {
+            format!("Gagal: {err}. Saya berhenti dan tidak mengulang.")
+        } else {
+            format!("Selesai sebagian: {summary}. Gagal pada langkah berikutnya: {err}.")
+        }
+    };
+    emit_step_rich(
+        sink,
+        "voice-desktop",
+        if ok { "Perintah desktop selesai" } else { "Perintah desktop gagal" },
+        if ok { "done" } else { "fail" },
+        &answer,
+        Some(started.elapsed().as_millis() as u64),
+    );
+    let mut out = local_reason::reply(answer);
+    out["turnId"] = json!(t.id);
+    out["provider"] = json!("voice-desktop");
+    out["turnFailed"] = json!(!ok);
+    out["voiceAction"] = json!({
+        "ok": ok,
+        "route": "desktop-fast",
+        "error": failure,
+        "outcomes": outcomes
+    });
+    Some(Ok(out))
+}
+
 pub(super) fn run(channel: &str, text: &str, v: &Value) -> Result<Value, String> {
     run_with_sink(channel, text, v, None)
 }
@@ -457,6 +886,8 @@ pub(super) fn run_with_sink(channel: &str, text: &str, v: &Value,
     } else if let Some((action, q)) = command(text) {
         emit_turn_event(sink.as_ref(), json!({"type":"phase","phase":"bertindak"}));
         direct(&t, action, &q)
+    } else if let Some(result) = desktop_fast(&t, text, sink.as_ref()) {
+        result
     } else {
         chat_turn_stream(channel, text, sink)
     }?;
@@ -778,5 +1209,72 @@ mod tests {
             &Value::Null
         )
         .is_some());
+    }
+    #[test]
+    fn desktop_voice_plan_batches_common_orders() {
+        let plan = desktop_plan("Damar, tolong buka notepad lalu ketik Halo Dunia lalu tekan enter").unwrap();
+        assert_eq!(
+            plan,
+            vec![
+                DesktopOp::Launch("notepad.exe"),
+                DesktopOp::Cu(json!({"kind":"type","text":"Halo Dunia"})),
+                DesktopOp::Cu(json!({"kind":"key","key":"enter"})),
+            ]
+        );
+        assert_eq!(
+            desktop_plan("klik Simpan").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"ground_click","name":"Simpan","button":"left"}))]
+        );
+        assert_eq!(
+            desktop_plan("klik kanan Recycle Bin").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"ground_click","name":"Recycle Bin","button":"right"}))]
+        );
+        assert_eq!(
+            desktop_plan("tekan tombol Simpan").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"ground_click","name":"Simpan","button":"left"}))]
+        );
+        assert_eq!(
+            desktop_plan("tekan Ctrl S").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"key","key":"Control+s"}))]
+        );
+        assert_eq!(
+            desktop_plan("tekan alt+f4").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"key","key":"Alt+f4"}))]
+        );
+        assert_eq!(
+            desktop_plan("tekan f5").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"key","key":"f5"}))]
+        );
+        assert_eq!(
+            desktop_plan("tutup jendela").unwrap(),
+            vec![DesktopOp::Cu(json!({"kind":"key","key":"Alt+F4"}))]
+        );
+        assert_eq!(
+            desktop_plan("buka kalkulator lalu tekan sama dengan").is_none(),
+            true
+        );
+    }
+    #[test]
+    fn launch_only_fast_lane_needs_ordinary_authority() {
+        assert!(launch_authorized("nonaktif"));
+        assert!(launch_authorized("mandat"));
+        assert!(!launch_authorized("tanya"));
+        assert!(!launch_authorized("read-only"));
+    }
+    #[test]
+    fn desktop_voice_plan_declines_when_ambiguous_or_unsupported() {
+        for text in [
+            "halo damar",
+            "buka browser",
+            "buka notepad lalu",
+            "klik ",
+            "ketik ",
+            "tekan tombol",
+            "tekan spacebar yang tidak dikenal",
+            "tolong jelaskan kenapa komputer lambat",
+            "klik A lalu entah apa",
+        ] {
+            assert!(desktop_plan(text).is_none(), "{text} must fall through to the agent loop");
+        }
     }
 }
