@@ -609,6 +609,10 @@ fn no_provider_integration() {
         return;
     }
     assert!(provider_candidates().is_empty());
+    let private = chat_turn("cli", "Apa itu token saya?").unwrap();
+    assert_eq!(private["evidence"]["kind"], "private_or_ambiguous");
+    assert_eq!(private["evidence"]["sources"], json!([]));
+    assert!(private["evidence"]["binding"].is_string());
     for command in ["Damar, coba audit diri kamu sendiri.", "Tolong lakukan audit mandiri secara menyeluruh!", "audit dirimu", "audit ke diri sendiri", "tolong audit seluruh sistem kamu", "coba kamu audit diri mu sendiri"] {
         let report = chat_turn("console", command).unwrap();
         assert_eq!(report["provider"], "local-reasoning");

@@ -1,0 +1,13 @@
+running 1 test
+
+running 1 test
+test simbion::continual::autonomy_tests::unattended_two_intervals has been running for over 60 seconds
+test simbion::continual::autonomy_tests::unattended_two_intervals has been running for over 60 seconds
+idle_seconds=120 tracks=[Object {"days": Array [Number(0), Number(1), Number(7), Number(30)], "failures": Number(0), "last": Object {"at": Number(1798800546820), "passed": Bool(true), "planned_pairs": Number(8), "scope": String("synthetic_only"), "seed": Number(546920)}, "next_due": Number(1798886946820), "stage": Number(1), "started": Number(1798800546820), "track": String("panel")}, Object {"days": Array [Number(0), Number(1), Number(7), Number(30)], "failures": Number(0), "last": Object {"at": Number(1798800606870), "passed": Bool(true), "planned_pairs": Number(8), "scope": String("synthetic_only"), "seed": Number(546920)}, "next_due": Number(1798887006870), "stage": Number(1), "started": Number(1798800546820), "track": String("subtitle")}]
+test simbion::continual::autonomy_tests::unattended_two_intervals ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 120.25s
+
+test simbion::continual::autonomy_tests::unattended_two_intervals ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 120.30s

@@ -8,7 +8,7 @@ const fs = require('node:fs'), path = require('node:path');
 const ROOT = path.join(__dirname, 'renderer');
 const SCHEME = 'damar-presence';
 const ENTRY = `${SCHEME}://app/idle_present`;
-const OWNER_SHA256 = '9edd8fb545778ee12d2efd5478f90cad3ad7b68662f3bf03d487b31394349f18';
+const OWNER_SHA256 = '2a25c1144e2f3d4b2f97875c79a037c345246d4c907276badfc474ddab85481a'; // LF-normalized idle_present.html
 const INJECT = ['presence-i18n.js', 'modules/module-mappers.js', 'damar-island-fsm.js', 'argon-character-engine.js', 'vendor/three.min.js', 'vendor/GLTFLoader.js', 'vendor/SkeletonUtils.js', 'damar-notch-3d.js', 'damar-notch-behavior.js', 'damar-island.js', 'damar-notch-moci.js', 'damar-notch-video-character.js', 'presence-voice-capture.js', 'presence-call-mode.js', 'presence-adapter.js', 'presence-onboarding.js']
   .map(f => `<script src="/${f}" defer></script>`).join('');
 const FILES = Object.freeze({

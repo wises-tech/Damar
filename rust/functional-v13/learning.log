@@ -1,0 +1,9 @@
+
+running 3 tests
+test simbion::continual::continuity::tests::validation::cross_domain_discovery ... withheld seed=70
+synthetic only: hits=99/100 wrong=0 later=100/100 cold=0/100 drift_withheld=100/100
+ok
+test simbion::continual::continuity::tests::validation::no_donor_from_unverified_or_self_generated_data ... ok
+test simbion::continual::continuity::tests::validation::transfer_after_restart ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 476 filtered out; finished in 12.10s

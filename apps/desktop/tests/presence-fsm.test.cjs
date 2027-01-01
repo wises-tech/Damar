@@ -10,7 +10,10 @@ const { DamarIslandFSM } = require(FSM_FILE);
 // file so silent drift is caught, with Coucou MIT attribution kept.
 test('FSM is the pinned Owner-lifecycle file, with Coucou MIT attribution kept', () => {
   const bytes = fs.readFileSync(FSM_FILE);
-  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), '5421088408e9eb411eb15ac6ce8580301c706c2574fb418439a66cb243b49e0f');
+  // Pin is over LF-normalized content: a Windows checkout with autocrlf
+  // must not fail the pin when only line endings changed (CI fresh clone).
+  const lf = Buffer.from(bytes.toString().replace(/\r\n/g, '\n'));
+  assert.equal(crypto.createHash('sha256').update(lf).digest('hex'), '5421088408e9eb411eb15ac6ce8580301c706c2574fb418439a66cb243b49e0f');
   assert.match(bytes.toString(), /Copyright \(c\) 2026 Louis Raillé\. Licensed under the MIT License/);
 });
 

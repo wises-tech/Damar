@@ -30,7 +30,7 @@ function chain(root, dir, create = false) {
   }
 }
 
-function write({ root, rel, contentB64, before, protectedRoots, remove = false }) {
+function write({ root, rel, contentB64, before, protectedRoots, remove = false, prepare = null }) {
   if (typeof root !== 'string' || !path.isAbsolute(root) || typeof rel !== 'string' || !rel || rel.length > 400 || rel.includes('\0') || path.isAbsolute(rel) || /[:*?"<>|]/.test(rel)) fail('PATH_INVALID');
   if (!Array.isArray(protectedRoots) || typeof contentB64 !== 'string') fail('REQUEST_INVALID');
   root = path.resolve(root);
@@ -39,7 +39,15 @@ function write({ root, rel, contentB64, before, protectedRoots, remove = false }
   if (isProtected(root, protectedRoots) || isProtected(target, protectedRoots)) fail('PROTECTED_PATH');
   const content = Buffer.from(contentB64, 'base64');
   if (content.length > 512 * 1024) fail('CONTENT_TOO_LARGE');
-  chain(root, dir, true);
+  if (prepare !== null) {
+    const step = path.resolve(root, prepare);
+    if (!low(step).startsWith(low(root) + path.sep) || (low(step) !== low(dir) && !low(dir).startsWith(low(step) + path.sep))) fail('OUTSIDE_WORKSPACE');
+    chain(root, path.dirname(step));
+    if (!fs.lstatSync(step, { throwIfNoEntry: false })) fs.mkdirSync(step);
+    realDir(step);
+    return { ok: true, prepared: true };
+  }
+  chain(root, dir);
   const existing = fs.lstatSync(target, { throwIfNoEntry: false }) || null;   // never follows a link (a denied target must not read as absent)
   if (existing && (existing.isSymbolicLink() || !existing.isFile() || existing.nlink > 1)) fail('TARGET_NOT_REGULAR_FILE');
   if (existing && low(fs.realpathSync.native(target)) !== low(target)) fail('REPARSE_POINT_IN_PATH');

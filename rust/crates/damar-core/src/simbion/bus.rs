@@ -327,6 +327,20 @@ fn window_close(target: &str) -> Result<Value> {
     }
 }
 
+/// Whether a UIA worker response proves the requested operation happened.
+/// The worker reports per-op fields (invoked/focused/verified/found) and not a
+/// single `verified` flag; without this mapping a successful `invoke` produced
+/// a receipt with `verified:false`, which the control layer turned into
+/// POSTCONDITION_FAILED_DO_NOT_REPEAT even though the button was clicked.
+fn uia_verified(op: &str, v: &Value) -> bool {
+    match op {
+        "invoke" => v["invoked"].as_bool() == Some(true),
+        "focus" => v["focused"].as_bool() == Some(true),
+        "set" | "type" => v["verified"].as_bool() == Some(true),
+        _ => v["found"].as_bool() == Some(true),
+    }
+}
+
 /// UIA adapter: reuse the persistent UIA worker shared with computer-use
 /// instead of spawning a fresh PowerShell process per verb.
 fn uia(target: &str, args: &Value, op: &str) -> Result<Value> {
@@ -342,13 +356,16 @@ fn uia(target: &str, args: &Value, op: &str) -> Result<Value> {
         if let Some(hex) = target.strip_prefix("window:") {
             req["hwnd"] = json!(hex);
         }
-        let v = crate::cu_fast::simbion_op(&req, Duration::from_secs(20))?;
+        let mut v = crate::cu_fast::simbion_op(&req, Duration::from_secs(20))?;
         if let Some(code) = v["error"].as_str() {
             return Err(if code.starts_with("UIA_") {
                 code.to_string()
             } else {
                 format!("UIA_{code}")
             });
+        }
+        if v.get("verified").is_none() {
+            v["verified"] = json!(uia_verified(op, &v));
         }
         Ok(v)
     }
@@ -617,4 +634,23 @@ pub(crate) fn act(a: &Value) -> Result<Value> {
         Some(verified),
     );
     Ok(json!({"id": id, "receipt": receipt, "dnoi": belief}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uia_verified_maps_worker_fields_per_op() {
+        assert!(uia_verified("invoke", &json!({"found": true, "invoked": true})));
+        assert!(!uia_verified("invoke", &json!({"found": true, "invoked": false})));
+        assert!(!uia_verified("invoke", &json!({"found": false})));
+        assert!(uia_verified("focus", &json!({"found": true, "focused": true})));
+        assert!(!uia_verified("focus", &json!({"found": true})));
+        assert!(uia_verified("set", &json!({"found": true, "verified": true})));
+        assert!(!uia_verified("set", &json!({"found": true, "verified": false})));
+        assert!(uia_verified("inventory", &json!({"found": true, "elements": []})));
+        assert!(!uia_verified("inventory", &json!({"found": false})));
+        assert!(uia_verified("read", &json!({"found": true, "value": "x"})));
+    }
 }

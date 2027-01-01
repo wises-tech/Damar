@@ -4,7 +4,7 @@
 // Records the Owner's microphone through Chromium getUserMedia (the only sanctioned mic path in Presence:
 // host-policy.micAllowed grants media/audio to the own window only when presence.voiceEnabled is on),
 // downsamples to 16 kHz mono, encodes PCM16 WAV and hands it to Core over the allowlisted bridge
-// (damarDesktop.transcribeVoice -> main -> POST /api/r9/voice/transcribe -> whisper.cpp). Nothing here
+// (damarDesktop.transcribeVoice -> shell bridge -> POST /api/voice/stt -> whisper.cpp). Nothing here
 // simulates a result: every outcome is a real status code from the mic, the bridge or Core.
 //
 // Pure helpers (downsample, WAV encode, end-of-speech detector, wake matcher, slap-2x detector, wake VAD segmenter)
@@ -85,7 +85,7 @@
       return list.map(normalize).filter(Boolean);
     }
     let caller = vector(initial);
-    let started = Date.now(), lastHint = 0;
+    let started = Date.now(), lastHint = 0, adaptations = 0;
     return (sample, text, data = {}, decision = {}) => {
       const mixed = sample?.mixed === true;
       decision.mixed = mixed;
@@ -109,6 +109,7 @@
         caller = v;
         clap = false;
         bareName = !phrase.inlineCommand;
+        adaptations = 0;
         started = Date.now();
         decision.readdressed = true;
         decision.command = phrase.inlineCommand;
@@ -132,11 +133,26 @@
         if (decision.showHint) lastHint = Date.now();
         return 'OTHER_SPEAKER';
       }
-      // Promote once. Never drift towards background speech over many turns.
+      // Promote a bare-name reference once. An inline wake reference comes
+      // from the raw (no noise suppression) wake segment, while call turns
+      // use the suppressed stream, so accepted clear sentences adapt it a
+      // bounded number of times instead of leaving a stale reference that
+      // rejects the same speaker for the whole call. Adaptation only ever
+      // follows an accepted turn and stops after three steps.
       if (bareName && sentence && !mixed && isDirective(text)) {
         caller = v;
         bareName = false;
+        adaptations = 3;
         decision.promoted = true;
+      } else if (!bareName && adaptations < 3 && sentence && !mixed &&
+          data.audioMs >= 1200 && isDirective(text)) {
+        const w = [0.35, 0.25, 0.15][adaptations];
+        const blended = normalize(caller.map((x, i) => x * (1 - w) + v[i] * w));
+        if (blended) {
+          caller = blended;
+          adaptations++;
+          decision.adapted = true;
+        }
       }
       return null;
     };
@@ -200,8 +216,12 @@
     return isDirective(m.inlineCommand);
   }
   function isDirective(text) {
+    // One opener list for every wake form: "Damar, jam berapa?" is as
+    // directed as "Dam, jam berapa?" and must not be rejected only because
+    // the full name was used. SHORT_VOCATIVE_DIRECTIVE_START_RE is defined
+    // below; it is initialized before any call happens.
     return SHORT_VOCATIVE_DIRECTIVE_START_RE.test(text) ||
-      /^(?:skip|lewati|lewatkan|scroll|skrol|gulir|audit|putarkan|cariin|pause|play|hai|halo|kamu bisa|buka|cek|tolong|coba|buatkan|buat|cari|putar|tampilkan|jelaskan|hitung|tulis|lihat|periksa|nyalakan|matikan|tutup|ganti|pindah|zoom|perbesar|perkecil)\b/i.test(text);
+      /^(?:skip|lewati|lewatkan|scroll|skrol|gulir|audit|putarkan|cariin|pause|play|hai|halo|kamu bisa|perbesar|perkecil)\b/i.test(text);
   }
 
   function needsDamEnglishDisambiguation(match, avgLogprob, lang = 'id') {
@@ -948,7 +968,9 @@
           ? afterPauseSilenceMs
           : silenceMs;
         if (heard && quietMs >= effSilenceMs) return 'end';
-        if (!heard && elapsed >= noSpeechMs) return 'no-speech';
+        // Speech that starts right at the no-speech deadline gets its
+        // chance to register instead of being cut mid-word.
+        if (!heard && elapsed >= noSpeechMs && !loud) return 'no-speech';
         if (elapsed >= maxMs) return heard ? 'end' : 'no-speech';
         return null;
       },
@@ -983,14 +1005,32 @@
     threshold = 0.035,
     sustainMs = 220,
     releaseMs = 180,
+    warmupMs = 350,
+    minThreshold = 0.0135,
   } = {}) {
+    // `threshold` is the ceiling. A fixed ceiling alone misses a quiet or
+    // distant owner (wake speech registers near 0.0035 RMS), so the
+    // effective threshold follows the room/echo baseline observed while
+    // Damar speaks: quiet baseline lowers it toward minThreshold, a loud
+    // echo baseline keeps it at the ceiling so Damar cannot interrupt
+    // itself. The warmup only learns the baseline; it never triggers.
     let sustainedMs = 0, quietMs = 0, triggered = false, peakLevel = 0, lastLevel = 0;
+    let elapsedMs = 0, baseline = null;
+    const effectiveThreshold = () => baseline == null
+      ? threshold
+      : Math.min(threshold, Math.max(Math.min(minThreshold, threshold), baseline * 3.0));
     return {
       feed(level, frameMs) {
         const lv = Number.isFinite(level) ? Math.max(0, level) : 0;
         const dt = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 0;
         lastLevel = lv;
-        if (lv > threshold) {
+        elapsedMs += dt;
+        if (lv < threshold) {
+          const alpha = elapsedMs <= warmupMs ? 0.18 : 0.03;
+          baseline = baseline == null ? lv : baseline + (lv - baseline) * alpha;
+        }
+        if (elapsedMs <= warmupMs) return triggered;
+        if (lv > effectiveThreshold()) {
           sustainedMs += dt;
           quietMs = 0;
           if (lv > peakLevel) peakLevel = lv;
@@ -1002,12 +1042,17 @@
         return triggered;
       },
       setThreshold(next) { if (Number.isFinite(next) && next > 0) threshold = next; },
-      reset() { sustainedMs = 0; quietMs = 0; triggered = false; peakLevel = 0; lastLevel = 0; },
+      reset() {
+        sustainedMs = 0; quietMs = 0; triggered = false; peakLevel = 0;
+        lastLevel = 0; elapsedMs = 0; baseline = null;
+      },
       get triggered() { return triggered; },
       get sustainedMs() { return sustainedMs; },
       get peakLevel() { return peakLevel; },
       get lastLevel() { return lastLevel; },
       get threshold() { return threshold; },
+      get effectiveThreshold() { return effectiveThreshold(); },
+      get baseline() { return baseline; },
       get sustainMs() { return sustainMs; },
     };
   }
@@ -1041,6 +1086,12 @@
     const AC = root.AudioContext || root.webkitAudioContext;
     const ctx = new AC();
     if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+    if (ctx.state && ctx.state !== 'running') {
+      try { stream.getTracks().forEach(t => t.stop()); } catch {}
+      try { ctx.close(); } catch {}
+      throw Object.assign(new Error('MIC_OPEN_FAILED'),
+        { code: 'MIC_OPEN_FAILED', detail: 'AUDIO_CONTEXT_SUSPENDED' });
+    }
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(frameSize, 1, 1);
     const sink = ctx.createGain(); sink.gain.value = 0;
@@ -1116,6 +1167,14 @@
     const AC = root.AudioContext || root.webkitAudioContext;
     const ctx = new AC();
     if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+    if (ctx.state && ctx.state !== 'running') {
+      // A suspended context delivers no frames: capture would hang deaf
+      // while the UI claims to listen. Fail with a real code instead.
+      if (!transfer?.stream) { try { stream.getTracks().forEach(t => t.stop()); } catch {} }
+      try { ctx.close(); } catch {}
+      throw Object.assign(new Error('MIC_OPEN_FAILED'),
+        { code: 'MIC_OPEN_FAILED', detail: 'AUDIO_CONTEXT_SUSPENDED' });
+    }
     const src = ctx.createMediaStreamSource(stream);
     const analyser = typeof ctx.createAnalyser === 'function' ? ctx.createAnalyser() : null;
     let freqBuf = null;

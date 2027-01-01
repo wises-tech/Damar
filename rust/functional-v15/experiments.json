@@ -1,0 +1,2660 @@
+{
+  "previous": [
+    [
+      {
+        "cold": [
+          6,
+          94,
+          0,
+          180
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          72,
+          28,
+          0,
+          1098
+        ],
+        "seed": 95210643,
+        "transfer": [
+          75,
+          25,
+          0,
+          1018
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          1015,
+          1131
+        ],
+        "correct_cells": [
+          1015,
+          1131
+        ],
+        "expanded": [
+          10,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            75,
+            1,
+            0
+          ],
+          [
+            13,
+            11,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 95210643
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          259
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1108
+        ],
+        "seed": 41893371,
+        "transfer": [
+          64,
+          36,
+          0,
+          893
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          893,
+          1106
+        ],
+        "correct_cells": [
+          893,
+          1106
+        ],
+        "expanded": [
+          19,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            61,
+            1,
+            0
+          ],
+          [
+            23,
+            15,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 41893371
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          171
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          79,
+          21,
+          0,
+          1111
+        ],
+        "seed": 32701181,
+        "transfer": [
+          73,
+          27,
+          0,
+          949
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          951,
+          1123
+        ],
+        "correct_cells": [
+          951,
+          1123
+        ],
+        "expanded": [
+          16,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            72,
+            2,
+            0
+          ],
+          [
+            18,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 32701181
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          203
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          76,
+          24,
+          0,
+          1107
+        ],
+        "seed": 90534437,
+        "transfer": [
+          64,
+          36,
+          0,
+          862
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          865,
+          1158
+        ],
+        "correct_cells": [
+          865,
+          1158
+        ],
+        "expanded": [
+          24,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            63,
+            0,
+            0
+          ],
+          [
+            29,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 90534437
+      }
+    ],
+    [
+      {
+        "cold": [
+          4,
+          96,
+          0,
+          145
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          86,
+          14,
+          0,
+          1142
+        ],
+        "seed": 61105472,
+        "transfer": [
+          64,
+          36,
+          0,
+          876
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          876,
+          1132
+        ],
+        "correct_cells": [
+          876,
+          1132
+        ],
+        "expanded": [
+          19,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            65,
+            0,
+            0
+          ],
+          [
+            23,
+            12,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 61105472
+      }
+    ],
+    [
+      {
+        "cold": [
+          11,
+          89,
+          0,
+          143
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1154
+        ],
+        "seed": 23189265,
+        "transfer": [
+          72,
+          28,
+          0,
+          875
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          862,
+          1161
+        ],
+        "correct_cells": [
+          862,
+          1161
+        ],
+        "expanded": [
+          22,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            64,
+            0,
+            0
+          ],
+          [
+            24,
+            12,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 23189265
+      }
+    ],
+    [
+      {
+        "cold": [
+          7,
+          93,
+          0,
+          144
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          69,
+          31,
+          0,
+          1084
+        ],
+        "seed": 81494639,
+        "transfer": [
+          66,
+          34,
+          0,
+          863
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          865,
+          1144
+        ],
+        "correct_cells": [
+          865,
+          1144
+        ],
+        "expanded": [
+          23,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            65,
+            0,
+            0
+          ],
+          [
+            25,
+            10,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 81494639
+      }
+    ],
+    [
+      {
+        "cold": [
+          8,
+          92,
+          0,
+          149
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          68,
+          32,
+          0,
+          1112
+        ],
+        "seed": 12098631,
+        "transfer": [
+          59,
+          41,
+          0,
+          792
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          793,
+          1171
+        ],
+        "correct_cells": [
+          793,
+          1171
+        ],
+        "expanded": [
+          29,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            59,
+            1,
+            0
+          ],
+          [
+            35,
+            5,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 12098631
+      }
+    ],
+    [
+      {
+        "cold": [
+          9,
+          91,
+          0,
+          173
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          81,
+          19,
+          0,
+          1159
+        ],
+        "seed": 76921102,
+        "transfer": [
+          59,
+          41,
+          0,
+          795
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          796,
+          1173
+        ],
+        "correct_cells": [
+          796,
+          1173
+        ],
+        "expanded": [
+          30,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            60,
+            0,
+            0
+          ],
+          [
+            35,
+            5,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 76921102
+      }
+    ],
+    [
+      {
+        "cold": [
+          6,
+          94,
+          0,
+          92
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          76,
+          24,
+          0,
+          1121
+        ],
+        "seed": 37115228,
+        "transfer": [
+          71,
+          29,
+          0,
+          883
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          882,
+          1147
+        ],
+        "correct_cells": [
+          882,
+          1147
+        ],
+        "expanded": [
+          21,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            69,
+            0,
+            0
+          ],
+          [
+            23,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 37115228
+      }
+    ]
+  ],
+  "development": [
+    [
+      {
+        "cold": [
+          7,
+          93,
+          0,
+          138
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          74,
+          26,
+          0,
+          1138
+        ],
+        "seed": 18270469,
+        "transfer": [
+          66,
+          34,
+          0,
+          867
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          865,
+          1145
+        ],
+        "correct_cells": [
+          865,
+          1145
+        ],
+        "expanded": [
+          26,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            62,
+            2,
+            0
+          ],
+          [
+            29,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 18270469
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          200
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1123
+        ],
+        "seed": 64390125,
+        "transfer": [
+          68,
+          32,
+          0,
+          860
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          857,
+          1181
+        ],
+        "correct_cells": [
+          857,
+          1181
+        ],
+        "expanded": [
+          25,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            1,
+            0
+          ],
+          [
+            28,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 64390125
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          162
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          80,
+          20,
+          0,
+          1135
+        ],
+        "seed": 27853329,
+        "transfer": [
+          64,
+          36,
+          0,
+          832
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          832,
+          1120
+        ],
+        "correct_cells": [
+          832,
+          1120
+        ],
+        "expanded": [
+          22,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            62,
+            1,
+            0
+          ],
+          [
+            25,
+            12,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 27853329
+      }
+    ],
+    [
+      {
+        "cold": [
+          8,
+          92,
+          0,
+          157
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          74,
+          26,
+          0,
+          1116
+        ],
+        "seed": 97813451,
+        "transfer": [
+          68,
+          32,
+          0,
+          928
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          933,
+          1118
+        ],
+        "correct_cells": [
+          933,
+          1118
+        ],
+        "expanded": [
+          14,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            68,
+            1,
+            0
+          ],
+          [
+            19,
+            12,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 97813451
+      }
+    ],
+    [
+      {
+        "cold": [
+          9,
+          91,
+          0,
+          140
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1131
+        ],
+        "seed": 34759172,
+        "transfer": [
+          68,
+          32,
+          0,
+          870
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          870,
+          1195
+        ],
+        "correct_cells": [
+          870,
+          1195
+        ],
+        "expanded": [
+          26,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            0,
+            0
+          ],
+          [
+            28,
+            5,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 34759172
+      }
+    ],
+    [
+      {
+        "cold": [
+          7,
+          93,
+          0,
+          152
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          78,
+          22,
+          0,
+          1125
+        ],
+        "seed": 56621903,
+        "transfer": [
+          68,
+          32,
+          0,
+          894
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          894,
+          1117
+        ],
+        "correct_cells": [
+          894,
+          1117
+        ],
+        "expanded": [
+          20,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            66,
+            1,
+            0
+          ],
+          [
+            22,
+            11,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 56621903
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          178
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          66,
+          34,
+          0,
+          1065
+        ],
+        "seed": 50278416,
+        "transfer": [
+          76,
+          24,
+          0,
+          945
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          937,
+          1180
+        ],
+        "correct_cells": [
+          937,
+          1180
+        ],
+        "expanded": [
+          19,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            75,
+            0,
+            0
+          ],
+          [
+            21,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 50278416
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          142
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          73,
+          27,
+          0,
+          1078
+        ],
+        "seed": 81143278,
+        "transfer": [
+          67,
+          33,
+          0,
+          848
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          844,
+          1161
+        ],
+        "correct_cells": [
+          844,
+          1161
+        ],
+        "expanded": [
+          26,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            66,
+            0,
+            0
+          ],
+          [
+            28,
+            6,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 81143278
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          177
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          78,
+          22,
+          0,
+          1123
+        ],
+        "seed": 40328916,
+        "transfer": [
+          71,
+          29,
+          0,
+          873
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          861,
+          1150
+        ],
+        "correct_cells": [
+          861,
+          1150
+        ],
+        "expanded": [
+          24,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            62,
+            0,
+            0
+          ],
+          [
+            24,
+            14,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 40328916
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          152
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          72,
+          28,
+          0,
+          1098
+        ],
+        "seed": 95180441,
+        "transfer": [
+          74,
+          26,
+          0,
+          920
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          918,
+          1133
+        ],
+        "correct_cells": [
+          918,
+          1133
+        ],
+        "expanded": [
+          16,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            72,
+            1,
+            0
+          ],
+          [
+            18,
+            9,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 95180441
+      }
+    ]
+  ],
+  "fresh": [
+    [
+      {
+        "cold": [
+          14,
+          86,
+          0,
+          219
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          83,
+          17,
+          0,
+          1152
+        ],
+        "seed": 20133390,
+        "transfer": [
+          73,
+          27,
+          0,
+          938
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          934,
+          1163
+        ],
+        "correct_cells": [
+          934,
+          1163
+        ],
+        "expanded": [
+          17,
+          2,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            1,
+            0
+          ],
+          [
+            21,
+            11,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 20133390
+      }
+    ],
+    [
+      {
+        "cold": [
+          7,
+          93,
+          0,
+          135
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          81,
+          19,
+          0,
+          1156
+        ],
+        "seed": 48109971,
+        "transfer": [
+          70,
+          30,
+          0,
+          901
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          901,
+          1168
+        ],
+        "correct_cells": [
+          901,
+          1168
+        ],
+        "expanded": [
+          20,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            69,
+            1,
+            0
+          ],
+          [
+            25,
+            5,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 48109971
+      }
+    ],
+    [
+      {
+        "cold": [
+          12,
+          88,
+          0,
+          193
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          74,
+          26,
+          0,
+          1114
+        ],
+        "seed": 97633805,
+        "transfer": [
+          69,
+          31,
+          0,
+          909
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          910,
+          1136
+        ],
+        "correct_cells": [
+          910,
+          1136
+        ],
+        "expanded": [
+          21,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            65,
+            2,
+            0
+          ],
+          [
+            26,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 97633805
+      }
+    ],
+    [
+      {
+        "cold": [
+          8,
+          92,
+          0,
+          117
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1158
+        ],
+        "seed": 39022465,
+        "transfer": [
+          64,
+          36,
+          0,
+          799
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          801,
+          1160
+        ],
+        "correct_cells": [
+          801,
+          1160
+        ],
+        "expanded": [
+          28,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            64,
+            0,
+            0
+          ],
+          [
+            29,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 39022465
+      }
+    ],
+    [
+      {
+        "cold": [
+          15,
+          85,
+          0,
+          231
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          65,
+          35,
+          0,
+          1091
+        ],
+        "seed": 51893137,
+        "transfer": [
+          75,
+          25,
+          0,
+          951
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          943,
+          1104
+        ],
+        "correct_cells": [
+          943,
+          1104
+        ],
+        "expanded": [
+          13,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            0,
+            0
+          ],
+          [
+            17,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 51893137
+      }
+    ],
+    [
+      {
+        "cold": [
+          11,
+          89,
+          0,
+          164
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          81,
+          19,
+          0,
+          1145
+        ],
+        "seed": 23036691,
+        "transfer": [
+          67,
+          33,
+          0,
+          858
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          856,
+          1132
+        ],
+        "correct_cells": [
+          856,
+          1132
+        ],
+        "expanded": [
+          25,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            64,
+            2,
+            0
+          ],
+          [
+            25,
+            9,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 23036691
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          173
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          71,
+          29,
+          0,
+          1120
+        ],
+        "seed": 78052080,
+        "transfer": [
+          73,
+          27,
+          0,
+          962
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          965,
+          1181
+        ],
+        "correct_cells": [
+          965,
+          1181
+        ],
+        "expanded": [
+          15,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            76,
+            0,
+            0
+          ],
+          [
+            18,
+            6,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 78052080
+      }
+    ],
+    [
+      {
+        "cold": [
+          11,
+          89,
+          0,
+          174
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          74,
+          26,
+          0,
+          1120
+        ],
+        "seed": 45073392,
+        "transfer": [
+          63,
+          37,
+          0,
+          817
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          819,
+          1102
+        ],
+        "correct_cells": [
+          819,
+          1102
+        ],
+        "expanded": [
+          24,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            61,
+            1,
+            0
+          ],
+          [
+            29,
+            9,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 45073392
+      }
+    ],
+    [
+      {
+        "cold": [
+          6,
+          94,
+          0,
+          159
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          64,
+          36,
+          0,
+          1083
+        ],
+        "seed": 90114631,
+        "transfer": [
+          55,
+          45,
+          0,
+          768
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          772,
+          1146
+        ],
+        "correct_cells": [
+          772,
+          1146
+        ],
+        "expanded": [
+          29,
+          2,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            57,
+            1,
+            0
+          ],
+          [
+            34,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 90114631
+      }
+    ],
+    [
+      {
+        "cold": [
+          12,
+          88,
+          0,
+          184
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          76,
+          24,
+          0,
+          1140
+        ],
+        "seed": 80987806,
+        "transfer": [
+          73,
+          27,
+          0,
+          938
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          938,
+          1169
+        ],
+        "correct_cells": [
+          938,
+          1169
+        ],
+        "expanded": [
+          19,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            70,
+            0,
+            0
+          ],
+          [
+            21,
+            9,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 80987806
+      }
+    ]
+  ],
+  "varied": [
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          160
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          76,
+          24,
+          0,
+          1124
+        ],
+        "seed": 75521308,
+        "transfer": [
+          64,
+          36,
+          0,
+          851
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          852,
+          1145
+        ],
+        "correct_cells": [
+          852,
+          1145
+        ],
+        "expanded": [
+          24,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            63,
+            0,
+            0
+          ],
+          [
+            27,
+            10,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 75521308
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          208
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          84,
+          16,
+          0,
+          1180
+        ],
+        "seed": 86110245,
+        "transfer": [
+          70,
+          30,
+          0,
+          914
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          909,
+          1149
+        ],
+        "correct_cells": [
+          909,
+          1149
+        ],
+        "expanded": [
+          19,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            73,
+            0,
+            0
+          ],
+          [
+            20,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 86110245
+      }
+    ],
+    [
+      {
+        "cold": [
+          12,
+          88,
+          0,
+          248
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          75,
+          25,
+          0,
+          1130
+        ],
+        "seed": 87053234,
+        "transfer": [
+          64,
+          36,
+          0,
+          894
+        ],
+        "unique_chains": 99
+      },
+      {
+        "answered": [
+          897,
+          1158
+        ],
+        "correct_cells": [
+          897,
+          1158
+        ],
+        "expanded": [
+          21,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            65,
+            1,
+            0
+          ],
+          [
+            27,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 87053234
+      }
+    ],
+    [
+      {
+        "cold": [
+          11,
+          89,
+          0,
+          196
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          75,
+          25,
+          0,
+          1123
+        ],
+        "seed": 31784952,
+        "transfer": [
+          65,
+          35,
+          0,
+          855
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          856,
+          1148
+        ],
+        "correct_cells": [
+          856,
+          1148
+        ],
+        "expanded": [
+          25,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            66,
+            1,
+            0
+          ],
+          [
+            27,
+            6,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 31784952
+      }
+    ],
+    [
+      {
+        "cold": [
+          15,
+          85,
+          0,
+          213
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          78,
+          22,
+          0,
+          1145
+        ],
+        "seed": 83214591,
+        "transfer": [
+          70,
+          30,
+          0,
+          873
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          865,
+          1139
+        ],
+        "correct_cells": [
+          865,
+          1139
+        ],
+        "expanded": [
+          20,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            65,
+            0,
+            0
+          ],
+          [
+            22,
+            13,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 83214591
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          164
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          84,
+          16,
+          0,
+          1173
+        ],
+        "seed": 49137609,
+        "transfer": [
+          75,
+          25,
+          0,
+          944
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          939,
+          1134
+        ],
+        "correct_cells": [
+          939,
+          1134
+        ],
+        "expanded": [
+          16,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            73,
+            0,
+            0
+          ],
+          [
+            17,
+            10,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 49137609
+      }
+    ],
+    [
+      {
+        "cold": [
+          10,
+          90,
+          0,
+          195
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          74,
+          26,
+          0,
+          1132
+        ],
+        "seed": 14358812,
+        "transfer": [
+          69,
+          31,
+          0,
+          914
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          915,
+          1123
+        ],
+        "correct_cells": [
+          915,
+          1123
+        ],
+        "expanded": [
+          18,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            70,
+            0,
+            0
+          ],
+          [
+            20,
+            10,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 14358812
+      }
+    ],
+    [
+      {
+        "cold": [
+          11,
+          89,
+          0,
+          182
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          81,
+          19,
+          0,
+          1117
+        ],
+        "seed": 12793821,
+        "transfer": [
+          72,
+          28,
+          0,
+          914
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          907,
+          1164
+        ],
+        "correct_cells": [
+          907,
+          1164
+        ],
+        "expanded": [
+          22,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            0,
+            0
+          ],
+          [
+            23,
+            10,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 12793821
+      }
+    ],
+    [
+      {
+        "cold": [
+          13,
+          87,
+          0,
+          232
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          77,
+          23,
+          0,
+          1123
+        ],
+        "seed": 73842166,
+        "transfer": [
+          66,
+          34,
+          0,
+          901
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          901,
+          1143
+        ],
+        "correct_cells": [
+          901,
+          1143
+        ],
+        "expanded": [
+          19,
+          1,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            67,
+            2,
+            0
+          ],
+          [
+            22,
+            9,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 73842166
+      }
+    ],
+    [
+      {
+        "cold": [
+          6,
+          94,
+          0,
+          125
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          69,
+          31,
+          0,
+          1086
+        ],
+        "seed": 67180213,
+        "transfer": [
+          68,
+          32,
+          0,
+          880
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          878,
+          1117
+        ],
+        "correct_cells": [
+          878,
+          1117
+        ],
+        "expanded": [
+          18,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            66,
+            1,
+            0
+          ],
+          [
+            20,
+            13,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 67180213
+      }
+    ]
+  ],
+  "shift": [
+    [
+      {
+        "cold": [
+          0,
+          0,
+          100,
+          0
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          84,
+          16,
+          0,
+          1150
+        ],
+        "seed": 90267184,
+        "transfer": [
+          0,
+          0,
+          100,
+          0
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          1200,
+          1200
+        ],
+        "correct_cells": [
+          0,
+          1200
+        ],
+        "expanded": [
+          0,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            100,
+            0,
+            0
+          ]
+        ],
+        "seed": 90267184
+      }
+    ]
+  ],
+  "unavailable": [
+    [
+      {
+        "cold": [
+          0,
+          100,
+          0,
+          0
+        ],
+        "columns": [
+          "all12",
+          "abstained",
+          "any_wrong",
+          "correct_cells"
+        ],
+        "donor": [
+          84,
+          16,
+          0,
+          1150
+        ],
+        "seed": 90267184,
+        "transfer": [
+          0,
+          100,
+          0,
+          0
+        ],
+        "unique_chains": 100
+      },
+      {
+        "answered": [
+          0,
+          0
+        ],
+        "correct_cells": [
+          0,
+          0
+        ],
+        "expanded": [
+          0,
+          0,
+          0
+        ],
+        "frozen_to_adaptive": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            100,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "seed": 90267184
+      }
+    ]
+  ]
+}

@@ -232,6 +232,38 @@ def run_job_fallback(kernel32, job, command, mode_file, reason):
     return code.value if code.value != 125 else 124
 
 
+def pin_writer_directory(kernel, root, directory):
+    """Hold non-inheritable handles without FILE_SHARE_DELETE until the writer exits."""
+    root, directory = os.path.abspath(root), os.path.abspath(directory)
+    try:
+        if os.path.normcase(os.path.commonpath([root, directory])) != os.path.normcase(root):
+            return "OUTSIDE_WORKSPACE"
+    except ValueError:
+        return "PATH_INVALID"
+    open_dir = kernel.CreateFileW
+    open_dir.restype = w.HANDLE
+    open_dir.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+    info = kernel.GetFileInformationByHandleEx
+    info.argtypes = [w.HANDLE, w.INT, w.LPVOID, w.DWORD]
+    current = root
+    for part in [""] + os.path.relpath(directory, root).split(os.sep):
+        if part == ".":
+            continue
+        if part:
+            current = os.path.join(current, part)
+        # READ_ATTRIBUTES, share read/write only, OPEN_EXISTING, BACKUP_SEMANTICS
+        # and OPEN_REPARSE_POINT. The one-shot wrapper owns the handles until exit.
+        handle = open_dir(current, 0x80, 3, None, 3, 0x02200000, None)
+        if handle == w.HANDLE(-1).value:
+            return "FS_DIRECTORY_LOCK_FAILED"
+        tag = (w.DWORD * 2)()
+        if not info(handle, 9, ctypes.byref(tag), ctypes.sizeof(tag)):
+            return "FS_DIRECTORY_INFO_FAILED"
+        if tag[0] & 0x400 or not tag[0] & 0x10:
+            return "REPARSE_OR_NOT_DIRECTORY"
+    return None
+
+
 def main() -> int:
     parsed = parse(sys.argv[1:])
     if not parsed:
@@ -240,6 +272,13 @@ def main() -> int:
     if os.environ.get("DAMAR_SANDBOX_REQUIRE_APPCONTAINER") == "1":
         allow_job_fallback = False
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    writer_dir = os.environ.pop("DAMAR_WRITER_DIRECTORY", None)
+    if writer_dir:
+        reason = pin_writer_directory(kernel32, workspace, writer_dir)
+        if reason:
+            sys.stdin.buffer.read(1048577)
+            print(json.dumps({"ok": False, "error": reason}))
+            return 1
     userenv = ctypes.WinDLL("userenv", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 

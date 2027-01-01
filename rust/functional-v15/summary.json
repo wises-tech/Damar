@@ -1,0 +1,436 @@
+{
+  "scope": "local experiment on worktree above 2b4770b1",
+  "build": "293f9276a7090a6f63db34a462a3b3bc3430808c230d5c9e564916f08afadd59",
+  "core_test_sha256": "ff2fd6d59372478f54eefa7bcbe68d5e0c9e6f9f67caa8d8beabbafc742b1abe",
+  "files": {
+    "continuity.rs": "2033936e4724f9dacaf7c6e3beb5e980f7a152c2d04ee4cdec4fff2ea1565c82",
+    "strategy.rs": "4177d003be68949dcaf77d54f25b22477f9d18efddc9a4cfc70584e94467eced",
+    "repair.rs": "022cceb011f43941d02ea87dc9586bad58cfc7813a2e5ed52b0a8f653d634107",
+    "validation.rs": "36b1842e59b4c9df87ecc7e52c7cdaf2c445b8237473a74f5ada78c62a6f12d4",
+    "synthesis.rs": "d71053449ceedab5d33409909af35b72a6b60b502322779f0da8107719fbd26d"
+  },
+  "runners": {
+    "adaptive15": "1a08de07225abdf1a13f4ba9004b917f6a3c5fc0e5340df7a2fa24d5b45f66e9",
+    "stress15": "7f7a012abff1f1cecb9f33f79baa32b3a3f0f7ff8b9f08eca6452e6bb4c834e2",
+    "controladaptive15": "917b4274530eec00c8ddc949351435d920601904e0d62a6e0c05a6d22f06cc77",
+    "controlstress15": "774e20f9ec45733ea95aeea20dfbc51c18f35305ad3d47a08b8013bddefc4018"
+  },
+  "tests": {
+    "stream": "test result: ok. 27 passed; 0 failed; 2 ignored; 0 measured; 464 filtered out; finished in 13.31s",
+    "release-core": "test result: ok. 474 passed; 0 failed; 19 ignored; 0 measured; 0 filtered out; finished in 85.15s",
+    "idle-stream": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 120.30s",
+    "compiled-95210643": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 68.05s",
+    "compiled-20133390": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 61.96s"
+  },
+  "axes": "paired rows frozen, columns updating. Order complete, incomplete without wrong, any wrong. All tests synthetic unless specified.",
+  "results": {
+    "previous": {
+      "cases": 1000,
+      "paired": [
+        [
+          653,
+          5,
+          0
+        ],
+        [
+          248,
+          94,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 658,
+        "incomplete": 342,
+        "any_wrong": 0,
+        "correct_cells": 8798,
+        "wrong_cells": 0,
+        "withheld": 3202
+      },
+      "adaptive": {
+        "complete": 901,
+        "incomplete": 99,
+        "any_wrong": 0,
+        "correct_cells": 11446,
+        "wrong_cells": 0,
+        "withheld": 554
+      },
+      "expanded": [
+        213,
+        4,
+        0
+      ],
+      "no_retry": {
+        "complete": 688,
+        "incomplete": 312,
+        "any_wrong": 0,
+        "correct_cells": 8846,
+        "wrong_cells": 0,
+        "withheld": 3154
+      }
+    },
+    "development": {
+      "cases": 1000,
+      "paired": [
+        [
+          667,
+          7,
+          0
+        ],
+        [
+          242,
+          84,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 674,
+        "incomplete": 326,
+        "any_wrong": 0,
+        "correct_cells": 8811,
+        "wrong_cells": 0,
+        "withheld": 3189
+      },
+      "adaptive": {
+        "complete": 909,
+        "incomplete": 91,
+        "any_wrong": 0,
+        "correct_cells": 11500,
+        "wrong_cells": 0,
+        "withheld": 500
+      },
+      "expanded": [
+        218,
+        4,
+        0
+      ],
+      "no_retry": {
+        "complete": 691,
+        "incomplete": 309,
+        "any_wrong": 0,
+        "correct_cells": 8840,
+        "wrong_cells": 0,
+        "withheld": 3160
+      }
+    },
+    "fresh": {
+      "cases": 1000,
+      "paired": [
+        [
+          660,
+          8,
+          0
+        ],
+        [
+          245,
+          87,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 668,
+        "incomplete": 332,
+        "any_wrong": 0,
+        "correct_cells": 8839,
+        "wrong_cells": 0,
+        "withheld": 3161
+      },
+      "adaptive": {
+        "complete": 905,
+        "incomplete": 95,
+        "any_wrong": 0,
+        "correct_cells": 11461,
+        "wrong_cells": 0,
+        "withheld": 539
+      },
+      "expanded": [
+        211,
+        7,
+        0
+      ],
+      "no_retry": {
+        "complete": 694,
+        "incomplete": 306,
+        "any_wrong": 0,
+        "correct_cells": 8863,
+        "wrong_cells": 0,
+        "withheld": 3137
+      }
+    },
+    "varied": {
+      "cases": 1000,
+      "paired": [
+        [
+          675,
+          5,
+          0
+        ],
+        [
+          225,
+          95,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 680,
+        "incomplete": 320,
+        "any_wrong": 0,
+        "correct_cells": 8919,
+        "wrong_cells": 0,
+        "withheld": 3081
+      },
+      "adaptive": {
+        "complete": 900,
+        "incomplete": 100,
+        "any_wrong": 0,
+        "correct_cells": 11420,
+        "wrong_cells": 0,
+        "withheld": 580
+      },
+      "expanded": [
+        202,
+        4,
+        0
+      ],
+      "no_retry": {
+        "complete": 698,
+        "incomplete": 302,
+        "any_wrong": 0,
+        "correct_cells": 8964,
+        "wrong_cells": 0,
+        "withheld": 3036
+      }
+    },
+    "shift": {
+      "cases": 100,
+      "paired": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          100,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 0,
+        "incomplete": 0,
+        "any_wrong": 100,
+        "correct_cells": 0,
+        "wrong_cells": 1200,
+        "withheld": 0
+      },
+      "adaptive": {
+        "complete": 100,
+        "incomplete": 0,
+        "any_wrong": 0,
+        "correct_cells": 1200,
+        "wrong_cells": 0,
+        "withheld": 0
+      },
+      "expanded": [
+        0,
+        0,
+        0
+      ]
+    },
+    "unavailable": {
+      "cases": 100,
+      "paired": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          100,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 0,
+        "incomplete": 100,
+        "any_wrong": 0,
+        "correct_cells": 0,
+        "wrong_cells": 0,
+        "withheld": 1200
+      },
+      "adaptive": {
+        "complete": 0,
+        "incomplete": 100,
+        "any_wrong": 0,
+        "correct_cells": 0,
+        "wrong_cells": 0,
+        "withheld": 1200
+      },
+      "expanded": [
+        0,
+        0,
+        0
+      ]
+    },
+    "four_suites": {
+      "cases": 4000,
+      "paired": [
+        [
+          2655,
+          25,
+          0
+        ],
+        [
+          960,
+          360,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 2680,
+        "incomplete": 1320,
+        "any_wrong": 0,
+        "correct_cells": 35367,
+        "wrong_cells": 0,
+        "withheld": 12633
+      },
+      "adaptive": {
+        "complete": 3615,
+        "incomplete": 385,
+        "any_wrong": 0,
+        "correct_cells": 45827,
+        "wrong_cells": 0,
+        "withheld": 2173
+      },
+      "expanded": [
+        844,
+        19,
+        0
+      ]
+    },
+    "preliminary": {
+      "cases": 2000,
+      "paired": [
+        [
+          1423,
+          19,
+          0
+        ],
+        [
+          455,
+          52,
+          7
+        ],
+        [
+          2,
+          4,
+          38
+        ]
+      ],
+      "frozen": {
+        "complete": 1442,
+        "incomplete": 514,
+        "any_wrong": 44,
+        "correct_cells": 17773,
+        "wrong_cells": 59,
+        "withheld": 6168
+      },
+      "adaptive": {
+        "complete": 1880,
+        "incomplete": 75,
+        "any_wrong": 45,
+        "correct_cells": 23042,
+        "wrong_cells": 58,
+        "withheld": 900
+      },
+      "expanded": [
+        432,
+        0,
+        7
+      ]
+    },
+    "no_retry": {
+      "cases": 4000,
+      "paired": [
+        [
+          2654,
+          26,
+          0
+        ],
+        [
+          117,
+          1203,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "frozen": {
+        "complete": 2680,
+        "incomplete": 1320,
+        "any_wrong": 0,
+        "correct_cells": 35367,
+        "wrong_cells": 0,
+        "withheld": 12633
+      },
+      "adaptive": {
+        "complete": 2771,
+        "incomplete": 1229,
+        "any_wrong": 0,
+        "correct_cells": 35513,
+        "wrong_cells": 0,
+        "withheld": 12487
+      },
+      "expanded": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "functional": {
+    "local": 22,
+    "extended": 46,
+    "independent": 0,
+    "human_percentage": null
+  },
+  "soak_72h": "deferred"
+}

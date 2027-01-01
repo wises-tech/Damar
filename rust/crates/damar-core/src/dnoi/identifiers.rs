@@ -6,14 +6,54 @@ enum Case {
     Keep,
     Lower,
     Upper,
+    // Shape only. The width is inferred from the observed output boundary.
+    Slice { suffix: bool, width: u8, casing: u8 },
 }
 impl Case {
-    fn apply(self, s: &str) -> String {
-        match self {
+    fn apply(self, s: &str) -> Option<String> {
+        Some(match self {
             Self::Keep => s.into(),
             Self::Lower => s.to_lowercase(),
             Self::Upper => s.to_uppercase(),
+            Self::Slice {
+                suffix,
+                width,
+                casing,
+            } => {
+                let n = width as usize;
+                let count = s.chars().count();
+                if n == 0 || n >= count {
+                    return None;
+                }
+                let part: String = s
+                    .chars()
+                    .skip(if suffix { count - n } else { 0 })
+                    .take(n)
+                    .collect();
+                match casing {
+                    0 => part,
+                    1 => part.to_lowercase(),
+                    2 => part.to_uppercase(),
+                    _ => return None,
+                }
+            }
+        })
+    }
+    fn infer(input: &str, expected: &str) -> Vec<Self> {
+        let mut forms = vec![Self::Keep, Self::Lower, Self::Upper];
+        if let Ok(width) = u8::try_from(expected.chars().count()) {
+            for suffix in [false, true] {
+                for casing in 0..3 {
+                    forms.push(Self::Slice {
+                        suffix,
+                        width,
+                        casing,
+                    });
+                }
+            }
         }
+        forms.retain(|f| f.apply(input).as_deref() == Some(expected));
+        forms
     }
 }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,8 +62,8 @@ type Record = [Option<String>; 3];
 const SEPARATORS: [&str; 6] = ["-", "_", ".", "/", " ", ""];
 impl Pattern {
     fn run(self, r: &Record, a: usize, b: usize) -> Option<String> {
-        let left = self.0.apply(r[a].as_deref()?);
-        let right = self.2.apply(r[b].as_deref()?);
+        let left = self.0.apply(r[a].as_deref()?)?;
+        let right = self.2.apply(r[b].as_deref()?)?;
         Some(format!("{left}{}{right}", SEPARATORS.get(self.1 as usize)?))
     }
 }
@@ -104,15 +144,34 @@ pub(super) fn process(
         if examples.len() < 12 {
             return None;
         }
-        let cases = [Case::Keep, Case::Upper, Case::Lower];
+        // Enumerate cuts from one row, then require every other row to
+        // reproduce the shape. No table-specific literal is a legal operand.
+        let sample = &examples[0];
         for y in 0..3 {
+            let label = sample[y].as_deref()?;
             for (a, b) in bindings(y) {
-                for x in cases {
-                    for z in cases {
-                        for sep in 0..SEPARATORS.len() {
-                            let p = Pattern(x, sep as u8, z);
-                            if matches(p, y, a, b) {
-                                learned.insert(p);
+                for (cut, _) in label.char_indices().skip(1) {
+                    let (left, tail) = label.split_at(cut);
+                    let first = Case::infer(sample[a].as_deref()?, left);
+                    if first.is_empty() {
+                        continue;
+                    }
+                    for (sep, delimiter) in SEPARATORS.iter().enumerate() {
+                        let Some(right) = tail.strip_prefix(delimiter) else {
+                            continue;
+                        };
+                        if right.is_empty() {
+                            continue;
+                        }
+                        for z in Case::infer(sample[b].as_deref()?, right) {
+                            for &x in &first {
+                                let p = Pattern(x, sep as u8, z);
+                                if matches(p, y, a, b) {
+                                    learned.insert(p);
+                                }
+                                if learned.len() > 64 {
+                                    return None;
+                                }
                             }
                         }
                     }

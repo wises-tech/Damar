@@ -1,0 +1,307 @@
+{
+  "assertions": {
+    "100_baseline_tasks": true,
+    "100_transfer_tasks": true,
+    "all_feedback_accepted": true,
+    "baseline_all_in_top3": true,
+    "code_and_rules_unchanged": true,
+    "feedback_rank_only": true,
+    "learned_same_tasks_recalled": true,
+    "no_false_recall": true,
+    "retention_original": true,
+    "retention_transfer": true,
+    "transfer_gain_measured": true
+  },
+  "binary": {
+    "path": "rust/target/v13/damar.exe",
+    "sha256": "ac2794b46a3267b2e294ecb6622094fee0ad1e4f50efc1d6e73f7bc98d76c374"
+  },
+  "config": {
+    "baseline_shapes": [
+      [
+        3,
+        3
+      ],
+      [
+        4,
+        3
+      ],
+      [
+        5,
+        4
+      ],
+      [
+        4,
+        4
+      ]
+    ],
+    "count": 100,
+    "delay_seconds": 5.0,
+    "feedback_kind": "rank_only",
+    "label_grid_supplied_as_feedback": false,
+    "live_core_touched": false,
+    "network": false,
+    "seed": 613573,
+    "transfer_seed": 911021,
+    "transfer_shapes": [
+      [
+        3,
+        5
+      ],
+      [
+        5,
+        3
+      ],
+      [
+        5,
+        5
+      ],
+      [
+        6,
+        4
+      ]
+    ]
+  },
+  "controls": {
+    "altered_probes": 20,
+    "false_recall": 0
+  },
+  "frozen": {
+    "after": {
+      "benchmark_script": "e46b197ad3aa99f4d9a709e5b69288110c1cf8e6818451a20ac8e10e50bd0b30",
+      "binary": "ac2794b46a3267b2e294ecb6622094fee0ad1e4f50efc1d6e73f7bc98d76c374",
+      "rust/crates/damar-core/src/continual/grid_memory.rs": "b8f709acf4d1860eb115105d5f40af1d50ecb57af0689eba17f4201bff1c73e4",
+      "rust/crates/damar-core/src/continual/induction.rs": "58d83de1ba3b268a21f300599c59f1c30357b38a547db74ad2ff3a6387d6cab7",
+      "scripts/simbion/check_grid_memory.py": "ae5c92bef549796043ce7250821719e3c392b03f69390e71524cf368b01ca34f",
+      "tasks": "a85213e688f86d1f04fa34d7b039e651ac2f059d400a5677faf0494071539462",
+      "transfer_tasks": "ad8be51a0cfc8c25c99a00aed562f0fc523906ad17b4eafa37c442a2677e8d63"
+    },
+    "before": {
+      "benchmark_script": "e46b197ad3aa99f4d9a709e5b69288110c1cf8e6818451a20ac8e10e50bd0b30",
+      "binary": "ac2794b46a3267b2e294ecb6622094fee0ad1e4f50efc1d6e73f7bc98d76c374",
+      "rust/crates/damar-core/src/continual/grid_memory.rs": "b8f709acf4d1860eb115105d5f40af1d50ecb57af0689eba17f4201bff1c73e4",
+      "rust/crates/damar-core/src/continual/induction.rs": "58d83de1ba3b268a21f300599c59f1c30357b38a547db74ad2ff3a6387d6cab7",
+      "scripts/simbion/check_grid_memory.py": "ae5c92bef549796043ce7250821719e3c392b03f69390e71524cf368b01ca34f",
+      "tasks": "a85213e688f86d1f04fa34d7b039e651ac2f059d400a5677faf0494071539462",
+      "transfer_tasks": "ad8be51a0cfc8c25c99a00aed562f0fc523906ad17b4eafa37c442a2677e8d63"
+    },
+    "code_unchanged": true,
+    "rules_modified": false,
+    "tasks_sha256": "a85213e688f86d1f04fa34d7b039e651ac2f059d400a5677faf0494071539462",
+    "transfer_tasks_sha256": "ad8be51a0cfc8c25c99a00aed562f0fc523906ad17b4eafa37c442a2677e8d63"
+  },
+  "not_claimed": [
+    "ARC-AGI hidden-set score",
+    "human comparison",
+    "subjective experience",
+    "real desktop application cross-app work"
+  ],
+  "pass": true,
+  "round1_baseline": {
+    "cases": 100,
+    "duration_ms": 2849,
+    "families": {
+      "reflection_vs_palette-3x3": {
+        "cases": 25,
+        "first": 0,
+        "recalled": 0,
+        "top3": 25
+      },
+      "reflection_vs_palette-4x3": {
+        "cases": 25,
+        "first": 0,
+        "recalled": 0,
+        "top3": 25
+      },
+      "reflection_vs_palette-4x4": {
+        "cases": 25,
+        "first": 0,
+        "recalled": 0,
+        "top3": 25
+      },
+      "reflection_vs_palette-5x4": {
+        "cases": 25,
+        "first": 0,
+        "recalled": 0,
+        "top3": 25
+      }
+    },
+    "first": 0,
+    "recalled": 0,
+    "top3": 100
+  },
+  "round2_learn_from_errors": {
+    "accepted": 100,
+    "cases": 100,
+    "duration_ms": 883,
+    "families": {
+      "reflection_vs_palette-3x3": {
+        "cases": 25,
+        "first": 25,
+        "recalled": 25,
+        "top3": 25
+      },
+      "reflection_vs_palette-4x3": {
+        "cases": 25,
+        "first": 25,
+        "recalled": 25,
+        "top3": 25
+      },
+      "reflection_vs_palette-4x4": {
+        "cases": 25,
+        "first": 25,
+        "recalled": 25,
+        "top3": 25
+      },
+      "reflection_vs_palette-5x4": {
+        "cases": 25,
+        "first": 25,
+        "recalled": 25,
+        "top3": 25
+      }
+    },
+    "feedback_sent": 100,
+    "first": 100,
+    "recalled": 100,
+    "tasks_without_candidate": [],
+    "top3": 100
+  },
+  "round3_transfer": {
+    "cold": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x5": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x3": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x5": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-6x4": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        }
+      },
+      "first": 0,
+      "recalled": 0,
+      "top3": 100
+    },
+    "duration_ms": 6423,
+    "gain_first": 100,
+    "gain_top3": 0,
+    "warm": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x3": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-6x4": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        }
+      },
+      "first": 100,
+      "recalled": 0,
+      "top3": 100
+    }
+  },
+  "round4_retention": {
+    "baseline_set": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x3": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 25,
+          "top3": 25
+        },
+        "reflection_vs_palette-4x3": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 25,
+          "top3": 25
+        },
+        "reflection_vs_palette-4x4": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 25,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x4": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 25,
+          "top3": 25
+        }
+      },
+      "first": 100,
+      "recalled": 100,
+      "top3": 100
+    },
+    "delay_seconds": 5.0,
+    "transfer_set": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x3": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-6x4": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        }
+      },
+      "first": 100,
+      "recalled": 0,
+      "top3": 100
+    }
+  },
+  "schema": "damar.v11_8.unseen_benchmark.v1",
+  "scope": "synthetic_unseen_grid_induction"
+}

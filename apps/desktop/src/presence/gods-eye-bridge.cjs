@@ -321,6 +321,20 @@ function loadIdCamerasPack() {
   }
 }
 
+// URL siaran katalog hanya diteruskan bila benar playlist HLS https
+// publik (atau relay DJKA lokal bridge sendiri). Halaman pemutar HTML
+// dan baris direktori tanpa url tidak boleh menyamar sebagai feed.
+function playableCctvUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.length > 600) return '';
+  let u;
+  try { u = new URL(rawUrl); } catch { return ''; }
+  if (u.username || u.password || !/\.m3u8$/i.test(u.pathname)) return '';
+  if (u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port === '5199'
+    && /^\/damar-relay\/djka\/[a-z0-9-]+\/[A-Za-z0-9._-]+$/.test(u.pathname)) return u.href;
+  if (u.protocol !== 'https:' || !cctvHlsHostAllowed(u.hostname)) return '';
+  return u.href;
+}
+
 function normalizeIdCameraSource(item) {
   const name = String(item.name || item.id || '').trim();
   const upperCode = name.toUpperCase();
@@ -350,7 +364,16 @@ function normalizeIdCameraSource(item) {
     hasSnapshot: Boolean(item.snapshotUrl),
     sourceKind: String(item.sourceKind || (item.url ? 'configured' : 'fallback')),
     sourceUrl: String(item.sourceUrl || ''),
-    browserMediaUrl: '',
+    url: playableCctvUrl(item.url),
+    browserMediaUrl: (() => {
+      const playable = playableCctvUrl(item.url);
+      if (!playable) return '';
+      // Relay lokal sudah satu origin dengan bridge; feed resmi lain
+      // lewat proxy HLS lokal supaya throttle per koneksi teratasi.
+      return playable.startsWith('http://127.0.0.1:5199/')
+        ? new URL(playable).pathname
+        : '/api/cctv/hls?u=' + encodeURIComponent(playable);
+    })(),
     accuracyM: Number.isFinite(Number(item.accuracyM)) ? Number(item.accuracyM) : null,
     positionSource: String(item.positionSource || ''),
     poseSource: item.poseSource,
@@ -376,7 +399,11 @@ function enrichCctvSourcesPayload(payload, packItems = null) {
   }
   for (const raw of fullPack) {
     if (!raw || !raw.id || seenIds.has(raw.id)) continue;
-    if (!Number.isFinite(Number(raw.lat)) || !Number.isFinite(Number(raw.lon))) continue;
+    // Number(null) === 0: koordinat hilang tidak boleh jadi titik 0,0.
+    if (raw.lat == null || raw.lon == null || raw.lat === '' || raw.lon === '') continue;
+    const rawLat = Number(raw.lat), rawLon = Number(raw.lon);
+    if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)
+      || rawLat < -90 || rawLat > 90 || rawLon < -180 || rawLon > 180) continue;
     seenIds.add(raw.id);
     mergedSources.push(normalizeIdCameraSource(raw));
   }
@@ -4392,7 +4419,7 @@ async function executeDamarUi(action){
  window.__damarUiExecuting=window.__damarUiExecuting||{};window.__damarUiExecuting[action.id]=Date.now();
  var operation=String(action.operation||'state').toLowerCase(); uiStage(action,'execute:'+operation);
  var oldCctv=document.getElementById('damar-cctv-panel');
- if(oldCctv&&(operation==='location'||operation==='cctv')){try{if(oldCctv._hls)oldCctv._hls.destroy();var ov=oldCctv.querySelector('video');if(ov){ov.pause();ov.removeAttribute('src');ov.load();}}catch(e){}oldCctv.remove();}
+ if(oldCctv&&(operation==='location'||operation==='cctv')){try{if(oldCctv._stallTimer)clearInterval(oldCctv._stallTimer);if(oldCctv._hls)oldCctv._hls.destroy();var ov=oldCctv.querySelector('video');if(ov){ov.pause();ov.removeAttribute('src');ov.load();}}catch(e){}oldCctv.remove();}
  var target=String(action.target||''),value=String(action.value||'');
  var before=uiState({operation:operation});
  try{
@@ -4432,28 +4459,30 @@ async function executeDamarUi(action){
           var rawCams = (mata.cameras && mata.cameras.length) ? mata.cameras
             : (mata.camera ? [mata.camera] : []);
           rawCams.forEach(function (c) {
-            if (!c) return;
+            if (!c || !c.url || !/\\.m3u8(\\?|$)/i.test(String(c.url))) return;
             var key = String(c.id || c.url || c.name || '');
             if (seenCam[key]) return;
             seenCam[key] = 1;
             candidates.push(c);
           });
+          var totalDeadline = Date.now() + 90000;
           if (!candidates.length) return uiAck(action, false, uiState({operation:operation,before:before,cctv:'none',place:place}), 'CCTV_NONE_NEARBY');
           var nearestCam = candidates[0];
-          // Probe BANDWIDTH playlist tiap kandidat resmi terdekat, lalu
-          // coba rendition paling ringan dulu: di jaringan lambat kamera
+          // Probe BANDWIDTH playlist kandidat resmi terdekat (probe=1:
+          // tanpa prefetch segmen), lalu coba yang bandwidth-nya paling
+          // ringan di atas ambang wajar dulu: di jaringan lambat kamera
           // 1080p 4,5 Mbps tidak akan pernah mengejar jendela live,
           // sedangkan kamera 640x480 sekitar 0,6 Mbps berpeluang playing.
           // Urutan jarak tetap dicatat di ack attempts dan panel selalu
           // menyebut jarak asli kamera yang tampil.
           try {
-            await Promise.all(candidates.slice(0, 8).map(async function (c) {
+            await Promise.all(candidates.slice(0, 4).map(async function (c) {
               c._bw = null;
               if (!c.url) return;
               try {
                 var ctl = ('AbortController' in window) ? new AbortController() : null;
                 var tm = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
-                var resp = await fetch('http://127.0.0.1:5199/api/cctv/hls?u=' + encodeURIComponent(c.url), ctl ? {signal: ctl.signal, cache: 'no-store'} : {cache: 'no-store'});
+                var probeUrl = String(c.url).indexOf('http://127.0.0.1:5199/') === 0 ? c.url : 'http://127.0.0.1:5199/api/cctv/hls?probe=1&u=' + encodeURIComponent(c.url); var resp = await fetch(probeUrl, ctl ? {signal: ctl.signal, cache: 'no-store'} : {cache: 'no-store'});
                 if (tm) clearTimeout(tm);
                 var txt = await resp.text();
                 if (!resp.ok || txt.indexOf('#EXTM3U') !== 0) { c._dead = true; return; }
@@ -4461,14 +4490,14 @@ async function executeDamarUi(action){
                 if (m && m.length) c._bw = Math.min.apply(null, m.map(function (x) { return Number(x.split('=')[1]); }));
               } catch (e) {}
             }));
-            candidates = candidates.slice(0, 8).sort(function (a, b) {
+            candidates = candidates.slice(0, 4).sort(function (a, b) {
               if (!!a._dead !== !!b._dead) return a._dead ? 1 : -1;
               var aLow = a._bw != null && a._bw < 350000, bLow = b._bw != null && b._bw < 350000;
               if (aLow !== bLow) return aLow ? 1 : -1;
               var av = a._bw == null ? Number.MAX_SAFE_INTEGER : a._bw;
               var bv = b._bw == null ? Number.MAX_SAFE_INTEGER : b._bw;
               return av - bv;
-            }).concat(candidates.slice(8));
+            }).concat(candidates.slice(4));
           } catch (e) {}
           var dirs = ['utara','timur laut','timur','tenggara','selatan','barat daya','barat','barat laut'];
           var old = document.getElementById('damar-cctv-panel'); if (old) { try { if (old._hls) old._hls.destroy(); } catch (e) {} old.remove(); }
@@ -4483,16 +4512,15 @@ async function executeDamarUi(action){
           var videoState = null;
           var videoDelta = null;
           var flew = false;
-          // Anggaran total: ack Core menunggu sampai 95 detik untuk CCTV.
-          // Kamera pertama dapat jatah penuh; yang tidak memberi data sama
-          // sekali diabort dini supaya fallback sempat dicoba.
-          var totalDeadline = Date.now() + 90000;
+          // Anggaran total 90 detik dihitung sejak probe (ack Core
+          // menunggu 120 detik). Kamera yang tidak memberi kemajuan
+          // diabort dini supaya fallback sempat dicoba.
           var maxAttempts = Math.min(candidates.length, 4);
           for (var attemptIdx = 0; attemptIdx < maxAttempts && !feedVerified; attemptIdx++) {
             cam = candidates[attemptIdx];
             var lat = Number(cam.lat), lng = Number(cam.lon);
             var dirName = dirs[Math.round(((cam.headingDeg || 0) % 360) / 45) % 8];
-            var isFallback = cam !== nearestCam;
+            var isFallback = attemptIdx > 0; var selectedOverNearest = attemptIdx === 0 && cam !== nearestCam;
             uiStage(action,'cctv-fly-start:'+attemptIdx); flew = await uiFly(lat, lng, 900); uiStage(action,'cctv-fly-end:'+attemptIdx+':'+flew);
             if (panel._hls) { try { panel._hls.destroy(); } catch (e) {} panel._hls = null; }
             panel.innerHTML =
@@ -4502,11 +4530,13 @@ async function executeDamarUi(action){
               '<video id="damar-cctv-video" autoplay muted playsinline controls style="width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;margin-top:10px"></video>' +
               '<div id="damar-cctv-status" style="color:#a69d8e;margin-top:8px">' +
               (isFallback
-                ? 'Kamera sebelumnya stalled, mencoba kamera publik resmi terdekat berikutnya...'
-                : 'Memuat siaran publik resmi...') + '</div>' +
+                ? 'Kamera sebelumnya belum terverifikasi bergerak, mencoba kamera publik resmi berikutnya...'
+                : (selectedOverNearest
+                  ? 'Memuat siaran publik resmi (dipilih karena bandwidth lebih ringan; kamera terdekat belum dicoba)...'
+                  : 'Memuat siaran publik resmi...')) + '</div>' +
               '<div style="margin-top:8px;line-height:1.55">Sumber resmi: ' + esc(cam.credit || cam.provider) + '<br>' +
               'Jarak dari ' + esc(place.name || 'titik tujuan') + ': ' + (cam.distanceKm != null ? Number(cam.distanceKm).toFixed(3) : '?') + ' km, arah pandang ke ' + dirName + ' (' + (cam.headingDeg != null ? cam.headingDeg : '?') + ' derajat)<br>' +
-              (isFallback ? 'Fallback dari: ' + esc(nearestCam.name) + ' (feed stalled)<br>' : '') +
+              (isFallback ? 'Fallback sesudah kamera sebelumnya belum terverifikasi bergerak.<br>' : (selectedOverNearest ? 'Kamera terdekat: ' + esc(nearestCam.name) + ' (belum dicoba, bandwidth lebih berat)<br>' : '')) +
               'Koordinat kamera: ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '<br>' +
               'Diperiksa: ' + esc(mata.queriedAt || '') + (cam.sourceUrl ? '<br><a style="color:#e5c158" href="' + esc(cam.sourceUrl) + '" target="_blank" rel="noreferrer">Halaman sumber</a>' : '') + '</div>';
             var video = panel.querySelector('#damar-cctv-video');
@@ -4527,7 +4557,7 @@ async function executeDamarUi(action){
                 error: video.error ? String(video.error.code || video.error.message || 'error') : null,
                 at: Date.now()};
             };
-            panel.querySelector('#damar-cctv-close').onclick = function () { try { if (panel._hls) panel._hls.destroy(); video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {} panel.remove(); };
+            panel.querySelector('#damar-cctv-close').onclick = function () { panel.dataset.closed = '1'; try { if (panel._stallTimer) clearInterval(panel._stallTimer); if (panel._hls) panel._hls.destroy(); video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {} panel.remove(); };
             panel.querySelector('#damar-cctv-big').onclick = function () {
               if (panel.dataset.big === '1') { panel.dataset.big = '0'; panel.style.width = '360px'; panel.style.maxWidth = '42vw'; }
               else { panel.dataset.big = '1'; panel.style.width = '68vw'; panel.style.maxWidth = '68vw'; }
@@ -4535,8 +4565,8 @@ async function executeDamarUi(action){
             if (cam.url) {
               video.addEventListener('playing', function () { if (!feedVerified) status.textContent = 'Siaran mulai diputar, memverifikasi frame bergerak...'; });
               video.addEventListener('canplay', function () { if (!feedVerified && feedState === 'loading') status.textContent = 'Siaran siap diputar, menunggu frame bergerak...'; });
-              video.addEventListener('waiting', function () { if (!feedVerified) status.textContent = 'Siaran menunggu data (buffering)...'; });
-              video.addEventListener('stalled', function () { if (!feedVerified) status.textContent = 'Siaran tersendat (stalled), menunggu frame...'; });
+              video.addEventListener('waiting', function () { status.textContent = 'Siaran menunggu data (buffering)...'; if (feedVerified) panel.dataset.feed = 'buffering'; });
+              video.addEventListener('stalled', function () { status.textContent = 'Siaran tersendat (stalled), menunggu frame...'; if (feedVerified) panel.dataset.feed = 'stalled'; });
               video.addEventListener('error', function () { if (!feedVerified) setFeed('error', 'Siaran tidak bisa diputar di panel ini, globe dan data kamera tetap ditampilkan apa adanya.'); }, true);
             }
             if (cam.url && /\\.m3u8(\\?|$)/i.test(cam.url)) {
@@ -4552,7 +4582,7 @@ async function executeDamarUi(action){
                     fragLoadingTimeOut: 90000, manifestLoadingTimeOut: 30000,
                     levelLoadingTimeOut: 30000, fragLoadingMaxRetry: 2 });
                   panel._hls = hls;
-                  hls.loadSource('http://127.0.0.1:5199/api/cctv/hls?u=' + encodeURIComponent(cam.url)); hls.attachMedia(video);
+                  hls.loadSource(String(cam.url).indexOf('http://127.0.0.1:5199/') === 0 ? cam.url : 'http://127.0.0.1:5199/api/cctv/hls?u=' + encodeURIComponent(cam.url)); hls.attachMedia(video);
                   hls.on(window.Hls.Events.MANIFEST_PARSED, function () { var pr2 = video.play(); if (pr2 && pr2.catch) pr2.catch(function () {}); });
                   panel._hlsDiag = {manifest:false, frags:0, lastError:null}; hls.on(window.Hls.Events.MANIFEST_PARSED, function () { panel._hlsDiag.manifest = true; }); hls.on(window.Hls.Events.FRAG_LOADED, function () { panel._hlsDiag.frags++; }); hls.on(window.Hls.Events.ERROR, function (ev, data) { panel._hlsDiag.lastError = (data && (data.details || data.type)) + (data && data.fatal ? ':fatal' : ''); if (data && data.fatal) setFeed('error', 'Siaran HLS resmi gagal dimuat: ' + (data.details || data.type || 'fatal')); });
                 } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -4578,7 +4608,9 @@ async function executeDamarUi(action){
               var isLastAttempt = attemptIdx === maxAttempts - 1;
               var attemptDeadline = isLastAttempt ? totalDeadline
                 : Math.min(totalDeadline, attemptStart + 40000);
+              var lastProgressAt = attemptStart, lastProgressTime = -1, lastProgressFrames = -1;
               while (!feedVerified && feedState !== 'error' && Date.now() < attemptDeadline) {
+                if (panel.dataset.closed === '1' || !panel.isConnected) { setFeed('closed', 'Panel CCTV ditutup.'); break; }
                 var s0 = sampleVideo();
                 if (s0.readyState >= 2 && s0.videoWidth > 0 && !s0.paused) {
                   var remainMs = attemptDeadline - Date.now();
@@ -4589,13 +4621,20 @@ async function executeDamarUi(action){
                   videoDelta = {currentTimeDelta: s1.currentTime - s0.currentTime,
                     framesDelta: (s0.frames == null || s1.frames == null) ? null : s1.frames - s0.frames,
                     sampleGapMs: s1.at - s0.at};
+                  if (s1.currentTime > lastProgressTime + 0.05 || (s1.frames != null && s1.frames > lastProgressFrames)) {
+                    lastProgressAt = Date.now(); lastProgressTime = s1.currentTime;
+                    if (s1.frames != null) lastProgressFrames = s1.frames;
+                  }
                   if (videoDelta.currentTimeDelta > 0.5 && videoDelta.framesDelta != null && videoDelta.framesDelta > 0) {
                     feedVerified = true;
                     setFeed('playing', 'Siaran langsung publik resmi berjalan, frame terverifikasi bergerak.' +
-                      (isFallback ? ' Ini kamera fallback terdekat berikutnya karena kamera pertama stalled.' : ''));
+                      (isFallback ? ' Ini kamera fallback berikutnya karena kamera sebelumnya belum terverifikasi bergerak.' : (selectedOverNearest ? ' Kamera terdekat belum dicoba; yang ini dipilih karena bandwidth lebih ringan.' : '')));
                     break;
                   }
                   try { var pr3 = video.play(); if (pr3 && pr3.catch) pr3.catch(function () {}); } catch (e) {}
+                  // Frame pertama tampil lalu beku: jangan bakar 40 detik,
+                  // beri fallback kesempatan sesudah 12 detik tanpa maju.
+                  if (!isLastAttempt && Date.now() - lastProgressAt > 12000) break;
                 } else {
                   if (s0.paused && s0.readyState >= 2) { try { var pr4 = video.play(); if (pr4 && pr4.catch) pr4.catch(function () {}); } catch (e) {} }
                   // Abort dini: tidak ada byte berguna sesudah 7 detik,
@@ -4610,7 +4649,31 @@ async function executeDamarUi(action){
                 }
               }
               if (!videoState) videoState = sampleVideo();
-              if (!feedVerified && feedState !== 'error') {
+              if (feedVerified && panel.isConnected && panel.dataset.closed !== '1') {
+                // Status playing tidak boleh abadi: pantau currentTime dan
+                // frame terus; 8 detik tanpa maju disebut stalled apa
+                // adanya dan hls.js diminta memuat lagi sekali per episode.
+                if (panel._stallTimer) clearInterval(panel._stallTimer);
+                var monTime = video.currentTime, monFrames = null, monAdvanceAt = Date.now(), monRecoverAt = 0;
+                try { var mq = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; monFrames = mq ? mq.totalVideoFrames : null; } catch (e) {}
+                panel._stallTimer = setInterval(function () {
+                  if (!panel.isConnected || panel.dataset.closed === '1') { clearInterval(panel._stallTimer); return; }
+                  var q2 = null;
+                  try { q2 = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; } catch (e) {}
+                  var framesNow = q2 ? q2.totalVideoFrames : null;
+                  if (video.currentTime > monTime + 0.05 || (framesNow != null && monFrames != null && framesNow > monFrames)) {
+                    monTime = video.currentTime; monFrames = framesNow; monAdvanceAt = Date.now();
+                    if (panel.dataset.feed !== 'playing') { panel.dataset.feed = 'playing'; status.textContent = 'Siaran langsung publik resmi berjalan, frame terverifikasi bergerak.'; }
+                    return;
+                  }
+                  if (!video.paused && Date.now() - monAdvanceAt > 8000) {
+                    panel.dataset.feed = 'stalled';
+                    status.textContent = 'Siaran tersendat (stalled): frame tidak maju sejak ' + Math.round((Date.now() - monAdvanceAt) / 1000) + ' detik lalu, mencoba memuat lagi...';
+                    if (panel._hls && Date.now() - monRecoverAt > 15000) { monRecoverAt = Date.now(); try { panel._hls.startLoad(); } catch (e) {} }
+                  }
+                }, 2000);
+              }
+              if (!feedVerified && feedState !== 'error' && feedState !== 'closed') {
                 setFeed('stalled', 'Panel CCTV tampil, tetapi frame siaran belum bergerak terverifikasi (stalled).' +
                   (attemptIdx + 1 < maxAttempts ? ' Mencoba kamera terdekat berikutnya...' : ' Globe dan data kamera tetap ditampilkan apa adanya.'));
               }
@@ -4623,7 +4686,7 @@ async function executeDamarUi(action){
               videoDelta: videoDelta,
               videoWidth: videoState ? videoState.videoWidth : null, bandwidth: cam._bw || null, hlsDiag: panel._hlsDiag || null});
             uiStage(action,'cctv-attempt:'+attemptIdx+':'+feedState+':'+feedVerified);
-            if (Date.now() >= totalDeadline) break;
+            if (feedState === 'closed' || Date.now() >= totalDeadline) break;
           }
           var finalLat = Number(cam.lat), finalLng = Number(cam.lon);
           var c = uiCamera();
@@ -4636,8 +4699,8 @@ async function executeDamarUi(action){
             closeCam = Boolean(c && Math.abs(c.lat - finalLat) < 0.02 && Math.abs(c.lng - finalLng) < 0.02);
           }
           var ackOk = Boolean(closeCam && feedVerified);
-          return uiAck(action, ackOk, uiState({operation:operation,before:before,cctv:cam.id,cameraName:cam.name,provider:cam.provider,credit:cam.credit||null,distanceKm:cam.distanceKm!=null?Number(cam.distanceKm):null,fallback_from:(cam!==nearestCam)?nearestCam.name:null,attempts:attempts,panel:!!document.getElementById('damar-cctv-panel'),feed:feedState,feed_verified:feedVerified,video:videoState,videoDelta:videoDelta,flew:flew,globe:c,target:{lat:finalLat,lng:finalLng}}),
-            ackOk ? null : (!closeCam ? 'CCTV_CAMERA_UNVERIFIED' : (feedState === 'error' ? 'CCTV_FEED_ERROR' : (feedState === 'none' ? 'CCTV_FEED_NONE' : 'CCTV_FEED_STALLED'))));
+          return uiAck(action, ackOk, uiState({operation:operation,before:before,cctv:cam.id,cameraName:cam.name,provider:cam.provider,credit:cam.credit||null,distanceKm:cam.distanceKm!=null?Number(cam.distanceKm):null,fallback_from:(attempts.length>1)?attempts[0].name:null,nearest_camera:nearestCam.name,selection_reason:(attempts.length>1?'fallback-after-unverified':(cam!==nearestCam?'bandwidth':'nearest')),attempts:attempts,panel:!!document.getElementById('damar-cctv-panel'),feed:feedState,feed_verified:feedVerified,video:videoState,videoDelta:videoDelta,flew:flew,globe:c,target:{lat:finalLat,lng:finalLng}}),
+            ackOk ? null : (feedState === 'closed' ? 'CCTV_PANEL_CLOSED' : (!closeCam ? 'CCTV_CAMERA_UNVERIFIED' : (feedState === 'error' ? 'CCTV_FEED_ERROR' : (feedState === 'none' ? 'CCTV_FEED_NONE' : 'CCTV_FEED_STALLED')))));
         }
 
   if(operation==='open'||operation==='reopen'||operation==='inventory'||operation==='state'){
@@ -6707,7 +6770,11 @@ function mapBandungRow(row) {
   const lat = Number.parseFloat(row && row.lat);
   const lon = Number.parseFloat(row && row.lng);
   if (!row || !row.id || !row.cctv_name || !row.stream_cctv || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  if (!/\.m3u8($|\?)/i.test(String(row.stream_cctv))) return null;
+  if (lat < -11.5 || lat > 6.5 || lon < 94.5 || lon > 141.5) return null;
+  // API resmi Bandung hanya boleh menyumbang feed host resminya sendiri;
+  // baris menyimpang tidak masuk katalog (dan tidak jadi target proxy).
+  const streamUrl = playableCctvUrl(String(row.stream_cctv));
+  if (!streamUrl || new URL(streamUrl).hostname !== 'pelindung.bandung.go.id') return null;
   return {
     id: 'id-bdg-' + row.id,
     name: String(row.cctv_name).trim(),
@@ -6717,7 +6784,7 @@ function mapBandungRow(row) {
     lat,
     lon,
     feedType: 'hls',
-    url: String(row.stream_cctv),
+    url: streamUrl,
     sourceUrl: 'https://pelindung.bandung.go.id/',
     sourceKind: 'configured',
     credit: 'Pemerintah Kota Bandung, Diskominfo (Pelindung)',
@@ -8242,90 +8309,225 @@ function createQuakesFeedPoller(opts = {}) {
 // melayani hls.js dari cache lokal. Sumber tetap feed resmi yang sama,
 // panel tetap menyebut kamera dan sumber aslinya.
 const cctvHlsCache = new Map();
-const cctvHlsStats = {playlist:0,segment:0,segmentOk:0,segmentErr:0,prefetchSkipped:0,lastError:null,lastAt:null};
+const cctvHlsPlaylistCache = new Map();
+const cctvHlsHostState = new Map();
+const cctvHlsStats = {playlist:0,playlistErr:0,playlistCacheHit:0,segment:0,segmentOk:0,segmentErr:0,cacheHit:0,upstreamFetches:0,prefetchSkipped:0,cooldownSkipped:0,queueTimeout:0,lastError:null,lastAt:null};
 let cctvHlsActive = 0;
 const cctvHlsWaiters = [];
-function cctvHlsAcquire(priority) {
+function cctvHlsAcquire(priority, timeoutMs) {
   if (cctvHlsActive < 12) { cctvHlsActive++; return Promise.resolve(); }
-  return new Promise(resolve => {
-    if (priority) cctvHlsWaiters.unshift(resolve); else cctvHlsWaiters.push(resolve);
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, timer: null };
+    if (timeoutMs > 0) {
+      waiter.timer = setTimeout(() => {
+        const idx = cctvHlsWaiters.indexOf(waiter);
+        if (idx >= 0) cctvHlsWaiters.splice(idx, 1);
+        cctvHlsStats.queueTimeout++;
+        reject(new Error('CCTV_HLS_QUEUE_TIMEOUT'));
+      }, timeoutMs);
+      if (waiter.timer.unref) waiter.timer.unref();
+    }
+    // Player mendahului prefetch, tetapi sesama player tetap FIFO
+    // supaya segmen awal tidak kelaparan oleh permintaan belakangan.
+    if (priority) {
+      let idx = cctvHlsWaiters.findIndex(w => !w.priority);
+      if (idx < 0) idx = cctvHlsWaiters.length;
+      waiter.priority = true;
+      cctvHlsWaiters.splice(idx, 0, waiter);
+    } else cctvHlsWaiters.push(waiter);
   });
 }
 function cctvHlsRelease() {
   const next = cctvHlsWaiters.shift();
-  if (next) next(); else cctvHlsActive = Math.max(0, cctvHlsActive - 1);
+  if (next) { if (next.timer) clearTimeout(next.timer); next.resolve(); }
+  else cctvHlsActive = Math.max(0, cctvHlsActive - 1);
 }
 function cctvHlsHostAllowed(hostname) {
   const h = String(hostname || '').toLowerCase();
   if (!h || h === 'localhost' || h.endsWith('.local')) return false;
   if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
-    const parts = h.split('.').map(Number);
-    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return false;
-    if (parts[0] === 192 && parts[1] === 168) return false;
-    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return false;
-    if (parts[0] === 169 && parts[1] === 254) return false;
+    const a = h.split('.').map(Number);
+    if (a.some(n => n > 255)) return false;
+    if (a[0] === 10 || a[0] === 127 || a[0] === 0 || a[0] >= 224) return false;
+    if (a[0] === 100 && a[1] >= 64 && a[1] <= 127) return false; // CGNAT/Tailscale
+    if (a[0] === 169 && a[1] === 254) return false;
+    if (a[0] === 172 && a[1] >= 16 && a[1] <= 31) return false;
+    if (a[0] === 192 && (a[1] === 168 || a[1] === 0)) return false;
+    if (a[0] === 198 && (a[1] === 18 || a[1] === 19 || a[1] === 51)) return false;
+    if (a[0] === 203 && a[1] === 0) return false;
   }
   if (h.includes(':')) return false;
   return true;
 }
-async function cctvHlsFetchBuffer(url, timeoutMs, bypassQueue, priority) {
-  if (!bypassQueue) await cctvHlsAcquire(priority);
+function cctvHlsHostCooldownMs(hostname) {
+  const st = cctvHlsHostState.get(hostname);
+  return st && st.cooldownUntil > Date.now() ? st.cooldownUntil - Date.now() : 0;
+}
+function cctvHlsNoteUpstream(hostname, ok, status) {
+  const st = cctvHlsHostState.get(hostname) || { failures: 0, cooldownUntil: 0 };
+  if (ok) { st.failures = 0; st.cooldownUntil = 0; }
+  else {
+    st.failures++;
+    // Upstream runtuh/429/503: jeda bertingkat untuk prefetch dan
+    // retry, jangan hammer restreamer resmi yang sedang sekarat.
+    // Permintaan pertama player tetap dicoba apa adanya.
+    const base = status === 429 || status === 503 ? 10000 : 2000;
+    st.cooldownUntil = Date.now() + Math.min(60000, base * (2 ** Math.min(4, st.failures - 1)));
+  }
+  cctvHlsHostState.set(hostname, st);
+}
+async function cctvHlsFetchBuffer(url, timeoutMs, bypassQueue, priority, maxBytes) {
+  if (!bypassQueue) await cctvHlsAcquire(priority, priority ? 20000 : 10000);
+  const hostname = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
   try {
     const ctl = new AbortController();
     const tm = setTimeout(() => ctl.abort(), timeoutMs || 60000);
     try {
-      const up = await fetch(url, {
-        signal: ctl.signal,
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept': '*/*' },
-      });
-      if (!up.ok) throw new Error('CCTV_HLS_UPSTREAM_' + up.status);
-      return { buf: Buffer.from(await up.arrayBuffer()), type: up.headers.get('content-type') || '' };
+      // Redirect diikuti manual maks 3 kali dan tiap tujuan divalidasi
+      // ulang: CDN resmi tetap jalan, lompatan ke alamat privat ditolak.
+      let currentUrl = url;
+      let up = null;
+      for (let hop = 0; hop <= 3; hop++) {
+        cctvHlsStats.upstreamFetches++;
+        up = await fetch(currentUrl, {
+          signal: ctl.signal,
+          redirect: 'manual',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept': '*/*' },
+        });
+        if (![301, 302, 303, 307, 308].includes(up.status)) break;
+        const location = up.headers.get('location');
+        if (!location || hop === 3) break;
+        const next = new URL(location, currentUrl);
+        if (next.protocol !== 'https:' || next.username || next.password
+          || !cctvHlsHostAllowed(next.hostname)) {
+          throw new Error('CCTV_HLS_REDIRECT_REFUSED');
+        }
+        currentUrl = next.href;
+      }
+      if (!up.ok) {
+        cctvHlsNoteUpstream(hostname, false, up.status);
+        throw new Error('CCTV_HLS_UPSTREAM_' + up.status);
+      }
+      const cap = maxBytes || 16 * 1024 * 1024;
+      const declared = Number(up.headers.get('content-length') || 0);
+      if (declared > cap) throw new Error('CCTV_HLS_TOO_LARGE');
+      const chunks = [];
+      let total = 0;
+      if (up.body && up.body.getReader) {
+        const reader = up.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.length;
+          if (total > cap) { try { await reader.cancel(); } catch {} throw new Error('CCTV_HLS_TOO_LARGE'); }
+          chunks.push(Buffer.from(value));
+        }
+      } else {
+        const buf = Buffer.from(await up.arrayBuffer());
+        if (buf.length > cap) throw new Error('CCTV_HLS_TOO_LARGE');
+        chunks.push(buf);
+      }
+      cctvHlsNoteUpstream(hostname, true, up.status);
+      return { buf: Buffer.concat(chunks), type: up.headers.get('content-type') || '' };
+    } catch (err) {
+      if (!String(err && err.message).startsWith('CCTV_HLS_UPSTREAM_')
+        && !String(err && err.message).startsWith('CCTV_HLS_TOO_LARGE')) {
+        cctvHlsNoteUpstream(hostname, false, 0);
+      }
+      throw err;
     } finally { clearTimeout(tm); }
   } finally { if (!bypassQueue) cctvHlsRelease(); }
+}
+function cctvHlsEvictCache(keepUrl) {
+  let bytes = 0;
+  for (const entry of cctvHlsCache.values()) bytes += entry.bytes || 0;
+  for (const [key, entry] of cctvHlsCache) {
+    if (cctvHlsCache.size <= 240 && bytes <= 128 * 1024 * 1024) break;
+    if (key === keepUrl) continue;
+    bytes -= entry.bytes || 0;
+    cctvHlsCache.delete(key);
+  }
 }
 function cctvHlsSegment(url, priority) {
   const now = Date.now();
   const hit = cctvHlsCache.get(url);
-  if (hit && now - hit.at < 120000) return hit.promise;
-  // Prefetch jangan menyumbat antrean: playlist live reload tiap
-  // sekitar 2 detik dan tiap reload memicu prefetch segmen baru.
-  // Bila slot sudah ramai, lewati prefetch; permintaan player
-  // (priority) tetap masuk dan melompat ke depan antrean.
+  if (hit && now - hit.at < 120000) { cctvHlsStats.cacheHit++; return hit.promise; }
+  const hostname = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+  // Prefetch jangan menyumbat antrean dan jangan menembak host yang
+  // sedang cooldown: playlist live reload tiap sekitar 2 detik dan
+  // tiap reload memicu prefetch segmen baru.
   if (!priority && cctvHlsActive >= 8) { cctvHlsStats.prefetchSkipped++; return Promise.reject(new Error('CCTV_HLS_PREFETCH_SKIPPED')); }
+  if (!priority && cctvHlsHostCooldownMs(hostname) > 0) { cctvHlsStats.cooldownSkipped++; return Promise.reject(new Error('CCTV_HLS_HOST_COOLDOWN')); }
   if (hit) cctvHlsCache.delete(url);
-  const promise = cctvHlsFetchBuffer(url, priority ? 40000 : 25000, false, priority).catch(err => { if (!priority || String(err && err.message).includes('_404')) throw err; return cctvHlsFetchBuffer(url, 40000, false, priority); }).catch(err => {
-    cctvHlsCache.delete(url);
-    throw err;
-  });
-  cctvHlsCache.set(url, { at: now, promise });
-  if (cctvHlsCache.size > 240) {
-    const oldest = cctvHlsCache.keys().next().value;
-    if (oldest && oldest !== url) cctvHlsCache.delete(oldest);
-  }
-  return promise;
+  const entry = { at: now, bytes: 0, promise: null };
+  entry.promise = cctvHlsFetchBuffer(url, priority ? 40000 : 25000, false, priority)
+    .catch(async err => {
+      // Satu retry berjeda hanya untuk player dan hanya kegagalan
+      // sementara; 4xx/429/503 tidak diulang seketika.
+      const msg = String(err && err.message || err);
+      if (!priority || /CCTV_HLS_UPSTREAM_(4\d\d|503)|TOO_LARGE|QUEUE_TIMEOUT/.test(msg)) throw err;
+      if (cctvHlsHostCooldownMs(hostname) > 0) throw err;
+      await new Promise(r => setTimeout(r, 1500 + Math.random() * 1000));
+      return cctvHlsFetchBuffer(url, 40000, false, priority);
+    })
+    .then(result => { entry.bytes = result.buf.length; cctvHlsEvictCache(url); return result; })
+    .catch(err => { cctvHlsCache.delete(url); throw err; });
+  cctvHlsCache.set(url, entry);
+  cctvHlsEvictCache(url);
+  return entry.promise;
 }
 function cctvHlsProxyUrl(absUrl) {
   return '/api/cctv/hls?u=' + encodeURIComponent(absUrl);
 }
+async function cctvHlsPlaylist(targetHref) {
+  // Coalesce + cache 1,5 detik: probe, manifest hls.js, dan reload
+  // level tidak boleh jadi tiga tembakan playlist ke upstream yang sama.
+  const now = Date.now();
+  const hit = cctvHlsPlaylistCache.get(targetHref);
+  if (hit && now - hit.at < 1500) { cctvHlsStats.playlistCacheHit++; return hit.promise; }
+  const entry = { at: now, promise: null };
+  entry.promise = cctvHlsFetchBuffer(targetHref, 30000, true, true, 512 * 1024)
+    .then(({ buf }) => {
+      const text = buf.toString('utf8');
+      if (!text.startsWith('#EXTM3U')) throw new Error('CCTV_HLS_NOT_PLAYLIST');
+      entry.at = Date.now(); // jendela cache dihitung sejak tiba, bukan sejak minta
+      return text;
+    })
+    .catch(err => { cctvHlsPlaylistCache.delete(targetHref); throw err; });
+  const promise = entry.promise;
+  cctvHlsPlaylistCache.set(targetHref, entry);
+  if (cctvHlsPlaylistCache.size > 64) {
+    const oldest = cctvHlsPlaylistCache.keys().next().value;
+    if (oldest && oldest !== targetHref) cctvHlsPlaylistCache.delete(oldest);
+  }
+  return promise;
+}
 async function handleCctvHlsProxy(req, res) {
   let target;
+  let probeOnly = false;
   try {
     const q = new URL(req.url, 'http://127.0.0.1');
     target = new URL(q.searchParams.get('u') || '');
+    probeOnly = q.searchParams.get('probe') === '1';
   } catch { res.writeHead(400); res.end(); return; }
-  if (!/^https?:$/.test(target.protocol) || !cctvHlsHostAllowed(target.hostname)) {
+  if (!/^https?:$/.test(target.protocol) || target.username || target.password
+    || !cctvHlsHostAllowed(target.hostname)) {
     res.writeHead(403); res.end(); return;
   }
-  const isPlaylist = /\.m3u8($|\?)/i.test(target.href);
+  const isPlaylist = /\.m3u8$/i.test(target.pathname);
   try {
     cctvHlsStats.lastAt = Date.now();
-    if (isPlaylist) { cctvHlsStats.playlist++;
-      const { buf } = await cctvHlsFetchBuffer(target.href, 30000, true);
-      const text = buf.toString('utf8');
-      const segLines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !/\.m3u8($|\?)/i.test(l));
-      segLines.slice(-10).forEach(l => {
-        try { cctvHlsSegment(new URL(l, target.href).href).catch(() => {}); } catch {}
-      });
+    if (isPlaylist) {
+      cctvHlsStats.playlist++;
+      let text;
+      try { text = await cctvHlsPlaylist(target.href); }
+      catch (err) { cctvHlsStats.playlistErr++; throw err; }
+      if (!probeOnly) {
+        const segLines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !/\.m3u8($|\?)/i.test(l));
+        segLines.slice(-6).forEach(l => {
+          try { cctvHlsSegment(new URL(l, target.href).href).catch(() => {}); } catch {}
+        });
+      }
       const lines = text.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         if (!trimmed) return line;
@@ -8340,7 +8542,7 @@ async function handleCctvHlsProxy(req, res) {
         return cctvHlsProxyUrl(abs);
       });
       const body = Buffer.from(lines.join('\n'), 'utf8');
-      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'content-length': body.length, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'x-damar-cctv-proxy': 'prefetch' });
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'content-length': body.length, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'x-damar-cctv-proxy': probeOnly ? 'probe' : 'prefetch' });
       res.end(body);
       return;
     }
@@ -8350,7 +8552,8 @@ async function handleCctvHlsProxy(req, res) {
     res.writeHead(200, { 'content-type': type || 'video/MP2T', 'content-length': buf.length, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'x-damar-cctv-proxy': 'cache' });
     res.end(buf);
   } catch (err) {
-    cctvHlsStats.segmentErr++; cctvHlsStats.lastError = String(err && err.message || err);
+    if (!isPlaylist) cctvHlsStats.segmentErr++;
+    cctvHlsStats.lastError = String(err && err.message || err);
     try { res.writeHead(502, { 'content-type': 'text/plain' }); res.end('CCTV_HLS_PROXY_FAILED'); } catch {}
   }
 }
@@ -9090,6 +9293,9 @@ module.exports = {
   GEV_LAYER_FILES,
   GEV_FEED_LABELS,
   enrichCctvSourcesPayload,
+  playableCctvUrl,
+  cctvHlsHostAllowed,
+  normalizeIdCameraSource,
   applyDamarPatches,
   createFlightsFeedPoller,
   createVesselsFeedPoller,

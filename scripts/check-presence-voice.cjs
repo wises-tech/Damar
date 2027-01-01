@@ -151,7 +151,10 @@ test('call logs distinguish speaker scores, new wake and early rejection without
   await turn(sample(0,1), '');
   assert.deepEqual(log.map(x => x.reason), ['accepted','OTHER_SPEAKER','MIXED_SPEAKERS','new-wake','EMPTY_TRANSCRIPT']);
   const metrics = log.map(x => JSON.parse(x.detail));
-  assert.deepEqual(metrics.map(m => m.similarity), [0.6,0,null,0,null]);
+  // First accepted sentence adapts the inline-wake reference, so later
+  // similarities are measured against the adapted reference (0.31, not 0).
+  assert.deepEqual(metrics.map(m => m.similarity), [0.6,0.31,null,0.31,null]);
+  assert.equal(metrics[0].adapted, true);
   assert.deepEqual(metrics.map(m => m.threshold), [0.48,0.48,null,null,null]);
   assert.equal(metrics[2].reference, 'not-compared');
   assert.ok(metrics.every(m => m.audioMs === 1400));
@@ -653,3 +656,52 @@ test('streaming tokens enqueue one phrase at a time and start TTS before the ans
 
 
 
+
+test('a question after the full name is directed, a mention is not', () => {
+  for (const text of ['Damar, jam berapa sekarang?', 'Damar apa kabar?', 'halo Damar, cuaca hari ini gimana?', 'Damar, stop dulu']) {
+    assert.equal(voice.directedWake(text, -0.3), true, text);
+  }
+  for (const text of ['Damar tadi ke sini', 'Damar katanya belum pulang']) {
+    assert.equal(voice.directedWake(text, -0.12), false, text);
+  }
+});
+
+test('barge-in threshold follows the echo baseline and warmup never triggers', () => {
+  const feed = (d, level, frames) => {
+    let hit = false;
+    for (let i = 0; i < frames; i++) hit = d.feed(level, 42) || hit;
+    return hit;
+  };
+  // Quiet room: a quiet owner below the old fixed 0.022 ceiling interrupts.
+  let d = voice.createBargeInDetector({ threshold: 0.022, sustainMs: 155, releaseMs: 180 });
+  assert.equal(feed(d, 0.05, 8), false, 'warmup must not trigger');
+  d = voice.createBargeInDetector({ threshold: 0.022, sustainMs: 155, releaseMs: 180 });
+  feed(d, 0.002, 20);
+  assert.ok(d.effectiveThreshold < 0.022);
+  assert.equal(feed(d, 0.016, 10), true, 'quiet owner interrupts');
+  // Loud echo baseline: echo peaks stay below the ceiling, owner still can.
+  d = voice.createBargeInDetector({ threshold: 0.022, sustainMs: 155, releaseMs: 180 });
+  feed(d, 0.012, 60);
+  assert.equal(d.effectiveThreshold, 0.022);
+  assert.equal(feed(d, 0.018, 20), false, 'own echo must not self-interrupt');
+  assert.equal(feed(d, 0.03, 10), true, 'loud owner over echo interrupts');
+});
+
+test('accepted sentences adapt an inline-wake reference without admitting others', () => {
+  const sample = x => ({ status: 'ok', embedding: [x, Math.sqrt(1 - x * x)] });
+  const gate = voice.createCallSpeaker(sample(1));
+  const decision = {};
+  assert.equal(gate(sample(0.6), 'buka pengaturan sekarang', { avgLogprob: -0.2, audioMs: 1800 }, decision), null);
+  assert.equal(decision.adapted, true);
+  assert.equal(gate(sample(0), 'buka pengaturan sekarang', { avgLogprob: -0.2, audioMs: 1800 }, {}), 'OTHER_SPEAKER');
+});
+
+test('speech starting at the no-speech deadline is not cut mid-word', () => {
+  const ep = voice.createTurnEndpointer();
+  let verdict = null;
+  for (let i = 0; i < 345; i++) verdict = ep.push(0.0004, 20);
+  assert.equal(verdict, null);
+  for (let i = 0; i < 20 && !verdict; i++) verdict = ep.push(0.05, 20);
+  assert.equal(ep.heard, true);
+  assert.equal(verdict, null);
+});

@@ -157,18 +157,7 @@ fn voice_field_valid_flat(key: &str, v: &Value) -> bool {
                 && s.chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         }),
-        "preset" => v.as_str().is_some_and(|s| {
-            let low = s.to_ascii_lowercase();
-            low.strip_prefix("supertonic-")
-                .and_then(|r| {
-                    let b = r.as_bytes();
-                    (b.len() == 2
-                        && matches!(b[0] as char, 'm' | 'f')
-                        && ('1'..='5').contains(&(b[1] as char)))
-                    .then_some(())
-                })
-                .is_some()
-        }),
+        "preset" => v.as_str().is_some_and(|s| normalize_voice_preset(s).is_some()),
         "style" => matches!(v.as_str(), Some("normal" | "jarvis")),
         "pitchSemitones" => voice_half_step_in(v, -12.0, 12.0),
         "jarvisPitchSemitones" => voice_half_step_in(v, -6.0, 0.0),
@@ -258,6 +247,22 @@ fn voice_service_defaults(kind: &str) -> Value {
     }
 }
 
+/// Canonical Supertonic preset ("supertonic-M1".."supertonic-M5"), accepting
+/// the bare short form. Damar's voice is locked male (see voice_preset in
+/// lib.rs), so F1-F5 are invalid here too instead of being stored and then
+/// failing every synthesis. A bare "M5" must normalize, never silently
+/// reset the owner's preset to the M2 default during sanitize.
+fn normalize_voice_preset(s: &str) -> Option<String> {
+    let low = s.trim().to_ascii_lowercase();
+    let short = low.strip_prefix("supertonic-").unwrap_or(&low);
+    let b = short.as_bytes();
+    if b.len() == 2 && b[0] == b'm' && (b'1'..=b'5').contains(&b[1]) {
+        Some(format!("supertonic-M{}", b[1] as char))
+    } else {
+        None
+    }
+}
+
 fn flat_voice_defaults() -> Value {
     json!({
         "preset": "supertonic-M2", "mode": "local", "style": "normal",
@@ -320,7 +325,14 @@ fn sanitize_voice(raw: Option<&Value>) -> Value {
     if let Some(obj) = raw.and_then(|v| v.as_object()) {
         for (k, v) in obj {
             if voice_field_valid_flat(k, v) {
-                out[k] = v.clone();
+                out[k] = if k == "preset" {
+                    v.as_str()
+                        .and_then(normalize_voice_preset)
+                        .map(Value::String)
+                        .unwrap_or_else(|| v.clone())
+                } else {
+                    v.clone()
+                };
             }
         }
     }
@@ -360,7 +372,14 @@ pub(super) fn merge_voice_settings(existing: Option<&Map<String, Value>>, input:
         }
     }
     for (k, v) in &flat_input {
-        next[k] = v.clone();
+        next[k] = if k == "preset" {
+            v.as_str()
+                .and_then(normalize_voice_preset)
+                .map(Value::String)
+                .unwrap_or_else(|| v.clone())
+        } else {
+            v.clone()
+        };
     }
     let next_tts = {
         let mut base = next.get("tts").and_then(|v| v.as_object()).cloned().unwrap_or_default();
@@ -1521,7 +1540,9 @@ fn local_synth(payload: &Value, mode: &str, fallback_reason: Option<&str>) -> Re
     if text.is_empty() || text.chars().count() > 2000 {
         return Err(VoiceError::new("VOICE_TEXT_INVALID", 400, None));
     }
-    let voice = payload.get("voice").and_then(|v| v.as_str()).unwrap_or("M2");
+    // Empty/missing voice = the owner's saved preset (synthesize_voice_ex
+    // resolves it from settings); never force a hardcoded preset here.
+    let voice = payload.get("voice").and_then(|v| v.as_str()).unwrap_or("");
     let steps = payload.get("steps").and_then(|v| v.as_i64());
     match synthesize_voice_ex(text, voice, steps) {
         Ok(out) => {
@@ -1532,7 +1553,8 @@ fn local_synth(payload: &Value, mode: &str, fallback_reason: Option<&str>) -> Re
                 "synthesisSource": format!("Supertonic {}", out.preset),
                 "engine": "supertonic-3", "steps": out.steps,
                 "synthMs": out.synth_ms, "durationMs": out.duration_ms,
-                "fxMs": out.fx_ms,
+                "fxMs": out.fx_ms, "pitchSemitones": out.pitch_semitones,
+                "style": out.style, "fxApplied": out.fx_applied,
                 "turnId": payload.get("turnId").and_then(|v| v.as_str()),
                 "chunkIndex": payload.get("chunkIndex").and_then(|v| v.as_i64()),
                 "surface": payload.get("surface").and_then(|v| v.as_str()),
@@ -2395,5 +2417,24 @@ pub(super) fn route_transcribe(role: Role, raw_path: &str, payload: &Value) -> (
     match transcribe_voice_router(payload) {
         Ok(data) => (200, ok_body(data)),
         Err(e) => (e.status, err_body(&e.code)),
+    }
+}
+
+#[cfg(test)]
+mod voice_preset_tests {
+    use super::*;
+
+    #[test]
+    fn bare_preset_normalizes_instead_of_resetting_to_default() {
+        assert_eq!(normalize_voice_preset("M5").as_deref(), Some("supertonic-M5"));
+        assert_eq!(normalize_voice_preset("supertonic-m3").as_deref(), Some("supertonic-M3"));
+        assert_eq!(normalize_voice_preset("supertonic-M5").as_deref(), Some("supertonic-M5"));
+        // Male-locked synth path: F presets are invalid at validation time,
+        // not stored and then failed on every synthesis.
+        assert_eq!(normalize_voice_preset("supertonic-F1"), None);
+        assert_eq!(normalize_voice_preset("M6"), None);
+        assert_eq!(normalize_voice_preset(""), None);
+        let cfg = sanitize_voice(Some(&json!({"preset": "M5"})));
+        assert_eq!(cfg["preset"], "supertonic-M5");
     }
 }

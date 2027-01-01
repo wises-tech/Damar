@@ -408,7 +408,12 @@ fn transcribe_warm(
             &format!("multipart/form-data; boundary={boundary}"),
         )
         .send_bytes(&body)
-        .map_err(|_| "WHISPER_FAILED")?;
+        .map_err(|e| match e {
+            // The server answered: it is alive, keep it warm. Only a
+            // transport failure means the resident server is gone.
+            ureq::Error::Status(_, _) => "WHISPER_FAILED",
+            _ => "WHISPER_TRANSPORT_FAILED",
+        })?;
     let report: Value = resp.into_json().map_err(|_| "WHISPER_BAD_RESULT")?;
     let mut data = decode_verbose(&report)?;
     // The bundled resident server reports the PREVIOUS request's no-speech
@@ -579,14 +584,22 @@ pub(super) fn transcribe(wav: &[u8], language: &str, prompt: &str) -> Result<Val
     };
     // Warm resident server first (no per-turn model load).
     if let Some(port) = ensure_warm_whisper(&model, threads) {
-        if let Ok(data) = transcribe_warm(port, wav, lang, effective_prompt, duration_ms) {
-            return Ok(finish(data, "warm-server"));
-        }
-        if let Ok(mut guard) = warm_whisper_slot().lock() {
-            if let Some(mut old) = guard.take() {
-                let _ = old.child.kill();
-                let _ = old.child.wait();
+        match transcribe_warm(port, wav, lang, effective_prompt, duration_ms) {
+            Ok(data) => return Ok(finish(data, "warm-server")),
+            Err(e) if e == "WHISPER_TRANSPORT_FAILED" => {
+                // Resident server died: drop it so the next turn respawns,
+                // and fall through to the CLI for this turn.
+                if let Ok(mut guard) = warm_whisper_slot().lock() {
+                    if let Some(mut old) = guard.take() {
+                        let _ = old.child.kill();
+                        let _ = old.child.wait();
+                    }
+                }
             }
+            // A live server that rejected one clip stays warm; killing it
+            // would make every following turn pay the model reload and
+            // expire wake segments. This turn still falls back to the CLI.
+            Err(_) => {}
         }
     }
     let base = std::env::temp_dir().join(format!(

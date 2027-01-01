@@ -14,14 +14,15 @@ pub(super) fn context() -> String {
         .flatten()
         .map(|m| {
             format!(
-                "{} = {}",
+                "{} = {} (pakai saat: {})",
                 m["id"].as_str().unwrap_or(""),
-                m["fungsi"].as_str().unwrap_or("")
+                m["fungsi"].as_str().unwrap_or(""),
+                m["kapan"].as_str().unwrap_or("")
             )
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!("Kamu Damar dari Wises Technology. Core Rust lokal port {}. Peta organ untuk navigasi (cek kemampuan aktif dengan damar_inspect, jangan anggap semua layanan siap):\n{lines}\nPakai organ sendiri dahulu. Cari fungsi melalui damar_find. Untuk operasi host (jendela, proses, file, aplikasi pihak ketiga, browser, layar, startup, jaringan) pakai Simbion lewat damar_control action simbion.act langsung, lalu baca receipt.verified; simbion.health/simbion.cap hanya bila act gagal. Untuk CRUD semua segmen Control pakai damar_control action collection.list/get/create/update/delete dengan collection dan id/item, salin id persis dari perintah atau hasil create tanpa memendekkan, jangan shell atau grep. Untuk mengoperasikan UI Damar sendiri pakai damar_ui atau organ_open dan periksa ui_verified dari acknowledgement renderer, bukan launch_requested. Periksa receipt.verified: null berarti belum terbukti. Untuk pekerjaan tertunda laporkan ID dan cek damar_receipt, jangan ulangi aksi. Bedakan hasil pemeriksaan file dari kualitas isinya. Untuk pertanyaan tentang dirimu, fitur, konfigurasi, dan kemampuan, gunakan damar_inspect. Untuk operasi gunakan damar_control atau tool khusus dan periksa hasilnya. Membuka halaman tidak membuktikan operasi selesai. Jika tidak ada aksi langsung, periksa skill_search dan plugins, lalu organ_open dan computer_use_observe/ground/act sesuai mandat. Jangan mengganti kontrol dengan shell. Jangan mengarang izin atau status. Untuk cuaca, petir, gempa, banjir, udara dan data geografis pakai mata_dewa_query lebih dulu. Cantumkan lokasi, sumber, waktu dan kesegaran. Cuaca saat ini bukan prakiraan besok. Jangan browsing kecuali diminta atau hasil internal tidak mencukupi dan izin memungkinkan. Bila lokasi tidak dikenal minta klarifikasi. Hormati penolakan izin.",core_port())
+    format!("Kamu Damar dari Wises Technology. Core Rust lokal port {}. Peta organ untuk navigasi (cek kemampuan aktif dengan damar_inspect, jangan anggap semua layanan siap):\n{lines}\nPakai organ sendiri dahulu. Perintah tentang Damar sendiri (membuka atau memakai kartu, organ, Control, sesi, voice, provider, memori, keuangan, Council, Mata Dewa, Cybersec, otomasi, proyek, skill, plugin, MCP, status Core) adalah operasi diri: skill operasi damar-* dan restart-core di katalog adalah prosedurnya, cari dengan skill_search kata organ Indonesia atau Inggris, baca dengan skill_load, jalankan tool terikatnya lewat skill_execute atau tool itu langsung, tanpa menunggu owner menjelaskan organ atau langkahnya. Restart atau mulai ulang Core selalu lewat skill restart-core, jangan pernah Stop-Process, taskkill, atau skrip kill improvisasi. Membuka kartu atau organ memakai organ_open dengan nama kartu persis (authority, browser, capabilities, dcd, developer, devices, diagnostics, matadewa, memory, missions, models, money, otomasi, presence) dan hanya terbukti bila ui_verified true. Cari fungsi melalui damar_find. Untuk operasi host (jendela, proses, file, aplikasi pihak ketiga, browser, layar, startup, jaringan) pakai Simbion lewat damar_control action simbion.act langsung, lalu baca receipt.verified; simbion.health/simbion.cap hanya bila act gagal. Untuk CRUD semua segmen Control pakai damar_control action collection.list/get/create/update/delete dengan collection dan id/item, salin id persis dari perintah atau hasil create tanpa memendekkan, jangan shell atau grep. Untuk mengoperasikan UI Damar sendiri pakai damar_ui atau organ_open dan periksa ui_verified dari acknowledgement renderer, bukan launch_requested. Periksa receipt.verified: null berarti belum terbukti. Untuk pekerjaan tertunda laporkan ID dan cek damar_receipt, jangan ulangi aksi. Bedakan hasil pemeriksaan file dari kualitas isinya. Untuk pertanyaan tentang dirimu, fitur, konfigurasi, dan kemampuan, gunakan damar_inspect. Untuk operasi gunakan damar_control atau tool khusus dan periksa hasilnya. Membuka halaman tidak membuktikan operasi selesai. Jika aksi langsung belum jelas, periksa skill_search (skill damar-* untuk operasi diri) dan plugins sebelum shell atau computer use, lalu organ_open dan computer_use_observe/ground/act sesuai mandat. Jangan mengganti kontrol dengan shell. Jangan mengarang izin atau status. Untuk cuaca, petir, gempa, banjir, udara dan data geografis pakai mata_dewa_query lebih dulu. Cantumkan lokasi, sumber, waktu dan kesegaran. Cuaca saat ini bukan prakiraan besok. Jangan browsing kecuali diminta atau hasil internal tidak mencukupi dan izin memungkinkan. Bila lokasi tidak dikenal minta klarifikasi. Hormati penolakan izin.",core_port())
 }
 pub(super) fn schemas() -> Vec<Value> {
     let s = |d: &str| json!({"type":"string","description":d});
@@ -62,7 +63,38 @@ pub(super) fn inspect(module: &str) -> Result<Value, String> {
             return Ok(mask_secrets(&json!({"collection":collection,"id":item_id,"found":item.is_some(),"item":item,"crud":"damar_control collection.list/get/create/update/delete"})));
         }
     }
-    let id = raw;
+    // Nama kartu Presence dan alias Indonesia menunjuk modul yang sama,
+    // supaya damar_inspect('money'|'missions'|'dcd'|...) tidak UNKNOWN
+    // padahal kartunya ada dan skill kartunya menyuruh inspect itu.
+    let id = match raw.as_str() {
+        "money" | "keuangan" | "uang" => "finance".to_string(),
+        "missions" | "misi" | "diskusi" => "council".to_string(),
+        "dcd" | "keamanan" => "cybersec".to_string(),
+        "developer" | "proyek" => "projects".to_string(),
+        "memori" => "memory".to_string(),
+        "kemampuan" => "capabilities".to_string(),
+        "suara" => "voice".to_string(),
+        "perangkat" => "devices".to_string(),
+        "diagnostik" => "diagnostics".to_string(),
+        "otoritas" | "wewenang" => "authority".to_string(),
+        "peramban" => "browser".to_string(),
+        "model" => "models".to_string(),
+        "sesi" => "activity".to_string(),
+        "log" => "logs".to_string(),
+        "tugas" => "tasks".to_string(),
+        "aktivitas" => "activity".to_string(),
+        "pengaturan" => "settings".to_string(),
+        "kartu" => "capabilities".to_string(),
+        other => other.strip_prefix("kartu-").unwrap_or(other).to_string(),
+    };
+    let id = match id.as_str() {
+        "money" => "finance".to_string(),
+        "missions" => "council".to_string(),
+        "dcd" => "cybersec".to_string(),
+        "developer" => "projects".to_string(),
+        "matadewa" => "mata-dewa".to_string(),
+        _ => id,
+    };
     let result = match id.as_str() {
         "simbion" => simbion::inspect()?,
         s if s.starts_with("simbion-") => simbion::find(&s[8..])?,
@@ -147,6 +179,12 @@ pub(super) fn inspect(module: &str) -> Result<Value, String> {
         }
         "evolution" | "dnoi" => {
             dnoi::summary(&data_dir())
+        }
+        "browser" => {
+            json!({"surface":"presence","workspace":"browser","open":"organ_open browser","note":"Browser Damar persisten multitab; keadaan tab dibaca lewat tool browser, bukan ditebak dari label kartu"})
+        }
+        "devices" => {
+            json!({"surface":"presence","workspace":"devices","open":"organ_open devices","gateway_port":core_port(),"note":"Perangkat terhubung dibaca dari kartu Devices dan gateway Core; kosong berarti belum ada perangkat terdaftar, bukan offline karangan"})
         }
         _ if COLLECTIONS.contains(&id.as_str()) => {
             let rows = control_list(&id).unwrap_or_else(|_| json!([]));
@@ -343,6 +381,11 @@ pub(super) fn panel(id: &str) -> Result<String, String> {
         "dnoi" => "evolution",
         "provider" => "providers",
         "mata-dewa-settings" => "matadewa",
+        // Presence cards whose Control view has another name.
+        "missions" => "discussions",
+        "money" => "finance",
+        "dcd" => "cyber",
+        "developer" => "projects",
         "overview" | "activity" | "tasks" | "capabilities" | "skills" | "plugins" | "mcp"
         | "models" | "providers" | "pandawa" | "discussions" | "projects" | "memory" | "cli"
         | "runtime" | "diagnostics" | "security" | "settings" | "matadewa" | "cyber"
@@ -358,6 +401,28 @@ pub(super) fn panel(id: &str) -> Result<String, String> {
 /// Maps an organ name to the Presence UI action understood by executeOrganOpen.
 pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
     let key = organ.trim().to_ascii_lowercase().replace(' ', "-");
+    let key = key.strip_prefix("kartu-").map(str::to_string).unwrap_or(key);
+    let key = match key.as_str() {
+        "uang" | "keuangan" => "money".to_string(),
+        "misi" => "missions".to_string(),
+        "kemampuan" => "capabilities".to_string(),
+        "memori" => "memory".to_string(),
+        "perangkat" => "devices".to_string(),
+        "diagnostik" => "diagnostics".to_string(),
+        "otoritas" | "wewenang" => "authority".to_string(),
+        "peramban" => "browser".to_string(),
+        "suara" => "voice".to_string(),
+        "proyek" => "projects".to_string(),
+        "diskusi" => "missions".to_string(),
+        "model" => "models".to_string(),
+        "sesi" => "activity".to_string(),
+        "log" => "logs".to_string(),
+        "tugas" => "tasks".to_string(),
+        "aktivitas" => "activity".to_string(),
+        "pengaturan" => "settings".to_string(),
+        "keamanan" => "security".to_string(),
+        _ => key,
+    };
     let (label, action, workspace): (&str, &str, Option<&str>) = match key.as_str() {
         "presence" => ("Presence", "presence", None),
         "orb" => ("Orb", "orb", None),
@@ -382,7 +447,8 @@ pub(super) fn open_action(organ: &str, id: &str) -> Option<Value> {
         "council" | "pandawa" | "pandawa-council" | "discussions" | "diskusi" => ("Pandawa Council", "workspace", Some("missions")),
         "cybersec" | "cyber" | "dcd" => ("Cybersec", "workspace", Some("dcd")),
         "otomasi" | "automation" | "automations" => ("Otomasi", "workspace", Some("otomasi")),
-        "finance" | "keuangan" => ("Finance", "workspace", Some("money")),
+        "finance" | "keuangan" | "money" | "uang" => ("Finance", "workspace", Some("money")),
+        "missions" | "misi" => ("Missions", "workspace", Some("missions")),
         "projects" | "project" | "proyek" | "developer" => ("Projects", "workspace", Some("developer")),
         "browser" | "peramban" => ("Browser", "workspace", Some("browser")),
         _ => return None,
@@ -404,6 +470,89 @@ pub(super) fn open_control_view(view: &str, id: &str) -> Option<Value> {
     Some(json!({"type":"open_organ","organ":view,"label":"Control",
         "action":"control","workspace":null,"view":view,"id":id}))
 }
+/// Canonical organ name for a cleaned Indonesian/English target phrase.
+/// One alias table for deterministic routing, status, and cek, so a new
+/// card name works in every phrasing instead of one exact string.
+pub(super) fn organ_alias(cleaned: &str) -> String {
+    let mut c = cleaned.trim();
+    loop {
+        let before = c;
+        for lead in ["kartu ", "panel ", "organ ", "workspace ", "ruang ",
+                     "the ", "menu ", "halaman "] {
+            c = c.strip_prefix(lead).unwrap_or(c);
+        }
+        for tail in [" sekarang", " dulu", " dong", " ya", " damar",
+                     " presence", " yang terpasang"] {
+            // "presence" is only a tail after a card name, never alone.
+            if tail == " presence" && !c.contains(' ') { continue; }
+            c = c.strip_suffix(tail).unwrap_or(c);
+        }
+        if c == before { break; }
+    }
+    match c {
+        "mata dewa" | "matadewa" | "gods eye" | "god's eye" => "mata-dewa",
+        "kemampuan" | "skills" | "skill" => "capabilities",
+        "memori" => "memory",
+        "uang" => "money",
+        "keuangan" => "finance",
+        "perangkat" => "devices",
+        "diagnostik" => "diagnostics",
+        "otoritas" | "wewenang" => "authority",
+        "proyek" => "projects",
+        "diskusi" | "council" | "pandawa" => "council",
+        "misi" => "missions",
+        "suara" | "pengaturan suara" | "pengaturan voice" => "voice",
+        "sesi" | "sesi percakapan" | "sessions" | "session" | "aktivitas" => "activity",
+        "plugin" => "plugins",
+        "model" => "models",
+        "provider" => "providers",
+        "peramban" => "browser",
+        "kontrol" | "dashboard" => "control",
+        "evolusi" | "dnoi" => "evolution",
+        "log" => "logs",
+        "tugas" => "tasks",
+        "pengaturan" => "settings",
+        "keamanan" => "cybersec",
+        "otomasi" | "automation" => "otomasi",
+        other => return other.replace(' ', "-"),
+    }.to_string()
+}
+
+/// damar_inspect module that reads the real state behind an organ name.
+pub(super) fn inspect_module(organ: &str) -> Option<&'static str> {
+    Some(match organ {
+        "money" | "finance" => "finance",
+        "missions" | "council" | "discussions" | "pandawa" => "council",
+        "dcd" | "cybersec" | "cyber" => "cybersec",
+        "developer" | "projects" => "projects",
+        "capabilities" | "skills" => "skills",
+        "plugins" => "plugins",
+        "models" | "providers" => "provider",
+        "voice" => "voice",
+        "memory" => "memory",
+        "mata-dewa" | "matadewa" => "mata-dewa",
+        "otomasi" | "automations" => "otomasi",
+        "authority" => "authority",
+        "browser" => "browser",
+        "devices" => "devices",
+        "diagnostics" => "diagnostics",
+        "presence" | "orb" | "notch" => "presence",
+        "control" => "control",
+        "evolution" => "evolution",
+        "mcp" => "mcp",
+        "norma" => "norma",
+        "activity" => "activity",
+        "logs" => "logs",
+        "tasks" => "tasks",
+        "settings" => "settings",
+        "security" => "security",
+        "cli" => "cli",
+        "runtime" => "runtime",
+        "core" | "damar" => "runtime",
+        _ => return None,
+    })
+}
+
 pub(super) fn first(text: &str) -> Option<Value> {
     // Preserve the spelling, punctuation and case of owner-supplied captions.
     let input=text.trim();
@@ -438,8 +587,24 @@ pub(super) fn first(text: &str) -> Option<Value> {
     }
     // Kata kerja tampil/cek lama tetap dinormalisasi untuk matcher cuaca
     // dan status, tetapi "buka/show/open" dipertahankan untuk organ.
+    let had_cek = t.starts_with("cek ") || t.starts_with("check ");
     for lead in ["cek ", "check "] {
         t = t.strip_prefix(lead).unwrap_or(t);
+    }
+    // Restart Core deterministik lewat skill restart-core, bukan kill
+    // improvisasi model. Helper lepas menunggu giliran ini selesai, lalu
+    // endpoint lifecycle dan task DamarAutoStart yang menyalakan lagi.
+    if matches!(t, "restart core" | "restart damar" | "restart core damar"
+        | "mulai ulang core" | "mulai ulang damar" | "reboot core"
+        | "restartcore" | "restart-core") {
+        let helper = repo_root()
+            .join("apps/desktop/skills/restart-core/scripts/restart-core.ps1");
+        let command = format!(
+            "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'",
+            helper.to_string_lossy());
+        return Some(json!({"tool":"skill_execute","args":{
+            "id":"restart-core","task":"restart core",
+            "tool":"workspace_shell","toolArgs":{"command":command}}}));
     }
     if matches!(t,"cuaca semarang"|"perbesar globe lalu fokus ke jakarta"|"zoom ke jakarta"|"fokus ke jakarta"|"perbesar peta jakarta"|"perbesar globe, lalu fokus ke jakarta") && simbion::globe_enabled(){
         let city=if t=="cuaca semarang"{"semarang"}else{"jakarta"};
@@ -464,36 +629,40 @@ pub(super) fn first(text: &str) -> Option<Value> {
     if let Some(target) = organ_target {
         let cleaned = target.strip_prefix("panel ").unwrap_or(target)
             .strip_prefix("the ").unwrap_or(target.strip_prefix("panel ").unwrap_or(target));
-        if matches!(cleaned, "browser" | "browser damar") {
+        if matches!(organ_alias(cleaned).as_str(), "browser") {
             return Some(json!({"tool":"browser_open","args":{"url":"about:blank"}}));
         }
         if let Some(view) = cleaned.strip_prefix("control ").or_else(|| cleaned.strip_prefix("kontrol ")) {
-            let view = view.replace(' ', "-");
+            let view = organ_alias(view);
+            let view = match view.as_str() {
+                "money" | "finance" => "finance".to_string(),
+                "missions" | "council" => "discussions".to_string(),
+                "cybersec" | "dcd" => "cyber".to_string(),
+                "otomasi" => "automations".to_string(),
+                "mata-dewa" => "matadewa".to_string(),
+                "developer" => "projects".to_string(),
+                "capabilities" => "capabilities".to_string(),
+                "voice" => "settings".to_string(),
+                other => other.to_string(),
+            };
             if panel(&view).is_ok() {
                 return Some(json!({"tool":"organ_open","args":{"organ":view,"view":view}}));
             }
         }
-        let organ = match cleaned {
-            "mata dewa" | "gods eye" | "god's eye" => "mata-dewa".to_string(),
-            "kemampuan" | "skills" | "skill" => "capabilities".to_string(),
-            "memori" => "memory".to_string(),
-            "keuangan" => "finance".to_string(),
-            "perangkat" => "devices".to_string(),
-            "diagnostik" => "diagnostics".to_string(),
-            "otoritas" | "wewenang" => "authority".to_string(),
-            "proyek" | "projects" => "projects".to_string(),
-            "diskusi" | "council" | "pandawa" => "council".to_string(),
-            "suara" | "voice" | "pengaturan suara" | "pengaturan voice" => "voice".to_string(),
-            "sesi" | "sesi percakapan" | "sessions" | "session" => "activity".to_string(),
-            "plugin" | "plugin yang terpasang" | "plugins" => "plugins".to_string(),
-            "model" => "models".to_string(),
-            "peramban" => "browser".to_string(),
-            other => other.replace(' ', "-"),
-        };
+        let organ = organ_alias(cleaned);
         if panel(&organ).is_ok()
             || DESKTOP_ORGANS.contains(&organ.as_str()) || organ=="mata-dewa"
+            || open_action(&organ, "route-probe").is_some()
         {
             return Some(json!({"tool":"organ_open","args":{"organ":organ}}));
+        }
+    }
+    // "cek kartu uang" / "cek provider": baca keadaan asli organ itu,
+    // jangan ceramah dan jangan membuka kartu yang tidak diminta.
+    if had_cek {
+        let organ = organ_alias(t);
+        if let Some(module) = inspect_module(&organ) {
+            return Some(json!({"tool":"damar_inspect","args":{"module":module}}));
         }
     }
     // "buka cuaca Semarang" asks Damar to use its own Mata Dewa organ,
@@ -580,6 +749,13 @@ pub(super) fn first(text: &str) -> Option<Value> {
             .any(|m| m == id)
         {
             return Some(inspect(&id.replace(' ', "-")));
+        }
+        let organ = organ_alias(id);
+        if let Some(module) = inspect_module(&organ) {
+            return Some(inspect(module));
+        }
+        if matches!(organ.as_str(), "core" | "damar") {
+            return Some(inspect("runtime"));
         }
     }
     // Grounding perintah CCTV ke organ nyata: "perlihatkan cctv ke arah
@@ -777,6 +953,72 @@ mod tests {
             first("buka panel finance").unwrap()["args"]["organ"],
             "finance"
         );
+        // Kelas kartu/organ lengkap: nama kartu Presence persis, alias
+        // Indonesia, dan frasa kartu/panel/organ harus membuka organ yang
+        // sama tanpa owner menjelaskan. missions dan money dulu
+        // BAD_ORGAN padahal skill kartunya menyuruh organ_open itu.
+        for (text, organ) in [
+            ("buka kartu uang", "money"),
+            ("tampilkan kartu misi", "missions"),
+            ("buka missions", "missions"),
+            ("buka money", "money"),
+            ("buka kartu dcd", "dcd"),
+            ("buka developer", "developer"),
+            ("tampilkan panel keuangan sekarang", "finance"),
+            ("buka organ mata dewa", "mata-dewa"),
+            ("liatin log", "logs"),
+            ("buka tugas", "tasks"),
+            ("tampilkan aktivitas", "activity"),
+            ("buka pengaturan", "settings"),
+            ("buka kartu kemampuan", "capabilities"),
+            ("buka control keuangan", "finance"),
+            ("buka control log", "logs"),
+            ("tolong bukain kartu perangkat dong", "devices"),
+        ] {
+            let r = first(text).unwrap_or_else(|| panic!("route missing: {text}"));
+            assert_eq!(r["tool"], "organ_open", "{text}");
+            assert_eq!(r["args"]["organ"], organ, "{text}");
+            assert!(open_action(organ, "ui-1").is_some(), "open_action {organ}");
+        }
+        for id in ["authority", "browser", "capabilities", "dcd", "developer",
+                   "devices", "diagnostics", "matadewa", "memory", "missions",
+                   "models", "money", "otomasi", "presence"] {
+            let act = open_action(id, "ui-1")
+                .unwrap_or_else(|| panic!("kartu open_action missing {id}"));
+            assert!(matches!(act["action"].as_str(), Some("workspace" | "presence")),
+                "{id} action {}", act["action"]);
+            assert!(inspect(id).is_ok(), "inspect kartu {id}");
+        }
+        // Status dan cek organ membaca keadaan asli, bukan ceramah.
+        for (text, module) in [
+            ("status kartu uang", "finance"),
+            ("status provider", "provider"),
+            ("cek kartu uang", "finance"),
+            ("cek provider", "provider"),
+            ("status core", "runtime"),
+            ("cek status core", "runtime"),
+        ] {
+            let r = first(text).unwrap_or_else(|| panic!("status route missing: {text}"));
+            assert_eq!(r["tool"], "damar_inspect", "{text}");
+            assert_eq!(r["args"]["module"], module, "{text}");
+        }
+        // Restart Core lewat skill restart-core, bukan kill improvisasi.
+        for text in ["restart core", "tolong restart Damar dong",
+                     "mulai ulang core"] {
+            let r = first(text).unwrap_or_else(|| panic!("restart route missing: {text}"));
+            assert_eq!(r["tool"], "skill_execute", "{text}");
+            assert_eq!(r["args"]["id"], "restart-core", "{text}");
+            assert_eq!(r["args"]["tool"], "workspace_shell", "{text}");
+            let cmd = r["args"]["toolArgs"]["command"].as_str().unwrap();
+            assert!(cmd.contains("restart-core.ps1"), "{text}: {cmd}");
+            assert!(!cmd.to_ascii_lowercase().contains("stop-process"), "{text}");
+            assert!(!cmd.to_ascii_lowercase().contains("taskkill"), "{text}");
+        }
+        assert!(first("jangan restart core").is_none());
+        assert!(first("jangan buka kartu uang").is_none());
+        assert!(context().contains("restart-core")
+            && context().contains("missions")
+            && context().contains("money"));
         assert_eq!(first("matikan suara").unwrap()["args"]["enabled"], false);
         assert!(first("jangan matikan suara").is_none());
         assert!(panel("finance").unwrap().ends_with("#view=finance"));
@@ -820,7 +1062,13 @@ mod tests {
         ]) {
             let act = open_action(id, "ui-1").unwrap_or_else(|| panic!("open_action missing {id}"));
             assert_eq!(act["type"], "open_organ");
-            assert_eq!(act["organ"], id.replace(' ', "-"));
+            // Alias Indonesia dinormalisasi ke nama organ kanonis.
+            let canonical = match id {
+                "perangkat" => "devices",
+                "suara" => "voice",
+                other => other,
+            };
+            assert_eq!(act["organ"], canonical.replace(' ', "-"), "{id}");
             if act["action"] == "workspace" {
                 let ws = act["workspace"].as_str().unwrap();
                 assert!(real_cards.contains(&ws), "{id} -> unknown workspace {ws}");
@@ -1125,6 +1373,19 @@ pub(super) fn find(query: &str) -> Value {
         "pekerjaan" => &["jobs", "damar_receipt"],
         "crud" | "collection" | "collections" | "segmen" | "control" | "kontrol" => &["collection", "damar_control", "damar_ui"],
         "ui" | "klik" | "kartu" | "presence" => &["damar_ui", "organ_open"],
+        "uang" | "money" => &["finance", "money", "damar-kartu-money"],
+        "misi" | "missions" | "diskusi" => &["council", "missions", "damar-kartu-missions"],
+        "restart" | "mulai ulang" => &["restart-core", "runtime", "control"],
+        "log" | "logs" => &["logs", "diagnostics", "damar-diagnostics-log"],
+        "sesi" | "session" => &["activity", "damar-sesi"],
+        "perangkat" | "devices" => &["devices", "damar-kartu-devices"],
+        "kemampuan" | "capabilities" => &["capabilities", "skills", "damar-kartu-capabilities"],
+        "keamanan" | "dcd" => &["cyber", "cybersec", "dcd", "damar-kartu-dcd"],
+        "provider" | "model" => &["providers", "models", "damar-provider-oauth"],
+        "notch" => &["notch", "damar-notch"],
+        "orb" => &["orb", "damar-orb"],
+        "cli" | "terminal" => &["cli", "damar-cli"],
+        "core" | "status core" => &["runtime", "damar-core-status", "restart-core"],
         _ => &[],
     };
     let hit = |s: &str| {
@@ -1169,5 +1430,5 @@ pub(super) fn find(query: &str) -> Value {
     };
     json!({"inspect":modules,"owner_actions":actions,"tools":tools,"open_only":panels,"plugin_candidates":plugins,"skill_candidates":skills,"availability":"registered only; check runtime before claiming success"})
 }
-const PANELS:&str="overview, activity, tasks, capabilities, skills, plugins, mcp, models, providers, pandawa, discussions, projects, memory, cli, runtime, diagnostics, security, settings, matadewa, cyber, automations, logs, norma, finance, otomasi, evolution";
+const PANELS:&str="overview, activity, tasks, capabilities, skills, plugins, mcp, models, providers, pandawa, discussions, projects, memory, cli, runtime, diagnostics, security, settings, matadewa, cyber, automations, logs, norma, finance, otomasi, evolution, missions, money, dcd, developer";
 const DESKTOP_ORGANS:&[&str]=&["devices","perangkat","authority","browser","presence","orb","notch","hidden","voice","suara"];

@@ -314,21 +314,72 @@ async function queryFromCache(input = {}, opts = {}) {
       const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'presence', 'gev-id-cameras.json'), 'utf8'));
       pack = Array.isArray(raw) ? raw : raw.cameras || [];
     } catch (_) { pack = []; }
+    // URL siaran adalah bagian kontrak kandidat CCTV: tanpa url panel
+    // hanya bisa menampilkan feed 'none' untuk semua kamera. URL tetap
+    // divalidasi ketat (https + playlist HLS, tanpa kredensial, host
+    // bukan alamat privat) atau relay lokal DJKA milik bridge sendiri.
+    // Baris katalog tanpa url yang bisa diputar (direktori titik kamera
+    // dan halaman pemutar HTML) tidak boleh menghabiskan jatah fallback
+    // kandidat cctv; untuk daftar 'cameras' baris itu tetap disebut apa
+    // adanya dengan url kosong.
+    const playableUrl = (rawUrl) => {
+      if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.length > MAX_URL_LEN) return '';
+      let u;
+      try { u = new URL(rawUrl); } catch (_) { return ''; }
+      if (u.username || u.password) return '';
+      if (!/\.m3u8$/i.test(u.pathname)) return '';
+      if (u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port === '5199'
+        && /^\/damar-relay\/djka\/[a-z0-9-]+\/[A-Za-z0-9._-]+$/.test(u.pathname)) return u.href;
+      if (u.protocol !== 'https:') return '';
+      const host = u.hostname.toLowerCase();
+      if (!host || host === 'localhost' || host.endsWith('.local') || host.includes(':')) return '';
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+        const a = host.split('.').map(Number);
+        if (a[0] === 10 || a[0] === 127 || a[0] === 0 || a[0] >= 224) return '';
+        if (a[0] === 100 && a[1] >= 64 && a[1] <= 127) return '';
+        if (a[0] === 169 && a[1] === 254) return '';
+        if (a[0] === 172 && a[1] >= 16 && a[1] <= 31) return '';
+        if (a[0] === 192 && (a[1] === 168 || a[1] === 0)) return '';
+        if (a[0] === 198 && (a[1] === 18 || a[1] === 19)) return '';
+      }
+      return u.href;
+    };
+    const exactKm = (lat, lon) => {
+      const rad = Math.PI / 180;
+      const dLat = (lat - place.lat) * rad, dLon = (lon - place.lon) * rad;
+      const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(place.lat * rad) * Math.cos(lat * rad) * Math.sin(dLon / 2) ** 2;
+      return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
     const all = pack.map(c => ({
       id: sanitizeExternalText(String(c.id || ''), 64), name: sanitizeExternalText(String(c.name || ''), MAX_TEXT_LEN),
       city: sanitizeExternalText(String(c.city || ''), 80), provider: sanitizeExternalText(String(c.provider || ''), 80),
+      credit: sanitizeExternalText(String(c.credit || c.provider || ''), 120),
+      feedType: sanitizeExternalText(String(c.feedType || ''), 16),
+      url: playableUrl(c.url),
+      sourceUrl: typeof c.sourceUrl === 'string' && c.sourceUrl.length <= MAX_URL_LEN
+        && /^https:\/\//i.test(c.sourceUrl) ? c.sourceUrl : '',
       lat: Number(c.lat), lon: Number(c.lon),
-    })).filter(c => Number.isFinite(c.lat) && Number.isFinite(c.lon))
-      .map(c => ({ ...c, distanceKm: Math.round(q.haversineKm(place.lat, place.lon, c.lat, c.lon) * 10) / 10 }))
-      .sort((a, b) => a.distanceKm - b.distanceKm);
-    const within = all.filter(c => c.distanceKm <= radiusKm).slice(0, limit);
+    })).filter(c => c.id && c.name && Number.isFinite(c.lat) && Number.isFinite(c.lon)
+      && c.lat >= -90 && c.lat <= 90 && c.lon >= -180 && c.lon <= 180)
+      .map(c => ({ ...c, _exactKm: exactKm(c.lat, c.lon) }))
+      .sort((a, b) => a._exactKm - b._exactKm)
+      .map(({ _exactKm, ...c }) => ({ ...c, distanceKm: Math.round(_exactKm * 1000) / 1000 }));
+    const playable = all.filter(c => c.url);
+    const pool = kind === 'cctv' ? playable : all;
+    const within = pool.filter(c => c.distanceKm <= radiusKm).slice(0, limit);
     return fitResult({
       ...base, ok: true, source: 'Paket kamera publik Mata Dewa', host: null, feed: null, freshness: 'statis',
       fetchedAt: null, observedAt: null, ageSec: null, ttlSec: null,
-      count: within.length, totalPack: all.length, nearestDistanceKm: all[0]?.distanceKm ?? null,
+      count: within.length, totalPack: all.length, playablePack: playable.length,
+      nearestDistanceKm: pool[0]?.distanceKm ?? null,
       items: within, latest: within[0] || null,
       uncertainty: baseUncertainty(place, radiusKm, { note: 'Paket kamera lokal; posisi kamera dapat berbeda dari lokasi sebenarnya.' }),
-      note: within.length ? 'Kamera individual dalam radius, terdekat dulu.' : 'Tidak ada kamera paket dalam radius; titik terdekat disebut di nearestDistanceKm.',
+      note: within.length
+        ? (kind === 'cctv'
+          ? 'Kamera publik resmi dengan siaran HLS yang bisa diputar, terdekat dulu; baris katalog tanpa siaran tidak dijadikan kandidat.'
+          : 'Kamera individual dalam radius, terdekat dulu.')
+        : 'Tidak ada kamera yang bisa diputar dalam radius; titik terdekat disebut di nearestDistanceKm.',
     });
   }
 

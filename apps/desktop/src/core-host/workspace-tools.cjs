@@ -397,12 +397,28 @@ function runShell(line, cwd, signal, timeoutMs) {
 // One approved file write through the separate writer process (see workspace-writer.cjs). before: 'absent' | sha256.
 // The writer runs inside the same AppContainer: even a junction swapped into the workspace at the last instant cannot
 // make it write outside, because the kernel refuses it (the sandbox SID has no write right anywhere else).
-function writeFile({ node, root, rel, content, before, protectedRoots, remove = false, requireAppContainer = false }) {
+async function writeFile(request) {
+  const { root, rel } = request;
+  if (typeof rel !== 'string' || !rel || rel.length > 400 || rel.includes('\0') || path.isAbsolute(rel) || /[:*?"<>|]/.test(rel)) throw Error('PATH_INVALID');
+  const dir = path.dirname(path.resolve(root, rel));
+  const relative = path.relative(root, dir);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw Error('OUTSIDE_WORKSPACE');
+  // Create missing directories one at a time under an already pinned parent.
+  // Each pass reopens every component and rejects any substituted junction.
+  let parent = root;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    const next = path.join(parent, part);
+    if (!fs.existsSync(next)) await invokeWriter(request, parent, path.relative(root, next));
+    parent = next;
+  }
+  return invokeWriter(request, dir, null);
+}
+function invokeWriter({ node, root, rel, content, before, protectedRoots, remove = false, requireAppContainer = false }, pinned, prepare) {
   return new Promise((resolve, reject) => {
     if (!sandbox.python || !sandbox.ledger) return reject(Error('CONTAINMENT_UNAVAILABLE'));
     const allowJobFallback = !requireAppContainer && process.env.DAMAR_SANDBOX_REQUIRE_APPCONTAINER !== '1';
     const modeFile = makeModeFile();
-    const child = spawn(sandbox.python, [...sandboxArgs(root, node, [path.dirname(WRITER)], { allowJobFallback, modeFile }), node, ...NODE_NO_REALPATH, WRITER], { cwd: root, env: { SystemRoot: process.env.SystemRoot }, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(sandbox.python, [...sandboxArgs(root, node, [path.dirname(WRITER)], { allowJobFallback, modeFile }), node, ...NODE_NO_REALPATH, WRITER], { cwd: root, env: { SystemRoot: process.env.SystemRoot, DAMAR_WRITER_DIRECTORY: pinned }, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = ''; const timer = setTimeout(() => child.kill(), 15000);
     child.stdout.on('data', d => { out = (out + d).slice(0, 4096); });
     child.stderr.on('data', d => { err = (err + d).slice(0, 1024); });
@@ -422,7 +438,7 @@ function writeFile({ node, root, rel, content, before, protectedRoots, remove = 
       }
       if (r.ok) resolve({ ...r, ...cFields }); else reject(Error(String(r.error || 'WRITE_FAILED').slice(0, 60)));
     });
-    child.stdin.end(JSON.stringify({ root, rel, contentB64: Buffer.from(content || '', 'utf8').toString('base64'), before, protectedRoots, remove }));
+    child.stdin.end(JSON.stringify({ root, rel, prepare, contentB64: Buffer.from(content || '', 'utf8').toString('base64'), before, protectedRoots, remove }));
   });
 }
 

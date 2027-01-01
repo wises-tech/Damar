@@ -1548,7 +1548,7 @@
   "lat": -6.914182,
   "lon": 107.701506,
   "feedType": "hls",
-  "url": "https://pelindung.bandung.go.id:3443/video/HIKSVISION/Alunalunujungberung .m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HIKSVISION/Alunalunujungberung%20.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -3872,7 +3872,7 @@
   "lat": -6.94869658969201,
   "lon": 107.63384521007539,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HUAWEI/soetabubattt.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HUAWEI/soetabubattt.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -3886,7 +3886,7 @@
   "lat": -6.9452725921168375,
   "lon": 107.64191865921022,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HUAWEI/soetakircon.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HUAWEI/soetakircon.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -3900,7 +3900,7 @@
   "lat": -6.946151225287768,
   "lon": 107.64187037944795,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconn.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconn.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -3914,7 +3914,7 @@
   "lat": -6.945501569404383,
   "lon": 107.64257311820984,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconnn.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconnn.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -3928,7 +3928,7 @@
   "lat": -6.945831722506446,
   "lon": 107.64154851436616,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconnnn.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HUAWEI/soetakirconnnn.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"
@@ -4404,7 +4404,7 @@
   "lat": -6.918209887653188,
   "lon": 107.61279523372652,
   "feedType": "hls",
-  "url": "https:/pelindung.bandung.go.id:3443/video/HIKSVISION/Tamblong.m3u8",
+  "url": "https://pelindung.bandung.go.id:3443/video/HIKSVISION/Tamblong.m3u8",
   "sourceUrl": "https://pelindung.bandung.go.id/",
   "sourceKind": "configured",
   "credit": "Pemerintah Kota Bandung, Diskominfo (Pelindung)"

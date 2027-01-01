@@ -13,7 +13,7 @@
 // Copilot extension, Qwen Code).
 //
 // Providers that cannot finish a one-click login without a client secret keep empty defaults
-// (gemini-cli, antigravity, iflow). Their Control card shows only a Login button: pressing it
+// (gemini-cli, iflow). Their Control card shows only a Login button: pressing it
 // returns one honest line (OAUTH_ONE_CLICK_UNAVAILABLE) instead of a form. The DPAPI vault
 // route `oauth-client-<id>` stays supported for owners who already stored credentials, and
 // getProvider() merges those values over the defaults for backward compatibility.
@@ -24,7 +24,60 @@
 // so the browser redirect completes the login without any pasted URL).
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+
+// Antigravity installed-app client: the ID is a public identifier; the
+// secret is never embedded here. It is read at runtime from env or from
+// the owner's own installed Antigravity CLI binary (agy), nearest the
+// client ID inside it, cached 60 s including misses, never logged.
+const ANTIGRAVITY_CLIENT_ID = '1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com';
+const ANTIGRAVITY_BLOCKED_REASON = 'Login Gemini (Antigravity) butuh Antigravity CLI (agy) terpasang di PC ini sekali, atau env DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET. Secret installed-app tidak disimpan di repo Damar.';
+let antigravitySecretCache = { at: 0, value: null };
+function antigravityAgyPaths() {
+  const paths = [];
+  if (process.env.LOCALAPPDATA) {
+    paths.push(path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'));
+    paths.push(path.join(process.env.LOCALAPPDATA, 'agy', 'agy.exe'));
+    paths.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'agy.exe'));
+  }
+  const home = process.env.USERPROFILE || os.homedir();
+  if (home) {
+    paths.push(path.join(home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe'));
+    paths.push(path.join(home, '.local', 'bin', 'agy.exe'));
+  }
+  return [...new Set(paths)];
+}
+function antigravitySecretAvailable() {
+  if (process.env.DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET) return true;
+  if (Date.now() - antigravitySecretCache.at < 60000 && antigravitySecretCache.value) return true;
+  return antigravityAgyPaths().some((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+}
+function antigravityInstalledSecret() {
+  const env = process.env.DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET;
+  if (env) return env;
+  if (Date.now() - antigravitySecretCache.at < 60000) return antigravitySecretCache.value;
+  let found = null;
+  for (const p of antigravityAgyPaths()) {
+    let buf;
+    try { buf = fs.readFileSync(p); } catch { continue; }
+    const clients = [];
+    for (let i = buf.indexOf(ANTIGRAVITY_CLIENT_ID); i >= 0; i = buf.indexOf(ANTIGRAVITY_CLIENT_ID, i + 1)) clients.push(i);
+    if (!clients.length) continue;
+    let best = null;
+    for (let i = buf.indexOf('GOCSPX-'); i >= 0; i = buf.indexOf('GOCSPX-', i + 1)) {
+      const m = /^[A-Za-z0-9_-]{13,160}/.exec(buf.toString('latin1', i, i + 160));
+      if (!m) continue;
+      const dist = Math.min(...clients.map((c) => Math.abs(c - i)));
+      if (!best || dist < best.dist) best = { dist, value: m[0] };
+    }
+    if (best) { found = best.value; break; }
+  }
+  antigravitySecretCache = { at: Date.now(), value: found };
+  return found;
+}
 
 const b64url = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
@@ -159,10 +212,12 @@ const PROVIDERS = Object.freeze({
   antigravity: {
     id: 'antigravity',
     alias: 'ag',
-    label: 'Antigravity',
+    label: 'Gemini (Antigravity)',
     flow: 'auth-code',
     pkce: true,
-    clientId: '',
+    // Public installed-app client ID (not a secret); the secret is read
+    // at runtime from the owner's agy binary, never embedded.
+    clientId: ANTIGRAVITY_CLIENT_ID,
     clientSecret: '',
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -289,6 +344,7 @@ const DEFAULT_REFRESH_LEAD_MS = 5 * 60 * 1000;
 const LOOPBACK_CALLBACKS = Object.freeze({
   claude: { port: 0, path: '/callback' },
   codex: { port: 1455, path: '/auth/callback' },
+  antigravity: { port: 51121, path: '/oauth-callback' },
 });
 
 // One-click login is impossible under the no-secret-in-repo rule for these providers.
@@ -299,7 +355,6 @@ const LOOPBACK_CALLBACKS = Object.freeze({
 // The Control card keeps a Login button and shows this one line; no form is rendered.
 const ONE_CLICK_BLOCKED = Object.freeze({
   'gemini-cli': 'Login satu klik tidak tersedia: exchange token Google menolak request tanpa client_secret, dan secret installed-app Gemini CLI dilarang disimpan di repo (GitHub Push Protection).',
-  antigravity: 'Login satu klik tidak tersedia: exchange token Google menolak request tanpa client_secret, dan secret installed-app Antigravity dilarang disimpan di repo (GitHub Push Protection).',
   iflow: 'Login satu klik tidak tersedia: endpoint token iFlow menolak klien tanpa client_secret, dan iFlow tidak mempublikasikan nilai itu sebagai client publik.',
 });
 
@@ -405,7 +460,11 @@ function createOAuthLogin({ keyStore, fetch, now = Date.now, registrySync = null
     if (!base) throw fail('OAUTH_PROVIDER_UNKNOWN', 404);
     // Merge owner-supplied client credentials (vault) over the empty code defaults.
     const stored = getClientCredentials(id);
-    const P = stored ? { ...base, clientId: stored.clientId || base.clientId || '', clientSecret: stored.clientSecret || base.clientSecret || '' } : base;
+    let P = stored ? { ...base, clientId: stored.clientId || base.clientId || '', clientSecret: stored.clientSecret || base.clientSecret || '' } : base;
+    if (id === 'antigravity' && !P.clientSecret) {
+      const runtime = antigravityInstalledSecret();
+      if (runtime) P = { ...P, clientSecret: runtime };
+    }
     return { P, st: states.get(id) };
   }
 
@@ -557,6 +616,9 @@ function createOAuthLogin({ keyStore, fetch, now = Date.now, registrySync = null
     // a secret we are forbidden to ship. Legacy stored credentials still take the normal path.
     if (ONE_CLICK_BLOCKED[P.id] && !P.clientId) {
       throw fail('OAUTH_ONE_CLICK_UNAVAILABLE', 409, { provider: P.id, reason: ONE_CLICK_BLOCKED[P.id] });
+    }
+    if (P.id === 'antigravity' && !P.clientSecret) {
+      throw fail('OAUTH_ONE_CLICK_UNAVAILABLE', 409, { provider: P.id, reason: ANTIGRAVITY_BLOCKED_REASON });
     }
 
     // One-click providers carry a public client ID (or register one dynamically) and start
@@ -1064,6 +1126,7 @@ function createOAuthLogin({ keyStore, fetch, now = Date.now, registrySync = null
         const st = states.get(P.id);
         const storedClient = getClientCredentials(P.id);
         const effective = storedClient ? { ...P, clientId: storedClient.clientId || P.clientId, clientSecret: storedClient.clientSecret || P.clientSecret || '' } : P;
+        const agBlocked = P.id === 'antigravity' && !effective.clientSecret && !antigravitySecretAvailable();
         const present = keyStore.has(P.vaultId);
         let connState = present ? st.connState : 'disconnected';
         if (present && connState === 'connected' && st.expiresAt && st.expiresAt <= now()) connState = 'expired';
@@ -1078,8 +1141,8 @@ function createOAuthLogin({ keyStore, fetch, now = Date.now, registrySync = null
           hasRefreshToken: st.hasRefreshToken,
           hasClient: !needsOwnerClient(effective),
           requiresClientSecret: needsOwnerClient(effective),
-          oneClickBlocked: !!(ONE_CLICK_BLOCKED[P.id] && !effective.clientId),
-          oneClickBlockedReason: ONE_CLICK_BLOCKED[P.id] && !effective.clientId ? ONE_CLICK_BLOCKED[P.id] : null,
+          oneClickBlocked: !!((ONE_CLICK_BLOCKED[P.id] && !effective.clientId) || agBlocked),
+          oneClickBlockedReason: ONE_CLICK_BLOCKED[P.id] && !effective.clientId ? ONE_CLICK_BLOCKED[P.id] : (agBlocked ? ANTIGRAVITY_BLOCKED_REASON : null),
           autoCallback: !!LOOPBACK_CALLBACKS[P.id],
           identity: st.identity,
           sync: st.syncNote,

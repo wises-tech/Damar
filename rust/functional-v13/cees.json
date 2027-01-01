@@ -1,0 +1,159 @@
+{
+  "scope": "synthetic_only",
+  "world": {
+    "after_gap": {
+      "adaptive_brier": null,
+      "adaptive_risk": [
+        0.706060606060606,
+        0.29393939393939394,
+        null
+      ],
+      "baseline_brier": null,
+      "dispatch": false,
+      "end_given_middle": [
+        [
+          0,
+          0,
+          3
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "gaps": 6,
+      "last": 1798794830973,
+      "n": 6,
+      "objective": "resolve_uncertainty",
+      "past_only_brier": null,
+      "path": [
+        "files",
+        "media",
+        "captions"
+      ],
+      "progress": 0,
+      "risk": [
+        0.8,
+        0.2,
+        null
+      ],
+      "scored": 0,
+      "source": "observed_checks",
+      "target": 3
+    },
+    "after_recovery": {
+      "adaptive_brier": 0.3336818604426788,
+      "adaptive_risk": [
+        0.41000643656770913,
+        0.29393939393939394,
+        null
+      ],
+      "baseline_brier": 0.25,
+      "dispatch": false,
+      "end_given_middle": [
+        [
+          3,
+          0,
+          3
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "gaps": 6,
+      "last": 1798794830976,
+      "n": 9,
+      "objective": "monitor",
+      "past_only_brier": 0.47032501889644746,
+      "path": [
+        "files",
+        "media",
+        "captions"
+      ],
+      "progress": 3,
+      "risk": [
+        0.5,
+        0.2,
+        null
+      ],
+      "scored": 3,
+      "source": "observed_checks",
+      "target": 3
+    },
+    "focus": {
+      "contenders": 6,
+      "domains": 2,
+      "policy": "protect_effects_then_diversify",
+      "policy_effect": false,
+      "prediction_error": 0.0,
+      "probe": "subtitle_verify",
+      "probe_effect": true,
+      "reason": "SEQUENCE_GAP",
+      "repeated": 4,
+      "selected": 5,
+      "sequence_interventions": {
+        "neutral_risk": {
+          "focus": "sequence-4337aa934c7b",
+          "probe": "subtitle_verify",
+          "simulation": true
+        },
+        "no_sequence": {
+          "focus": "conditional-files-media",
+          "probe": "media_verify",
+          "simulation": true
+        },
+        "no_sequence_concern": {
+          "focus": "sequence-4337aa934c7b",
+          "probe": "subtitle_verify",
+          "simulation": true
+        }
+      },
+      "without_focus": {
+        "next_probe": "media_verify",
+        "simulation": true,
+        "strategy": "verify_first"
+      },
+      "without_memory_slot": {
+        "focus_changed": false,
+        "probe": "subtitle_verify",
+        "reason": "SEQUENCE_GAP",
+        "simulation": true
+      }
+    }
+  },
+  "feedback": {
+    "reflection": {
+      "correct": 40,
+      "shifted": 0,
+      "paused": 0
+    },
+    "before_feedback": {
+      "correct": 0,
+      "shifted": 0,
+      "paused": 0
+    },
+    "one_correction": {
+      "correct": 40,
+      "shifted": 0,
+      "paused": 40
+    },
+    "three_corrections": {
+      "correct": 40,
+      "shifted": 40,
+      "paused": 0
+    }
+  }
+}

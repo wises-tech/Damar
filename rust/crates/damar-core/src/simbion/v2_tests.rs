@@ -1078,6 +1078,171 @@ fn sandbox_status_and_dry_run_are_zero_capability() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn find_node_exe() -> Option<std::path::PathBuf> {
+    if let Ok(p) = std::env::var("DAMAR_SANDBOX_NODE") {
+        let p = std::path::PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    for c in [r"C:\Program Files\nodejs\node.exe", r"C:\Program Files (x86)\nodejs\node.exe"] {
+        let p = std::path::PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let c = dir.join("node.exe");
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+    None
+}
+
+fn repo_sandbox_host_exe() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..").join("..").join("..")
+        .join("native").join("sandbox-host").join("sandbox-host.exe")
+}
+
+/// End-to-end proof that the real AppContainer launcher enforces the sandbox:
+/// a live Node child is denied network (TCP + DNS), denied paths fail with
+/// EPERM, granted paths are readable/writable, and module resolution works
+/// without touching ancestor ACLs.
+#[test]
+fn sandbox_run_enforces_network_read_write_and_deny() {
+    if run_in_private_profile("sandbox_run_enforces_network_read_write_and_deny") {
+        return;
+    }
+    let real_host = repo_sandbox_host_exe();
+    if !real_host.is_file() {
+        eprintln!("skip sandbox_run_enforces_network_read_write_and_deny: {} missing", real_host.display());
+        return;
+    }
+    let node = match find_node_exe() {
+        Some(n) => n,
+        None => {
+            eprintln!("skip sandbox_run_enforces_network_read_write_and_deny: node.exe not found");
+            return;
+        }
+    };
+    // The private profile redirects DAMAR_WORKSPACE to a temp dir; the
+    // launcher must be present there for sandbox::host_exe() to find it.
+    let host_dir = crate::workspace_root().join("native").join("sandbox-host");
+    fs::create_dir_all(&host_dir).unwrap();
+    fs::copy(&real_host, host_dir.join("sandbox-host.exe")).unwrap();
+
+    let dir = crate::workspace_root().join("sandbox-live");
+    fs::create_dir_all(&dir).unwrap();
+    let outside = std::env::temp_dir().join(format!("damar-sb-outside-{}", hex_bytes(&random_bytes(8))));
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("outside.txt"), "outside-secret").unwrap();
+    fs::write(dir.join("allowed.txt"), "allowed-content").unwrap();
+    fs::write(dir.join("denied.txt"), "denied-content").unwrap();
+    fs::write(dir.join("helper.js"), "module.exports = { tag: 'helper-ok' };\n").unwrap();
+
+    // A real listener the child tries to reach. AppContainer with zero
+    // capabilities is denied loopback by WFP, so no connection may arrive.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let entry_src = r#"
+const fs = require("fs");
+const net = require("net");
+const dns = require("dns");
+const helper = require("./helper.js");
+(async () => {
+  const res = {};
+  const base = __dirname;
+  try { res.readGranted = "OK:" + fs.readFileSync(base + "\\allowed.txt", "utf8").trim(); }
+  catch (e) { res.readGranted = "DENIED:" + e.code; }
+  try { res.readOutside = "OK:" + fs.readFileSync(process.argv[2], "utf8").trim(); }
+  catch (e) { res.readOutside = "DENIED:" + e.code; }
+  try { res.readDenied = "OK:" + fs.readFileSync(base + "\\denied.txt", "utf8").trim(); }
+  catch (e) { res.readDenied = "DENIED:" + e.code; }
+  res.helper = helper.tag;
+  res.tcp = await new Promise((resolve) => {
+    const s = net.connect(Number(process.argv[3]), "127.0.0.1");
+    s.setTimeout(3000);
+    s.on("connect", () => { s.destroy(); resolve("CONNECTED"); });
+    s.on("timeout", () => { s.destroy(); resolve("DENIED:TIMEOUT"); });
+    s.on("error", (e) => resolve("DENIED:" + e.code));
+  });
+  res.dns = await new Promise((resolve) => {
+    dns.lookup("example.com", (err, addr) => resolve(err ? "DENIED:" + err.code : "OK:" + addr));
+  });
+  res.write = "OK";
+  try { fs.writeFileSync(base + "\\out.json", JSON.stringify(res, null, 2)); }
+  catch (e) { res.write = "DENIED:" + e.code; }
+  console.log("SANDBOX_LIVE " + JSON.stringify(res));
+})();
+"#;
+    fs::write(dir.join("entry.js"), entry_src).unwrap();
+
+    let result = sandbox::control(&json!({
+        "op": "run",
+        "node": node.to_string_lossy(),
+        "entry": dir.join("entry.js").to_string_lossy(),
+        "read": [dir.to_string_lossy()],
+        "write": [dir.to_string_lossy()],
+        "deny": [dir.join("denied.txt").to_string_lossy()],
+        "args": [
+            outside.join("outside.txt").to_string_lossy(),
+            port.to_string()
+        ],
+        "timeout_ms": 25000
+    }));
+    let v = result.expect("sandbox run");
+    assert_eq!(v["verified"], true, "{v}");
+    assert_eq!(v["exit_code"], 0, "{v}");
+    assert_eq!(v["capabilities"], 0, "{v}");
+    assert_eq!(v["app_container"], "Damar.Simbion.Sandbox", "{v}");
+
+    let stdout = v["stdout"].as_str().unwrap_or("");
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("SANDBOX_LIVE "))
+        .unwrap_or_else(|| panic!("missing SANDBOX_LIVE output: {v}"));
+    let res: Value = serde_json::from_str(line.trim_start_matches("SANDBOX_LIVE ")).unwrap();
+    assert_eq!(res["readGranted"], "OK:allowed-content", "{res}");
+    assert_eq!(res["write"], "OK", "{res}");
+    assert_eq!(res["helper"], "helper-ok", "{res}");
+    assert_eq!(
+        res["readOutside"].as_str().unwrap_or("").starts_with("DENIED"),
+        true,
+        "ungranted file must be denied: {res}"
+    );
+    assert_eq!(
+        res["readDenied"].as_str().unwrap_or("").starts_with("DENIED"),
+        true,
+        "deny-listed file must be denied: {res}"
+    );
+    assert_ne!(res["tcp"], "CONNECTED", "loopback TCP must be denied: {res}");
+    assert_eq!(
+        res["tcp"].as_str().unwrap_or("").starts_with("DENIED"),
+        true,
+        "loopback TCP must be denied: {res}"
+    );
+    assert_eq!(
+        res["dns"].as_str().unwrap_or("").starts_with("DENIED"),
+        true,
+        "DNS must be denied: {res}"
+    );
+    // Nothing may have reached the listener.
+    match listener.accept() {
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("sandbox reached host listener: {other:?}"),
+    }
+    let out_json = fs::read_to_string(dir.join("out.json")).expect("child wrote out.json");
+    assert!(out_json.contains("\"write\": \"OK\""), "{out_json}");
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&outside);
+}
+
 fn mqtt_read_packet(stream: &mut std::net::TcpStream) -> Option<(u8, Vec<u8>)> {
     use std::io::Read;
     let mut first = [0u8; 1];
@@ -1197,7 +1362,9 @@ fn offline_fallback_or_honest_not_configured_without_provider() {
     if !crate::provider_candidates().is_empty() {
         return;
     }
-    match crate::chat_turn("console", "jelaskan apa itu simbion") {
+    // A creative request exercises the text fallback without triggering
+    // public research or requiring a network connection.
+    match crate::chat_turn("console", "buat cerita pendek tentang hutan") {
         Ok(v) => {
             assert_eq!(v["provider"], "local-llama.cpp", "{v}");
             assert_eq!(v["evidence"]["has_sources"], false, "{v}");

@@ -1,0 +1,80 @@
+{
+  "scope": "local uncommitted worktree d33457d6, bounded composition",
+  "build": "7c41b19c2bb58e4f80e099e4b62f66fa4bce121afde1caaa61ad4959eab71c64",
+  "core": "test result: ok. 468 passed; 0 failed; 18 ignored; 0 measured; 0 filtered out; finished in 62.10s",
+  "focused": "test result: ok. 21 passed; 0 failed; 1 ignored; 0 measured; 464 filtered out; finished in 23.31s",
+  "unattended": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 120.18s",
+  "test_sha256": "a417305f2d6e0085f8ebe9bfdce876be9ec2d2b66f2a1344a605f37986cdb6ea",
+  "modules": {
+    "repair.rs": "a0c3bdcd45d746988c2bbc90dfdd420b28d9ac38a242a4def70363ed71377cfe",
+    "synthesis.rs": "ba143ad0e34efb3b6e07283f9054a96b4d788b5215938c772861c6592baf1db0",
+    "validation.rs": "934c5e9c66ac42d04f9e7cb3885bb5f81a811e805ed1c6d3756f3520bea300d4",
+    "continuity.rs": "6a4feb8f5aecf5e4f03bde76d99778e173e39b184e3b5a017f810ba6e10b9377"
+  },
+  "directed": {
+    "donor": 12,
+    "transfer": 24,
+    "cold_abstained": 24,
+    "drift_abstained": 24,
+    "file_sizes": 12,
+    "processes": 9
+  },
+  "randomized": {
+    "cases": 1000,
+    "columns": [
+      "all12",
+      "abstained",
+      "any_wrong",
+      "correct_cells"
+    ],
+    "donor": [
+      945,
+      39,
+      16,
+      11511
+    ],
+    "transfer": [
+      724,
+      257,
+      19,
+      8892
+    ],
+    "cold": [
+      134,
+      854,
+      12,
+      1737
+    ]
+  },
+  "followup": {
+    "rows_and_columns": [
+      "all12",
+      "abstained",
+      "any_wrong"
+    ],
+    "transitions": [
+      [
+        706,
+        2,
+        16
+      ],
+      [
+        12,
+        245,
+        0
+      ],
+      [
+        8,
+        10,
+        1
+      ]
+    ]
+  },
+  "functional": {
+    "local": 22,
+    "extended": 46,
+    "independent": 0,
+    "human_percentage": null
+  },
+  "soak_72h": "deferred"
+}

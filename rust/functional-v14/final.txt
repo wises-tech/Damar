@@ -1,0 +1,30 @@
+running 22 tests
+test simbion::continual::continuity::repair::tests::refuse_rank_deficiency_noise_and_nonintegral_solutions ... ok
+test simbion::continual::continuity::synthesis::commute_products_but_not_absolute_branches ... ok
+test simbion::continual::continuity::synthesis::program_tests::overflow_bad_roles_and_oversized_programs_abstain ... ok
+Affine exact: 500/500
+test simbion::continual::continuity::repair::tests::unseen_coefficients_and_unseen_rows ... ok
+test simbion::continual::continuity::tests::binding_and_observation_change_next_policy ... ok
+test simbion::continual::continuity::tests::competing_focus_responds_to_forecast_only_if_relevant ... ok
+test simbion::continual::continuity::tests::csv_predictions_follow_keys_after_restart ... ok
+test simbion::continual::continuity::tests::duplicate_context_self_write_or_simulation_cannot_confirm ... ok
+test simbion::continual::continuity::tests::autonomous_product_learning_without_prior_failure ... ok
+test simbion::continual::continuity::tests::full_personal_cycle_in_isolated_processes ... ok
+test simbion::continual::continuity::tests::replayed_training_examples_and_same_turn_are_not_new_evidence ... ok
+test simbion::continual::continuity::tests::self_action_resets_trial ... ok
+test simbion::continual::continuity::tests::self_repair_needs_fresh_distinct_commitments ... ok
+test simbion::continual::continuity::tests::product_rule_survives_restart_without_a_developer_label ... ok
+test simbion::continual::continuity::tests::validation::disagreement_probe ... ok
+duration to file-size discrepancy: 12/12 observed byte gaps, cold abstained
+test simbion::continual::continuity::tests::validation::durations_to_file_sizes ... ok
+withheld seed=70
+synthetic only: hits=99/100 wrong=0 later=100/100 cold=0/100 drift_withheld=100/100
+test simbion::continual::continuity::tests::validation::cross_domain_discovery ... ok
+test simbion::continual::continuity::tests::validation::no_donor_from_unverified_or_self_generated_data ... ok
+test simbion::continual::continuity::tests::validation::program_after_restart ... ok
+test simbion::continual::continuity::tests::validation::randomized_programs ... ignored, 100 randomized compositions, paired comparison across three profiles
+test simbion::continual::continuity::tests::validation::transfer_after_restart ... ok
+12 donors, 24 deeper transfers, 24 cold abstentions, 24 drift abstentions
+test simbion::continual::continuity::tests::validation::invented_operation_transfer ... ok
+
+test result: ok. 21 passed; 0 failed; 1 ignored; 0 measured; 464 filtered out; finished in 23.31s

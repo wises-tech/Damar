@@ -1,0 +1,24 @@
+{
+  "scope": "synthetic_5x20",
+  "sha256": "293f9276a7090a6f63db34a462a3b3bc3430808c230d5c9e564916f08afadd59",
+  "inventory": 20,
+  "perspective": 20,
+  "learning": {
+    "inputs": 20,
+    "initial_first": 0,
+    "initial_top3": 20,
+    "restarted_recalled": 20,
+    "cold_first": 0,
+    "altered_probes": 20,
+    "false_recall": 0,
+    "label_grid_supplied_as_feedback": false,
+    "mechanism": "immediate exact retrieval after rank confirmation",
+    "sha256": "293f9276a7090a6f63db34a462a3b3bc3430808c230d5c9e564916f08afadd59"
+  },
+  "transfer": {
+    "before": 0,
+    "after": 20,
+    "new": 20
+  },
+  "reasoning_first": 20
+}

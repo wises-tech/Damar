@@ -1,0 +1,62 @@
+{
+  "groups": {
+    "legend": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "word": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "anchor": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "stairs": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "pairs": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "reflect": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "centroid": {
+      "first": 0,
+      "top3": 0,
+      "cases": 20
+    },
+    "alignment": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "channel": {
+      "first": 19,
+      "top3": 20,
+      "cases": 20
+    },
+    "delimiters": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "overlay": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    }
+  },
+  "seed": 120314,
+  "scope": "synthetic_only",
+  "sha256": "293c718d5820df407d9a947e28569234fd7847f006f7140d4d184616396ab541"
+}

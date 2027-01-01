@@ -1,0 +1,537 @@
+running 486 tests
+test acc_gate_eval::acc_gate_eval ... ok
+test agent_reasoning::tests::browser_and_delegation_require_evidence_but_recovery_clears_warning ... ok
+test agent_reasoning::tests::stale_plan_expires_from_context_and_finish_gate ... ok
+test agent_reasoning::tests::plan_persists_per_channel_and_clears ... ok
+test agent_reasoning::tests::tool_fingerprint_ignores_timestamps_but_keeps_evidence ... ok
+test audit26::incomplete_capture_does_not_expand_to_full_desktop ... ok
+test audit26::invalid_scroll_does_not_fall_back_to_current_pointer ... ok
+test audit26::media_proof_requires_an_explicit_success ... ok
+test audit26::rejected_or_unknown_proofs_cannot_pass_the_scaffold ... ok
+test audit26::simulation_and_dispatch_are_distinct_from_verified_effects ... ok
+test audit26_base64_only_accepts_final_padding ... ok
+test audit26::learning_respects_the_independent_witness ... ok
+
+running 1 test
+test audit26_download_rejects_replaced_file ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 0.00s
+
+test audit26_download_rejects_replaced_file ... ok
+test audit27::evidence ... ignored, dedicated process for cold versus warm timing and full registry capture
+test audit27::learning_writers_respect_exclusive_locks_and_recover ... ok
+test audit27::contradictory_evidence_cannot_create_a_skill ... ok
+test browser_panel::tests::url_guard_normalizes_and_blocks_self ... ok
+test cognition_v5::audit26_affect_depends_on_elapsed_time_not_message_count ... ok
+test cognition_v5::pause_invalidates_old_turns_and_review ... ok
+test cognition_v5::tests::audit26_conflicting_episode_is_quarantined ... ok
+test audit27::long_replay_survives_window_eviction ... ok
+test cognition_v5::tests::v5_n10_timing ... ok
+test cognition_v5::tests::observed_state_does_not_learn_from_claims ... ok
+test core_priority_tests::assert_core_priority_keeps_normal_class ... ok
+test cu_fast::agent_capture_defaults_to_text_and_permission_is_redacted ... ok
+test companion::tests::companion_http_roundtrip_with_token ... ok
+test cu_fast::live_persistent_ocr_worker_serves_two_screenshots ... ignored, needs an interactive desktop session
+test cu_fast::live_persistent_worker_serves_simbion_inventory ... ignored, needs an interactive desktop session
+test cu_fast::offscreen_element_centers_are_rejected ... ok
+test cu_fast::read_only_actions_can_renew_observation ... ok
+test cu_fast::screenshot_base64_never_eats_model_context ... ok
+test cu_fast::simulation_is_default_and_aliases_do_not_override_each_other ... ok
+test cu_flow::tests::no_replay_when_only_observation_changes ... ok
+test cu_flow::tests::retry_before_dispatch_and_never_switch_identity ... ok
+test cu_flow::tests::validated_expectation_and_no_implicit_success ... ok
+test dnoi::audit26_unknown_cannot_clear_an_open_diagnostic ... ok
+test dnoi::learning::desktop_lab::isolated_compilation_heldout_and_retirement ... ok
+test cu_fast::live_input_needs_approval_even_for_mcp ... ok
+test dnoi::learning::desktop_learning_is_scoped_persistent_and_always_on ... ok
+test dnoi::learning::relations::tests::abstain_on_ambiguous_or_incomplete_evidence ... ok
+test dnoi::learning::relations::tests::csv_json_transfer_requires_distinct_source_in_same_workspace ... ok
+test dnoi::learning::relations::tests::labels_transfer_without_persisting_strings ... ok
+test dnoi::learning::relations::tests::learned_text_cuts_transfer_and_withhold_on_change ... ok
+test dnoi::learning::independent_tasks_and_drift ... ok
+test dnoi::learning::relations::tests::synthetic_unseen_bindings ... ok
+test dnoi::learning::relations::tests::verified_transfer_across_renamed_tables_and_revocation ... ok
+test dnoi::learning::tests::lifecycle ... ok
+test dnoi::runtime::gate_revocation ... ok
+
+running 1 test
+test dnoi::runtime::isolated_agent_cycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 0.74s
+
+test dnoi::runtime::isolated_agent_cycle ... ok
+test dnoi::runtime::media_roundtrip ... ignored, requires local ffmpeg and ffprobe
+test dnoi::runtime::tests::real_roundtrip_and_drift ... ok
+test dnoi::tests::audit26_legacy_marker_does_not_suspend_observations ... ok
+test dnoi::learning::relations::tests::real_reader_across_processes ... ok
+test dnoi::tests::m1_01_balanced_mirror_with_held_out_compensation ... ok
+test dnoi::tests::m1_02_no_exclusive_claim_when_control_is_unobservable ... ok
+test dnoi::tests::concurrent_updates_preserve_all_counts ... ok
+test dnoi::tests::m2_01_single_causes_against_sequential_checks ... ok
+test dnoi::tests::m2_02_pairs_and_ambiguous_cases ... ok
+test dnoi::tests::m2_03_compare_cost_on_synthetic_labels ... ok
+test dnoi::tests::mirror_identifies_either_window_and_abstains_on_conflicting_traces ... ok
+test dnoi::tests::pair_and_residual_are_not_forced_into_single_causes ... ok
+test dnoi::tests::partial_evidence_keeps_competing_causes ... ok
+test dnoi::tests::prior_unknown_and_six_dimensions_isolate_evidence ... ok
+test dnoi::tests::probe_ranking_uses_prior_mass_cost_and_remaining_pairs ... ok
+test dnoi::tests::strict_endpoint_contracts ... ok
+test dnoi::tests::two_failures_after_stability_require_diagnosis ... ok
+test dnoi::tests::two_windows_and_idle_steps_distinguish_responses ... ok
+test dnoi::tests::unknown_interrupts_streak_and_blocks_high_confidence ... ok
+test dnoi::tests::unverified_inputs_and_broken_storage_never_overwrite_evidence ... ok
+test evolution::tests::audit26_blueprint_ids_are_counted_separately ... ok
+test evolution::tests::bc_bx_bv_numbers ... ok
+test evolution::tests::bg_bs_numbers ... ok
+test evolution::tests::cu_rt_os_numbers ... ok
+test evolution::tests::determinism_same_result_twice ... ok
+test evolution::tests::gm_ph_vd_numbers ... ok
+test dnoi::tests::m1_03_version_changes_and_stable_controls ... ok
+test evolution::tests::m_group_blueprint_numbers ... ok
+test evolution::tests::no_false_claims_for_other_os_editor_duration_human ... ok
+test evolution::tests::registry_counts_and_status_vocabulary ... ok
+test evolution::tests::run_suite_all_executed_pass ... ok
+test evolution::tests::w_verdict_table ... ok
+test exfil_eval::exfil_eval_harness ... ok
+test exfil_eval::exfil_fail_closed_probe ... ok
+test finance::tests::greeting_follows_control_name ... ok
+test finance::tests::month_keys ... ok
+test finance::tests::natural_ids_stable ... ok
+test finance::tests::portfolio_dates_and_coupon_estimate_are_honest ... ok
+test finance::tests::portfolio_positions_validate_and_accept_custom_type ... ok
+test finance::tests::portfolio_public_store_and_types_start_complete ... ok
+test finance::tests::public_finance_ships_empty ... ok
+test finance::tests::quote_freshness_never_calls_stale_data_live ... ok
+test finance::tests::quote_parsers_read_source_timestamps_and_closed_market ... ok
+test finance::tests::sha256_known_vector ... ok
+test finance::tests::watchlist_symbols_validate_and_normalize ... ok
+test interrupted_turn_reports_only_verified_progress ... ok
+test evolution::tests::v5_blueprint_numbers ... ok
+test local_reason::real_gguf_offline_fallback_answers_without_provider ... ignored, requires DAMAR_LLAMA_CLI/DAMAR_WISES_DIR and WISES_BROMO_GGUF with real llama.cpp and GGUF weights
+test local_reason::tests::inference ... ok
+test local_reason::tests::planning ... ok
+test local_reason::tests::self_audit_respects_negation_and_unrelated_requests ... ok
+
+running 1 test
+test mata_dewa_chat_path_reads_cache_only_and_filters_external_payload ... ok
+test parity_tests::approval_history_snapshot_exposes_decisions ... ok
+test parity_tests::auth_mutation_needs_bearer ... ok
+test parity_tests::authority_approval_detail_names_risk ... ok
+test parity_tests::authority_gate_mandat_tanya_readonly ... ok
+test parity_tests::authority_gate_nonaktif_only_asks_credentials_and_deletion ... ok
+test parity_tests::authority_mode_names_and_legacy_default ... ok
+test parity_tests::authority_risk_detects_credentials_and_deletion ... ok
+test parity_tests::connect_provider_validation ... ok
+test parity_tests::council_action_surface ... ok
+test local_reason::no_provider_integration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 3.52s
+
+test local_reason::no_provider_integration ... ok
+test parity_tests::extras_capabilities_match_agent_registry ... ok
+test parity_tests::mcp_discover_reads_real_registry_by_query ... ok
+test parity_tests::mcp_initialize_and_tools_list ... ok
+test parity_tests::permission_decide_unknown_and_bad_decision ... ok
+test parity_tests::projects_live_bundle_matches_electron_shape ... ok
+test parity_tests::provider_presets_twelve ... ok
+test parity_tests::session_recover_needs_origin_and_header ... ok
+test parity_tests::shell_gate_refuses_credentials_and_deletion ... ok
+test parity_tests::skill_and_plugin_discovery_needs_no_hardcoded_names ... ok
+test parity_tests::skill_execute_gate_inherits_inner_tool ... ok
+test parity_tests::grounding_status_sources_agree ... ok
+test parity_tests::tool_schemas_cover_electron_set ... ok
+test parity_tests::turn_cancel_flag ... ok
+test parity_tests::voice_provider_auto_fallback_on_provider_error_and_honest_provider_mode ... ok
+test parity_tests::voice_provider_elevenlabs_adapter_normalizes_base_wraps_pcm_and_uses_env_key ... ok
+test parity_tests::skill_search_ranks_self_operation_first ... ok
+test parity_tests::voice_provider_routes_keys_roles_and_mock_audio ... ok
+test parity_tests::voice_provider_separate_stt_tts_with_mock_openai_and_elevenlabs ... ok
+test parity_tests::voice_provider_settings_nested_validation_migration_and_mirror ... ok
+test parity_tests::voice_provider_test_connection_latency_pricing_and_no_audio ... ok
+test parity_tests::watchdog_heartbeat_written_fresh ... ok
+test parity_tests::workspace_escape_refused ... ok
+test perception::paired_affect_ablation ... ok
+test provider_promo_stripped_only_whole_line ... ok
+test provider_stream_accumulates_content_and_tool_calls ... ok
+test provider_stream_falls_back_to_non_streaming_when_stream_rejected ... ok
+test provider_stream_parses_sse_deltas_over_http ... ok
+test parity_tests::voice_provider_without_key_is_not_configured_and_auto_falls_back_locally ... ok
+
+running 1 test
+test recall::serve_mode_answers_multiple_requests_in_one_process ... ok
+
+running 1 test
+test recall::memory_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 0.36s
+
+
+running 1 test
+test recall::memory_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 0.33s
+
+
+running 1 test
+test recall::memory_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 0.11s
+
+test recall::memory_restart ... ok
+test self_model::tests::authority_inspect_exposes_mode_rules_and_alias ... ok
+test self_model::tests::open_action_covers_panels_and_aliases ... ok
+test self_model::tests::self_map_and_routes ... ok
+test simbion::bus::tests::uia_verified_maps_worker_fields_per_op ... ok
+test simbion::continual::autonomy::adapts_to_reversal_and_noise ... ok
+test simbion::continual::autonomy::conditional_branches_distinguish_unknown_and_refuse_sparse_support ... ok
+test simbion::continual::autonomy::route_recovery_requires_real_complete_triples ... ok
+test simbion::continual::autonomy_tests::peer_forecast_only_uses_other_domains_with_observed_labels ... ok
+test simbion::continual::autonomy_tests::spaced_practice_has_no_live_effects_or_instant_catchup ... ok
+test simbion::continual::autonomy_tests::unattended_two_intervals ... ignored, Runs two real one-minute idle intervals in an isolated process
+test simbion::continual::body::tests::file_map_detects_changes_without_paths ... ok
+test simbion::continual::body::tests::foreground_is_sensitive_to_process_and_display_but_does_not_copy_titles ... ok
+test simbion::continual::body::tests::historic_edges_preserve_disputes_and_stale_frames_fail ... ok
+test simbion::continual::cognition::attention_limits_monopoly_and_keeps_pending_effects ... ok
+test simbion::continual::cognition::cause_of_focus_change ... ok
+test simbion::continual::cognition::graded_access_changes_focus_and_priority ... ok
+test simbion::continual::cognition::observing_again_renews_desktop_focus_and_binding ... ok
+test simbion::continual::continuity::repair::tests::refuse_rank_deficiency_noise_and_nonintegral_solutions ... ok
+test simbion::continual::continuity::repair::tests::unseen_coefficients_and_unseen_rows ... ok
+test simbion::continual::continuity::synthesis::commute_products_but_not_absolute_branches ... ok
+test simbion::continual::continuity::synthesis::program_tests::overflow_bad_roles_and_oversized_programs_abstain ... ok
+test simbion::continual::continuity::tests::autonomous_product_learning_without_prior_failure ... ok
+test simbion::continual::continuity::tests::binding_and_observation_change_next_policy ... ok
+test simbion::continual::continuity::tests::competing_focus_responds_to_forecast_only_if_relevant ... ok
+test simbion::continual::continuity::tests::csv_predictions_follow_keys_after_restart ... ok
+test simbion::continual::continuity::tests::duplicate_context_self_write_or_simulation_cannot_confirm ... ok
+test simbion::continual::continuity::tests::full_personal_cycle_in_isolated_processes ... ok
+test self_model::isolated_controls ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 7.29s
+
+test self_model::isolated_controls ... ok
+test simbion::continual::continuity::tests::replayed_training_examples_and_same_turn_are_not_new_evidence ... ok
+test simbion::continual::continuity::tests::self_action_resets_trial ... ok
+test simbion::continual::continuity::tests::self_repair_needs_fresh_distinct_commitments ... ok
+test simbion::continual::continuity::tests::product_rule_survives_restart_without_a_developer_label ... ok
+test simbion::continual::continuity::tests::validation::disagreement_probe ... ok
+test simbion::continual::continuity::tests::validation::durations_to_file_sizes ... ok
+test simbion::continual::continuity::tests::validation::cross_domain_discovery ... ok
+test simbion::continual::continuity::tests::validation::no_donor_from_unverified_or_self_generated_data ... ok
+test simbion::continual::continuity::tests::validation::program_after_restart ... ok
+test simbion::continual::continuity::tests::validation::randomized_programs ... ignored, 100 randomized compositions, paired comparison across three profiles
+test simbion::continual::continuity::tests::validation::invented_operation_transfer ... ok
+test simbion::continual::discovery::sequence::tests::forward_predictions_on_fresh_suffixes ... ok
+test simbion::continual::discovery::sequence::tests::idle_rehearsal_changes_focus_without_writing_observations ... ok
+test simbion::continual::discovery::sequence::tests::prospective_drift_pauses_then_releases ... ok
+test simbion::continual::discovery::sequence::tests::second_order_and_validation_veto ... ok
+test simbion::continual::discovery::sequence::tests::transfer_only_from_earlier_formats_and_matching_scope ... ok
+test simbion::continual::discovery::tests::no_simulated_or_unsettled_evidence ... ok
+test simbion::continual::continuity::tests::validation::transfer_after_restart ... ok
+test simbion::continual::discovery::tests::probability_and_unknown_remain_distinct ... ok
+test simbion::continual::discovery::transfer::tests::attention_uses_fresh_evidence_and_releases_on_reversal ... ok
+test simbion::continual::discovery::transfer::tests::rolling_window_retains_only_supported_rules ... ok
+test simbion::continual::grid_memory::tests::confirmed_rules_generalize_without_reading_answers ... ok
+test simbion::continual::grid_memory::tests::fingerprint_has_no_label_and_distinguishes_transfer ... ok
+test simbion::continual::grid_memory::tests::memory_requires_prior_prediction_and_fresh_ack ... ok
+test simbion::continual::grid_memory::tests::reversal_resists_old_majority ... ok
+test simbion::continual::grid_memory::tests::votes_between_alternatives_cannot_replace_an_unseen_leader ... ok
+test simbion::continual::induction::edits::features_and_variable_colors ... ok
+test simbion::continual::induction::placement::tests::learns_distinct_axes_and_rejects_inconsistent_targets ... ok
+test simbion::continual::induction::structural_search::assembly::overlay_and_stack ... ok
+test simbion::continual::induction::structural_search::assembly::stencil_generalizes_to_unseen_ink ... ok
+test simbion::continual::induction::structural_search::compact::tests::consensus_needs_independent_support ... ok
+test simbion::continual::induction::structural_search::compact::tests::stroke_rejects_overflow ... ok
+test simbion::continual::induction::structural_search::completion::tests::barriers_prevent_bleeding ... ok
+test simbion::continual::induction::structural_search::completion::tests::editable_role_can_differ_from_border ... ok
+test simbion::continual::induction::structural_search::completion::tests::freeze_input_and_reject_overwrites ... ok
+test simbion::continual::induction::structural_search::completion::tests::narrow_grids_do_not_wrap ... ok
+test simbion::continual::induction::structural_search::constraints::constraints_generalize ... ok
+test simbion::continual::induction::structural_search::constraints::projection_does_not_chain ... ok
+test simbion::continual::induction::structural_search::counting::tests::count_ties_and_small_inputs ... ok
+test simbion::continual::induction::structural_search::counting::tests::sort_changes_only_nonuniform_columns ... ok
+test simbion::continual::induction::structural_search::echo::tests::label_majority_excludes_the_wall ... ok
+test simbion::continual::induction::structural_search::echo::tests::open_outline_does_not_create_two_regions ... ok
+test simbion::continual::induction::structural_search::encoding::tests::diamond_even_and_odd ... ok
+test simbion::continual::induction::structural_search::encoding::tests::pin_uses_relative_coordinates ... ok
+test simbion::continual::induction::structural_search::encoding::tests::walk_rejects_undersized_canvas ... ok
+test simbion::continual::induction::structural_search::engine::tests::detour_keeps_boundary ... ok
+test simbion::continual::induction::structural_search::engine::tests::object_count_is_right_aligned ... ok
+test simbion::continual::induction::structural_search::engine::tests::stack_requires_a_matching_edge ... ok
+test simbion::continual::induction::structural_search::extract::tests::discrepancies_ignore_offset ... ok
+test simbion::continual::induction::structural_search::extract::tests::pillar_pairs_keep_background_in_order ... ok
+test simbion::continual::induction::structural_search::extract::tests::reject_tiny_or_inconsistent_grids ... ok
+test simbion::continual::induction::structural_search::flow::tests::directional_choice_requires_seen_color ... ok
+test simbion::continual::induction::structural_search::flow::tests::infer_a_missing_direction_only_for_distinct_assignments ... ok
+test simbion::continual::induction::structural_search::flow::tests::shift_diagonal_neighbors_as_one_object ... ok
+test simbion::continual::induction::structural_search::focus::tests::directed_beam_cycle_terminates ... ok
+test simbion::continual::induction::structural_search::focus::tests::reject_two_inconsistent_pairs ... ok
+test simbion::continual::induction::structural_search::focus::tests::ring_legend_includes_background ... ok
+test simbion::continual::induction::structural_search::focus::tests::socket_rejects_extra_cell_in_cutout ... ok
+test simbion::continual::induction::structural_search::growth::tests::diagonal_period_preserves_direction ... ok
+test simbion::continual::induction::structural_search::growth::tests::unseen_palette_size ... ok
+test simbion::continual::induction::structural_search::landmarks::tests::edge_cases_stay_bounded ... ok
+test simbion::continual::induction::structural_search::landmarks::tests::junction_routes_turn_at_the_inferred_corner ... ok
+test simbion::continual::induction::structural_search::landmarks::tests::vector_generalizes_to_longer_grids ... ok
+test simbion::continual::induction::structural_search::layers::tests::compact_within_each_material ... ok
+test simbion::continual::induction::structural_search::layers::tests::empty_legend_does_not_create_a_shape ... ok
+test simbion::continual::induction::structural_search::layers::tests::labels_are_learned_from_other_objects ... ok
+test simbion::continual::induction::structural_search::layout::tests::ambiguous_area_rejected ... ok
+test simbion::continual::induction::structural_search::layout::tests::forecast_uses_velocity ... ok
+test simbion::continual::induction::structural_search::layout::tests::pair_map_only_changes_matching_ink ... ok
+test simbion::continual::induction::structural_search::logic::tests::conflicting_labels_rejected ... ok
+test simbion::continual::induction::structural_search::logic::tests::partial_tiles_are_clipped ... ok
+test simbion::continual::induction::structural_search::logic::tests::propagate_labels_on_both_sides ... ok
+test simbion::continual::induction::structural_search::mirrored_shift_returns_to_original_coordinates ... ok
+test simbion::continual::induction::structural_search::motifs::tests::collision_path_checks_bounds ... ok
+test simbion::continual::induction::structural_search::motifs::tests::radial_uses_crossing_not_canvas_center ... ok
+test simbion::continual::induction::structural_search::motifs::tests::spiral_stops_at_boundary ... ok
+test simbion::continual::induction::structural_search::motion::walls_and_rigid_motion ... ok
+test simbion::continual::induction::structural_search::object_search::independent_of_color_position_and_rotation ... ok
+test simbion::continual::induction::structural_search::orbit::tests::blocked_flow_stops_at_edge ... ok
+test simbion::continual::induction::structural_search::orbit::tests::fork_passes_nearest_openings ... ok
+test simbion::continual::induction::structural_search::orbit::tests::nested_rings_keep_layer_widths ... ok
+test simbion::continual::induction::structural_search::panels_search::tests::complementary_only ... ok
+test simbion::continual::induction::structural_search::panels_search::tests::frame_ignores_attached_noise ... ok
+test simbion::continual::induction::structural_search::panels_search::tests::holes_exclude_external_empty_cells ... ok
+test simbion::continual::induction::structural_search::placement::tests::align_by_hole ... ok
+test simbion::continual::induction::structural_search::placement::tests::align_to_color_in_new_location ... ok
+test simbion::continual::induction::structural_search::placement::tests::no_room_does_not_clip ... ok
+test simbion::continual::induction::structural_search::projection::tests::gate_transfers_color_and_rejects_conflicting_evidence ... ok
+test simbion::continual::induction::structural_search::projection::tests::projection_infers_axis_and_stops_at_border ... ok
+test simbion::continual::induction::structural_search::recolor::tests::inconsistent_targets_do_not_fit ... ok
+test simbion::continual::induction::structural_search::recolor::tests::legend_changes_with_input ... ok
+test simbion::continual::induction::structural_search::recolor::tests::shapes_cover_only_exactly ... ok
+test simbion::continual::induction::structural_search::recolor::tests::tiny_inputs_have_valid_bounds ... ok
+test simbion::continual::induction::structural_search::reduction::tests::count_objects_not_pixels ... ok
+test simbion::continual::induction::structural_search::reduction::tests::distinct_requires_one_exception ... ok
+test simbion::continual::induction::structural_search::reduction::tests::nested_and_tile_bounds ... ok
+test simbion::continual::induction::structural_search::reduction::tests::transfer_nested_size ... ok
+test simbion::continual::induction::structural_search::regions::marker_and_body_can_share_ink ... ok
+test simbion::continual::induction::structural_search::regions::markers_follow_relative_positions ... ok
+test simbion::continual::induction::structural_search::relay::tests::exact_cover_preserves_tile_inventory ... ok
+test simbion::continual::induction::structural_search::relay::tests::inconsistent_demonstrations_reject_pivot ... ok
+test simbion::continual::induction::structural_search::relay::tests::moves_around_noncentral_anchor ... ok
+test simbion::continual::induction::structural_search::restore::tests::blank_rectangles_have_no_legend ... ok
+test simbion::continual::induction::structural_search::restore::tests::orbit_detects_inconsistency ... ok
+test simbion::continual::induction::structural_search::restore::tests::restore_from_repeated_observations ... ok
+test simbion::continual::induction::structural_search::scene::coordinate_and_silhouette_roles ... ok
+test simbion::continual::induction::structural_search::scene::transfer_across_scenes ... ok
+test simbion::continual::induction::structural_search::signals::tests::ambiguity_rejects_conflicting_quadrant ... ok
+test simbion::continual::induction::structural_search::signals::tests::cavity_extends_to_open_edge ... ok
+test simbion::continual::induction::structural_search::signals::tests::diagonal_signal_crosses_marker ... ok
+test simbion::continual::induction::structural_search::spatial::tests::displacement_respects_novel_widths ... ok
+test simbion::continual::induction::structural_search::spatial::tests::grid_limits_and_no_implicit_resize ... ok
+test simbion::continual::induction::structural_search::spatial::tests::routes_avoid_barriers_and_reject_unreachable ... ok
+test simbion::continual::induction::structural_search::spatial::tests::shape_legend_abstains_on_unseen_patterns ... ok
+test simbion::continual::induction::structural_search::stamps::tests::equal_quarters_conserves_mass ... ok
+test simbion::continual::induction::structural_search::stamps::tests::small_stencil_scales ... ok
+test simbion::continual::induction::structural_search::stamps::tests::stamp_rotation_preserves_ink ... ok
+test simbion::continual::induction::structural_search::substitution::tests::remap_and_reflect ... ok
+test simbion::continual::induction::structural_search::substitution::tests::shift_preserves_anchor_hole ... ok
+test simbion::continual::induction::structural_search::substitution::tests::unknown_anchor_fails ... ok
+test simbion::continual::induction::structural_search::topology::holes_and_edges ... ok
+test simbion::continual::induction::structural_search::transfer_rays_and_symbols ... ok
+test simbion::continual::induction::structural_search::unseen_dimensions ... ok
+test simbion::continual::induction::structural_search::wave::tests::rays_stop_at_obstacle ... ok
+test simbion::continual::induction::structural_search::wave::tests::steps_cannot_double_back ... ok
+test simbion::continual::induction::structural_search::weave::tests::clipped_reflection_uses_transpose ... ok
+test simbion::continual::induction::structural_search::weave::tests::frames_preserve_empty_space ... ok
+test simbion::continual::induction::structural_search::weave::tests::slider_keeps_dimensions ... ok
+test simbion::continual::induction::structural_search::windows::tests::analogy_transfers_roles ... ok
+test simbion::continual::induction::structural_search::windows::tests::rows_delimited_by_marker_colors ... ok
+test simbion::continual::induction::structural_search::windows::tests::single_cell_inputs_do_not_panic ... ok
+test simbion::continual::induction::structural_search::windows::tests::windows_refuse_overlapping_ink ... ok
+test simbion::continual::induction::synthesis::bounds_hold_for_composed_operators ... ok
+test simbion::continual::induction::synthesis::intermediate_mask_can_be_far_from_the_final_image ... ok
+test simbion::continual::induction::synthesis::program_removal_and_replay ... ok
+test simbion::continual::induction::synthesis::programs_reject_conflicts_and_unknown_pairs ... ok
+test simbion::continual::induction::tests::agreement_survives_grid_deduplication ... ok
+test simbion::continual::induction::tests::continuation_keeps_original_and_respects_validated_slots ... ok
+test simbion::continual::induction::tests::enclosed_regions_and_empty_edges ... ok
+test simbion::continual::induction::tests::independent_mosaic_support_even_when_already_proposed ... ok
+test simbion::continual::induction::tests::learns_tiles_and_marks_fallback ... ok
+test simbion::continual::induction::tests::rejects_labels_ragged_and_invalid_color ... ok
+test simbion::continual::induction::tests::reports_evidence_for_current_selection ... ok
+test simbion::continual::induction::tests::stable_border_restores_original_ink_including_zero ... ok
+test simbion::continual::induction::tests::structural_operators_preserve_bounds ... ok
+test simbion::continual::induction::tests::transfer_respects_fixed_colors_and_novel_grid_sizes ... ok
+test simbion::continual::induction::tests::unseen_composition_and_interventions ... ok
+test simbion::continual::induction::tests::validation_palette_excludes_removed_example ... ok
+test simbion::continual::mind::tests::affect_intervention_changes_probe_not_permission ... ok
+test simbion::continual::mind::tests::evidence_changes_intrinsic_goal_and_drive_changes_tradeoff ... ok
+test simbion::continual::mind::tests::history_is_bounded_and_simulation_is_not_memory ... ok
+test simbion::continual::mind::tests::nested_and_concurrent_perspectives_do_not_leak ... ok
+test simbion::continual::mind::tests::practice_is_durable_bounded_and_forgettable ... ok
+test simbion::continual::mind::tests::profile_v3_focus_ablation_and_rescue ... ok
+test simbion::continual::mind::tests::rollback_discards_simulated_progress ... ok
+test simbion::continual::perspective::tests::hearsay_does_not_override_direct_evidence ... ok
+test simbion::continual::perspective::tests::no_access_to_hidden_information ... ok
+test simbion::continual::perspective::tests::visibility_intervention ... ok
+test simbion::continual::release::tests::concurrent_registration_has_only_one_winner ... ok
+test simbion::continual::discovery::transfer::tests::blind_next_turn_and_controls ... ok
+test simbion::continual::release::tests::rejects_regressed_subtitles_even_when_panel_is_faster ... ok
+test simbion::continual::release::tests::sealed_gates_enforce_independent_proof_and_rollback ... ok
+test simbion::continual::research::tests::corroboration_needs_distinct_sources_and_exact_quotes ... ok
+test simbion::continual::research::tests::evidence_replay_twenty_pairs ... ok
+test simbion::continual::research::tests::evidence_requires_a_relevant_body_not_search_ranking ... ok
+test simbion::continual::research::tests::implicit_queries_and_private_delimiters ... ok
+test simbion::continual::research::tests::invented_references_and_numbers_do_not_pass ... ok
+test simbion::continual::research::tests::memory_is_calibrated_bounded_and_changes_search ... ok
+test simbion::continual::research::tests::research_only_when_evidence_matters ... ok
+test simbion::continual::research::tests::separates_tasks_and_private_queries ... ok
+
+running 1 test
+test simbion::continual::release::tests::source_loss_invalidates_candidate_and_durable_checkpoint ... ok
+test simbion::continual::tests::migration_preserves_existing_rows_and_skips_unknown ... ok
+test simbion::continual::tests::reorder_duplicate_gap_and_rollback ... ok
+test simbion::continual::tests::transfer_and_revocation ... ok
+test simbion::continual::twin::tests::consent_expiry_closed_schema_and_revocation ... ok
+test simbion::continual::visual_probe::checkpoint_readouts_follow_evidence_and_abstain_at_threshold ... ok
+test simbion::continual::visual_probe::fractional_strips_require_directional_evidence ... ok
+test simbion::continual::visual_probe::pilot_scale_distinguishes_weak_blank_from_line ... ok
+test simbion::continual::visual_probe::pixel_controls_and_label_exclusion ... ok
+test simbion::continual::visual_probe::reject_blank_and_prompt ... ok
+test simbion::continual::visual_probe::sparse_tails_need_direction_and_support ... ok
+test simbion::continual::werkudara::tests::balanced_claims ... ok
+test simbion::continual::witness::tests::equal_counts_are_not_proof ... ok
+test simbion::continual::witness::tests::subtitle_transfer_checks_every_cue ... ok
+test simbion::continual::world::tests::failed_fetch_backs_off_and_does_not_fabricate_notes ... ok
+test simbion::continual::world::tests::no_arbitrary_urls_or_retracted_articles ... ok
+test simbion::continual::world::tests::reading_is_leased_cancelable_and_has_no_real_effect ... ok
+test simbion::host::tests::organs_map_real_actions ... ok
+test simbion::host::tests::sensors_return_grounded_nodes ... ignored, runs reg/netstat against the live OS
+test simbion::knowledge::scope_tests::require_time_and_folder ... ok
+test simbion::rhythm::quiet_and_foreign_sources ... ok
+test simbion::tests::denies_unapproved_and_unsafe_ids ... ok
+test simbion::tests::reject_sequence_gaps_and_stale_recovery ... ok
+test simbion::tests::revoke ... ignored, isolated workspace, 10000 catalog versions and 1000 cross-thread revocations
+test simbion::tests::speech ... ignored, requires synthetic Indonesian speech, Whisper and SC_SPEECH
+test simbion::v2_tests::affordance_tables_are_grounded ... ok
+test simbion::v2_tests::app_matching_uses_executable_then_unique_window_title ... ok
+test simbion::v2_tests::attach_status_is_platform_shaped ... ok
+test simbion::v2_tests::browser_status_and_url_validation ... ok
+test simbion::v2_tests::bus_dry_run_plans_without_touching_system ... ok
+test simbion::v2_tests::bus_rejects_unknown_verb ... ok
+test simbion::v2_tests::bus_shell_cycle_writes_receipt ... ok
+test simbion::v2_tests::context_names_simbion ... ok
+test simbion::v2_tests::health_reports_every_organ ... ok
+test simbion::v2_tests::honeypot_logs_connections ... ok
+test simbion::v2_tests::hostgraph_sql_is_read_only_and_returns_rows ... ok
+test simbion::v2_tests::hostgraph_summary_and_grant_cycle ... ok
+test simbion::v2_tests::intent_compiles_dsl_and_runs_through_bus ... ok
+test simbion::continual::tests::journal_and_panel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 485 filtered out; finished in 1.92s
+
+test simbion::continual::tests::journal_and_panel ... ok
+test simbion::v2_tests::live_auto_wire_notepad ... ignored, needs an interactive desktop session; launches notepad and wires its UIA tree
+test simbion::v2_tests::live_edge_cdp_eval ... ignored, launches headless Edge with a debugging port
+test simbion::v2_tests::live_focus_paint_alias ... ignored, needs an interactive desktop; uses the live host snapshot and focuses Paint
+test simbion::v2_tests::live_notepad_without_api ... ignored, needs an interactive desktop session; launches notepad
+test simbion::v2_tests::live_s12_inventory ... ignored, requires dedicated S12 fixture windows in a disposable Windows session
+test simbion::v2_tests::knowledge_query_and_dream_consolidate ... ok
+test simbion::v2_tests::meme_plant_emit_prune_cycle ... ok
+test simbion::v2_tests::offline_fallback_or_honest_not_configured_without_provider ... ok
+test simbion::v2_tests::pack_export_import_roundtrip ... ok
+test simbion::v2_tests::procedure_records_and_replays_through_the_bus ... ok
+test simbion::v2_tests::prompt_firewall_blocks_injected_tool_output ... ok
+test simbion::v2_tests::redteam_report_is_grounded_and_persisted ... ok
+test simbion::v2_tests::remote_fleet_and_a2a_roundtrip ... ok
+test simbion::v2_tests::remote_status_and_host_validation ... ok
+test simbion::v2_tests::robotics_mqtt_publish_and_subscribe_roundtrip ... ok
+test simbion::v2_tests::mcp_exposes_simbion_tools ... ok
+test simbion::v2_tests::sandbox_status_and_dry_run_are_zero_capability ... ok
+test simbion::v2_tests::sense_status_reports_platform ... ok
+test simbion::v2_tests::simbion_observation_actions_need_no_card ... ok
+test simbion::v2_tests::skill_compiles_from_procedure ... ok
+test simbion::v2_tests::soak_host_loop ... ignored, bounded soak: 300 iterations over graph + capability lookup + dry-run acts
+test simbion::v2_tests::startup_remove_rejects_unknown_source ... ok
+test simbion::v2_tests::taint_flags_injected_instructions_and_sanitizes ... ok
+test simbion::v2_tests::twin_snapshot_and_instinct_score_run ... ok
+test simbion::v2_tests::undo_restores_previous_file_version ... ok
+test simbion::v2_tests::wire_is_observational_only_on_status ... ok
+test simbion::v2_tests::sandbox_run_enforces_network_read_write_and_deny ... ok
+test skill_runtime::tests::binding_groups_and_service_detection ... ok
+test skill_runtime::tests::binding_honours_declared_and_self_tools ... ok
+test skill_runtime::tests::calc_works ... ok
+test skill_runtime::tests::data_query_works ... ok
+test skill_runtime::tests::text_and_convert_work ... ok
+test stream_promo_filter_holds_and_drops_promo_lines ... ok
+test tests::antigravity_catalog_keeps_claude_and_gpt_oss_after_gemini ... ok
+test tests::antigravity_secret_scan_picks_candidate_nearest_client_id ... ok
+test tests::antigravity_secret_scan_real_agy_binary ... ignored
+test tests::antigravity_start_builds_registered_loopback_authorize_url ... ok
+test tests::catalog_provider_alias_and_composite_id ... ok
+test tests::chat_turn_honest_without_provider ... ok
+test tests::control_allowlist_matches_electron_serve ... ok
+test tests::council_consolidate_merges_duplicate_port_discussions ... ok
+test tests::council_debate_parsers_and_order ... ok
+test tests::council_honest_without_provider ... ok
+test tests::council_internal_acc_queues_task_without_folder_and_restores_misrejected ... ok
+test tests::council_port_case_fingerprint_ignores_port_set ... ok
+test tests::council_proposal_kinds_never_force_project ... ok
+test tests::council_proposal_waits_for_owner_acc ... ok
+test tests::council_queue_pick_oldest_approved_only ... ok
+test tests::gemini_catalog_parses_code_assist_shape ... ok
+test tests::host_allowlist_blocks_rebinding ... ok
+test tests::mata_parsers_normalize ... ok
+test tests::mic_proof_requires_frames_and_rms ... ok
+test tests::no_electron_and_honest_lifecycle ... ok
+test tests::notch_transitions_validated ... ok
+test tests::oauth_connected_expired_needs_refresh_and_models_dedupe ... ok
+test tests::oauth_models_empty_before_login_synced_only_after ... ok
+test tests::oauth_tool_calling_converts_every_backend ... ok
+test tests::oauth_tool_hosts_are_allowlisted ... ok
+test tests::onboarding_and_memory_persist ... ok
+test tests::openrouter_oauth_key_wires_provider_without_leaking ... ok
+test tests::percent_decode_rejects_nul_and_bad_hex ... ok
+test tests::presence_contract_shape ... ok
+test tests::provider_url_blocks_ssrf_and_credentials ... ok
+test tests::safe_join_blocks_traversal_and_dotfiles ... ok
+test tests::stage10_wises_3d_spec_validation ... ok
+test tests::stage11_media_validation_and_honest_queue ... ok
+test tests::stage12_wises_3d_availability_matrix ... ok
+test tests::stage12_wises_3d_backend_status_honest ... ok
+test tests::stage12_wises_3d_job_executes_and_rejects_honestly ... ok
+test tests::stage12_wises_3d_procedural_glb_real ... ok
+test tests::stage13_text_to_video_validation_and_honest_queue ... ok
+test tests::stage7_organs ... ok
+test tests::stage8_cu_executor_validation_and_dry_run ... ok
+test tests::stage9_cameras_and_alpr ... ok
+test tests::stage9_cutover_status_honest ... ok
+test tests::stage9_oauth_callback_exchanges_and_state_single_use ... ok
+test tests::stage9_sha256_and_pkce ... ok
+test tests::stage9_uia_query_validation ... ok
+test tests::summary_rows_drop_heavy_bodies ... ok
+test tests::voice_preset_locked_male_and_b64_roundtrip ... ok
+test tests::voice_settings_contract_rejects_invalid_and_unknown_fields ... ok
+test tests::voice_tts_steps_are_clamped_and_defaulted ... ok
+test tts_warning_tests::tts_warning_waits_for_cold_start ... ok
+test voice_provider::voice_preset_tests::bare_preset_normalizes_instead_of_resetting_to_default ... ok
+test voice_stream::tests::b64_roundtrip ... ok
+test voice_stream::tests::catalog_local_default_free_no_cost_cap ... ok
+test voice_stream::tests::fish_msgpack_audio_extract ... ok
+test voice_stream::tests::normalize_providers ... ok
+test voice_stream::tests::phrases_and_backoff ... ok
+test voice_turn::tests::deadlines ... ok
+test voice_turn::tests::desktop_voice_plan_batches_common_orders ... ok
+test voice_turn::tests::desktop_voice_plan_declines_when_ambiguous_or_unsupported ... ok
+test voice_turn::tests::direct_commands ... ok
+test voice_turn::tests::launch_only_fast_lane_needs_ordinary_authority ... ok
+test voice_turn::tests::review_only_on_conflict ... ok
+test voice_turn::tests::social_guard ... ok
+test voice_turn::tests::speech_summary_explains_without_title_or_werkudara ... ok
+test wake_stt::cli_args_carry_accuracy_and_latency_guards ... ok
+test wake_stt::confidence_excludes_control_tokens ... ok
+test wake_stt::decode_reads_segment_no_speech_probability ... ok
+test wake_stt::decode_verbose_reads_text_and_segment_probabilities ... ok
+test wake_stt::local_cli_accepts_wake_prompt_and_returns_metadata ... ignored, requires installed whisper-cli and multilingual model
+test wake_stt::silent_audio_does_not_become_an_intent ... ok
+test wake_stt::speaker_filter_precedes_whisper ... ok
+test wake_stt::steady_hum_is_not_a_command ... ok
+test wake_stt::warm_server_args_and_multipart_body_are_stable ... ok
+test wake_stt::wav_duration_and_audio_ctx_scale_with_utterance_length ... ok
+test simbion::v2_tests::worker_spawn_supervise_stop ... ok
+
+test result: ok. 468 passed; 0 failed; 18 ignored; 0 measured; 0 filtered out; finished in 62.10s

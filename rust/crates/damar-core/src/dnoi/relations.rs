@@ -532,6 +532,34 @@ mod tests {
     }
 
     #[test]
+    fn learned_text_cuts_transfer_and_withhold_on_change() {
+        let dir = std::env::temp_dir().join(hex_bytes(&crate::random_bytes(16)));
+        fs::create_dir(&dir).unwrap();
+        let source = dir.join("training.json");
+        let target = dir.join("stock.json");
+        let donor:Vec<_>=(0..16).map(|i|json!({"lab":format!("p{i:02}aris"),"batch":format!("DeltaX{i:02}"),"key":format!("P{i:02}_x{i:02}")})).collect();
+        let mut test:Vec<_>=(20..44).map(|i|json!({"code":(i<24).then(||format!("R{i:02}_y{i:02}")),"color":format!("NewY{i:02}"),"shelf":format!("r{i:02}ack")})).collect();
+        // More than sixteen holes must decline the entire batch.
+        assert!(settle(&dir,&target,json!(test),true).is_null());
+        test.truncate(20);
+        assert_eq!(settle(&dir, &target, json!(test), true)["abstained"], 16);
+        settle(&dir, &source, json!(donor), true);
+        let response = settle(&dir, &target, json!(test), true);
+        assert_eq!(response["suggestions"].as_array().unwrap().len(), 16);
+        for suggestion in response["suggestions"].as_array().unwrap() {
+            let i = suggestion["row"].as_u64().unwrap() + 20;
+            assert_eq!(suggestion["candidate"], format!("R{i:02}_y{i:02}"));
+        }
+        test[2]["code"] = json!("changed");
+        assert_eq!(settle(&dir, &target, json!(test), true)["abstained"], 16);
+        let state = fs::read_to_string(dir.join("evolution-live-v1.json")).unwrap();
+        for value in ["DeltaX", "p00aris", "NewY", "shelf", "R24_y24"] {
+            assert!(!state.contains(value));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn synthetic_unseen_bindings() {
         let mut hits = 0;
         for f in 0..5 {

@@ -1,0 +1,27 @@
+{
+  "seed": 120314,
+  "scope": "synthetic_only",
+  "groups": {
+    "nested": {
+      "first": 30,
+      "top3": 30,
+      "cases": 30
+    },
+    "counts": {
+      "first": 29,
+      "top3": 29,
+      "cases": 30
+    },
+    "tiles": {
+      "first": 30,
+      "top3": 30,
+      "cases": 30
+    },
+    "unique": {
+      "first": 29,
+      "top3": 30,
+      "cases": 30
+    }
+  },
+  "sha256": "293c718d5820df407d9a947e28569234fd7847f006f7140d4d184616396ab541"
+}

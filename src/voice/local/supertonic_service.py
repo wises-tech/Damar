@@ -83,7 +83,11 @@ def _wav_bytes(wav, sample_rate):
     import wave
     import io
     import numpy as np
-    pcm = (np.asarray(wav, dtype=np.float32).reshape(-1) * 32767).astype(np.int16)
+    # Clip before the int16 cast: samples past +-1.0 (model peaks, Jarvis
+    # EQ gain) otherwise wrap to the opposite sign as harsh distortion.
+    samples = np.nan_to_num(np.asarray(wav, dtype=np.float32).reshape(-1),
+                              nan=0.0, posinf=1.0, neginf=-1.0)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
@@ -145,7 +149,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self._send_json(400, {"error": f"JSON tidak valid: {exc}"})
         text = str(payload.get("text") or payload.get("input") or "").strip()
-        voice = str(payload.get("voice") or "M1").strip().upper()
+        # No silent default preset: the caller (Core) always sends the
+        # owner's saved preset; a missing voice is a caller bug, not M1.
+        voice = str(payload.get("voice") or "").strip().upper()
         if voice.startswith("SUPERTONIC-"):
             voice = voice[len("SUPERTONIC-"):]
         steps = payload.get("steps", 5)
@@ -182,8 +188,11 @@ class Handler(BaseHTTPRequestHandler):
         import numpy as np
         dur_s = float(np.asarray(dur).reshape(-1)[0])
         # Voice FX post-processing (pitch/Jarvis) — hanya bila diminta.
+        # fx_applied/pitch/style headers always report what was actually
+        # applied, so a failed FX pass can never be logged as applied.
         fx_info = None
-        if _voice_fx is not None and (fx_pitch != 0.0 or fx_style == "jarvis"):
+        fx_requested = fx_pitch != 0.0 or fx_style == "jarvis"
+        if fx_requested and _voice_fx is not None:
             try:
                 y = np.asarray(wav, dtype=np.float32).reshape(-1)
                 y, fx_info = _voice_fx.apply_voice_fx(
@@ -194,6 +203,9 @@ class Handler(BaseHTTPRequestHandler):
                 sys.stderr.write(f"[supertonic] voice_fx gagal, audio asli dipakai: {exc}\n")
                 sys.stderr.flush()
                 fx_info = None
+        elif fx_requested:
+            sys.stderr.write("[supertonic] voice_fx diminta tetapi tidak termuat, audio asli dipakai\n")
+            sys.stderr.flush()
         audio = _wav_bytes(wav, _tts.sample_rate)
         ms = round((time.time() - t0) * 1000)
         self.send_response(200)
@@ -202,10 +214,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Damar-Voice", f"supertonic-{voice}")
         self.send_header("X-Damar-Duration-Ms", str(round(dur_s * 1000)))
         self.send_header("X-Damar-Synth-Ms", str(ms))
+        self.send_header("X-Damar-Fx-Applied", "1" if fx_info is not None else "0")
         if fx_info is not None:
             self.send_header("X-Damar-Fx-Ms", str(round(fx_info["ms"])))
             self.send_header("X-Damar-Fx-Pitch", str(fx_info["pitchApplied"]))
             self.send_header("X-Damar-Fx-Style", fx_info["style"])
+        else:
+            self.send_header("X-Damar-Fx-Pitch", "0")
+            self.send_header("X-Damar-Fx-Style", "normal")
         self.end_headers()
         self.wfile.write(audio)
 

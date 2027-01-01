@@ -14,14 +14,17 @@
 //   the claim path). Public callers must not invoke it.
 //
 // USAGE
-//   sandbox-host.exe launch
+//   sandbox-host.exe
 //       --app-container "Damar.GovExternal.Sandbox"
 //       --node "<staged node.exe>"
-//       --entry "<sandboxEntry.js>"
+//       --entry "<sandboxEntry.js>"   (or __eval__ to pass JS via -e)
 //       --cwd "<workspace dir>"
 //       --read "<path or file>"    repeatable
 //       --write "<dir>"            repeatable (also used for child TMP)
+//       --deny "<path or dir>"     repeatable
 //       --timeout-ms <n>
+//       --plain                      (debug: no AppContainer / private station)
+//       --ensure                      (provisioning only: profile + 0 caps check)
 //       -- <entry args...>
 //
 //   Child stdout/stderr inherit the host's pipes (caller pipes them). On any
@@ -1122,95 +1125,69 @@ namespace DamarSandboxHost
             if (sidStr == null) { Console.Error.WriteLine("SANDBOXHOST acl-sidconv"); return false; }
 
             bool ok = true;
-            // R5-04 ROOT CAUSE FIX (was: inheritable ReadAndExecute on every
-            // ancestor).
+            // R5-04: NO ancestor ACL writes.
             //
-            // An AppContainer child needs TRAVERSE on each ancestor to reach a
-            // granted leaf. The previous code granted inheritable (OI)(CI)
-            // ReadAndExecute instead, which:
-            //   (a) made Windows PROPAGATE the new ACE down the ENTIRE ancestor
-            //       tree — C:\Workspace (dozens of sibling worktrees) and
-            //       %SystemRoot%\System32 — burning minutes of CPU per launch and
-            //       getting progressively worse with every new container SID.
-            //       That propagation, not the AppContainer subsystem, is the
-            //       "session degradation" / multi-minute launch hang.
-            //   (b) granted the sandbox SID READ over every sibling under those
-            //       ancestors — the source repo, sibling worktrees, audit
-            //       evidence — violating the sandbox filesystem-isolation law.
-            //
-            // Ancestors now get TRAVERSE ONLY (walk through, never enumerate or
-            // read contents), NON-INHERITABLE (InheritanceFlags.None => O(1) per
-            // directory, zero propagation), and system-owned roots are SKIPPED
-            // entirely: AppContainers already hold ALL APPLICATION PACKAGES
-            // read/execute under %SystemRoot% and %ProgramFiles%, so re-ACLing
-            // them is both useless and harmful.
-            System.Collections.Generic.HashSet<string> walked = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-            System.Action<string> grantReadTree = null;
-            grantReadTree = (path2) =>
-            {
-                try
-                {
-                    string pkgRootStop = PackageRoot(o.AppContainer);
-                    string cur = System.IO.Path.GetFullPath(path2);
-                    int depth = 0;
-                    while (depth++ < 64)
-                    {
-                        if (string.IsNullOrEmpty(cur) || !System.IO.Directory.Exists(cur)) break;
-                        string trimmed = cur.TrimEnd('\\', '/');
-                        if (trimmed.Length <= 3 && char.IsLetter(trimmed[0]) && trimmed[1] == ':') break;
-                        if (trimmed.Length == 1) break;
-                        if (IsSystemOwnedRoot(trimmed)) break;
-                        // The AppContainer package root and everything above it
-                        // (…\AppData\Local\Packages, …\AppData\Local, the user
-                        // profile) are ALREADY traversable by the package SID —
-                        // CreateAppContainerProfile ACLs them. Re-ACLing the user
-                        // profile would propagate inheritance across the whole
-                        // profile tree for no gain.
-                        if (pkgRootStop != null &&
-                            trimmed.Equals(pkgRootStop, StringComparison.OrdinalIgnoreCase)) break;
-                        if (walked.Add(cur))
-                        {
-                            Dbg("anc-start " + cur);
-                            AclBestEffort(sidStr, cur, RightsTraverse, false, "anc:" + cur);
-                            Dbg("anc-done " + cur);
-                        }
-                        string parentDir = System.IO.Path.GetDirectoryName(cur);
-                        if (parentDir == null) break;
-                        if (string.Equals(parentDir.TrimEnd('\\', '/'), trimmed, System.StringComparison.OrdinalIgnoreCase)) break;
-                        cur = parentDir;
-                    }
-                }
-                catch { }
-            };
-            grantReadTree(o.Node);
-            grantReadTree(o.Entry);
-            grantReadTree(o.Cwd);
-            foreach (var p in o.Read) if (System.IO.Directory.Exists(p)) grantReadTree(p);
-            foreach (var p in o.Write) if (System.IO.Directory.Exists(p)) grantReadTree(p);
+            // Historically every ancestor of a granted leaf received an ACE.
+            // That is harmful for two reasons, both empirically measured on this
+            // host:
+            //   (1) ANY DACL write on a container makes Windows re-evaluate
+            //       inheritance for the ENTIRE subtree — even a NON-inheritable
+            //       ACE. Writing one ACE to %LOCALAPPDATA% (nor any large
+            //       ancestor) burns a full CPU core indefinitely; that is the
+            //       "launch hang".
+            //   (2) granting the sandbox SID over ancestors widens read access
+            //       well beyond the explicitly granted leaves.
+            // Ancestor traverse is not needed: every process (including
+            // AppContainer tokens) holds SeChangeNotifyPrivilege ("Bypass
+            // traverse checking"), and the AppContainer package root under
+            // %LOCALAPPDATA%\Packages is already ACLed by
+            // CreateAppContainerProfile. Only the LEAVES supplied by the caller
+            // are granted, and system-owned roots (%SystemRoot%,
+            // %ProgramFiles%) are skipped because AppContainers already hold
+            // ALL APPLICATION PACKAGES read/execute there.
 
-            // DENY ACEs for the package SID on sensitive locuses (control file /
-            // deny paths) — even though AppContainer traversal often fails on
-            // user-SID-in-token, an explicit Deny closes the readonly-inherited
-            // gap. This is applied AFTER the read grants so it takes precedence.
+            // DENY paths: remove the sandbox SID from the path's DACL and
+            // block inheritance from its parent so a read grant on an ancestor
+            // directory can never re-open the path for the sandbox.
+            //
+            // Why not a plain explicit DENY ACE: the AppContainer restricted-SID
+            // access check does not honor a DENY ACE that matches the package
+            // SID. Verified empirically on this host: a file carrying
+            // `(DENY)(FullControl)` for the package SID stayed readable (the
+            // inherited allow on the parent won), while a DENY for Everyone
+            // did block. What actually works is the absence of any allow ACE
+            // for the package SID plus SE_DACL_PROTECTED (verified: EPERM).
             foreach (var p in o.Deny)
             {
-                if (System.IO.File.Exists(p)) ok &= AclDeny(sidStr, p, RightsWrite, false, "deny:" + p);
-                else if (System.IO.Directory.Exists(p)) ok &= AclDeny(sidStr, p, RightsWrite, true, "deny:" + p);
+                if (System.IO.File.Exists(p)) ok &= ApplyDeny(sidStr, p, false, "deny:" + p);
+                else if (System.IO.Directory.Exists(p)) ok &= ApplyDeny(sidStr, p, true, "deny:" + p);
             }
 
+            // Read/execute grants. A target under a system-owned root already
+            // carries ALL APPLICATION PACKAGES (RX) and cannot (must not) be
+            // re-ACLed by a standard user; it is skipped and counted as granted.
             Dbg("acl-start node=" + o.Node);
-            if (System.IO.File.Exists(o.Node)) ok &= Acl(sidStr, o.Node, RightsReadExec, false, "node");
+            if (System.IO.File.Exists(o.Node) && !IsSystemOwnedRoot(o.Node))
+                ok &= Acl(sidStr, o.Node, RightsReadExec, false, "node");
             Dbg("acl-start entry=" + o.Entry);
-            if (System.IO.File.Exists(o.Entry)) ok &= Acl(sidStr, o.Entry, RightsReadExec, false, "entry");
+            if (System.IO.File.Exists(o.Entry) && !IsSystemOwnedRoot(o.Entry))
+                ok &= Acl(sidStr, o.Entry, RightsReadExec, false, "entry");
             foreach (var p in o.Read)
             {
                 bool dir = System.IO.Directory.Exists(p);
                 bool file = System.IO.File.Exists(p);
                 Dbg("acl-start read=" + p + " dir=" + dir + " file=" + file);
-                if (dir) ok &= Acl(sidStr, p, RightsReadExec, true, "read:" + p);
+                if (IsSystemOwnedRoot(p))
+                {
+                    Dbg("acl-skip system-owned read=" + p);
+                }
+                else if (dir) ok &= Acl(sidStr, p, RightsReadExec, true, "read:" + p);
                 else if (file) ok &= Acl(sidStr, p, RightsReadExec, false, "read:" + p);
                 Dbg("acl-done read=" + p);
             }
+            // Write grants are NEVER skipped: a write target must be explicitly
+            // granted (a system-owned write target therefore fails closed as
+            // acl-failed instead of silently pretending to be writable).
             foreach (var p in o.Write)
             {
                 if (!System.IO.Directory.Exists(p)) { try { System.IO.Directory.CreateDirectory(p); } catch { } }
@@ -1219,7 +1196,8 @@ namespace DamarSandboxHost
                 Dbg("acl-done write=" + p);
             }
             Dbg("acl-start cwd=" + o.Cwd);
-            if (System.IO.Directory.Exists(o.Cwd)) ok &= Acl(sidStr, o.Cwd, RightsReadExec, true, "cwd");
+            if (System.IO.Directory.Exists(o.Cwd) && !IsSystemOwnedRoot(o.Cwd))
+                ok &= Acl(sidStr, o.Cwd, RightsReadExec, true, "cwd");
             Dbg("acl-done cwd");
             // A writable temp location so the sandbox can create ephemeral files.
             foreach (var p in o.Write)
@@ -1228,12 +1206,6 @@ namespace DamarSandboxHost
             }
             return ok;
         }
-
-        // R5-04: ancestor traverse only — enough to walk THROUGH a directory to
-        // a granted leaf, never enough to enumerate or read its contents.
-        private static System.Security.AccessControl.FileSystemRights RightsTraverse =
-            System.Security.AccessControl.FileSystemRights.Traverse |
-            System.Security.AccessControl.FileSystemRights.ReadAttributes;
 
         // R5-04: true when the DACL already carries an ACE of the same type for
         // this SID whose rights are a superset of `rights` and whose inheritance
@@ -1450,28 +1422,76 @@ namespace DamarSandboxHost
             return result;
         }
 
-        private static void AclBestEffort(string sidStr, string path,
-            System.Security.AccessControl.FileSystemRights rights, bool inherit, string label)
-        {
-            // Ancestors are best-effort: non-admin cannot re-ACL every parent.
-            bool okLocal = false;
-            try { TryAcl(path, sidStr, rights, inherit, label, ref okLocal); }
-            catch { }
-        }
-
         private static void TryAcl(string path, string sidString,
             System.Security.AccessControl.FileSystemRights rights, bool inherit, string label, ref bool result)
         {
             TryAclMode(path, sidString, rights, inherit, label, ref result, System.Security.AccessControl.AccessControlType.Allow);
         }
 
-        private static bool AclDeny(string sidStr, string path,
-            System.Security.AccessControl.FileSystemRights rights, bool inherit, string label)
+        // Removes the sandbox SID from a path's DACL and blocks inheritance from
+        // its parent, so a later read grant on an ancestor directory can never
+        // re-open the path for the sandbox. Owner access is preserved by
+        // materializing the currently inherited ACEs as explicit.
+        //
+        // NOTE: an explicit DENY ACE for the package SID is NOT sufficient on
+        // Windows — the AppContainer restricted-SID access check does not honor
+        // it (measured: a file with `(DENY)(FullControl)` for the package SID
+        // remained readable through the inherited allow on its parent, whereas
+        // the same DACL with SE_DACL_PROTECTED and no package allow resulted in
+        // EPERM). What works: protected DACL + no allow ACE for the package SID.
+        // The explicit deny is kept only as defense in depth.
+        private static System.Collections.Generic.List<System.Security.AccessControl.FileSystemAccessRule>
+            SnapshotRulesExcept(System.Security.AccessControl.FileSystemSecurity sec, string sidStr)
         {
-            bool r = true;
-            try { TryAclMode(path, sidStr, rights, inherit, label, ref r, System.Security.AccessControl.AccessControlType.Deny); }
-            catch { r = false; }
-            return r;
+            var kept = new System.Collections.Generic.List<System.Security.AccessControl.FileSystemAccessRule>();
+            foreach (System.Security.AccessControl.FileSystemAccessRule r in
+                sec.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)))
+            {
+                if (!string.Equals(r.IdentityReference.Value, sidStr, StringComparison.OrdinalIgnoreCase))
+                    kept.Add(r);
+            }
+            return kept;
+        }
+
+        private static bool ApplyDeny(string sidStr, string path, bool isDir, string label)
+        {
+            try
+            {
+                var ps = new System.Security.Principal.SecurityIdentifier(sidStr);
+                var deny = new System.Security.AccessControl.FileSystemAccessRule(
+                    ps,
+                    System.Security.AccessControl.FileSystemRights.FullControl,
+                    System.Security.AccessControl.InheritanceFlags.None,
+                    System.Security.AccessControl.PropagationFlags.None,
+                    System.Security.AccessControl.AccessControlType.Deny);
+
+                if (isDir)
+                {
+                    var di = new System.IO.DirectoryInfo(path);
+                    var sec = di.GetAccessControl();
+                    var kept = SnapshotRulesExcept(sec, sidStr);
+                    sec.SetAccessRuleProtection(true, false);
+                    foreach (var r in kept) sec.AddAccessRule(r);
+                    sec.AddAccessRule(deny);
+                    di.SetAccessControl(sec);
+                }
+                else
+                {
+                    var fi = new System.IO.FileInfo(path);
+                    var sec = fi.GetAccessControl();
+                    var kept = SnapshotRulesExcept(sec, sidStr);
+                    sec.SetAccessRuleProtection(true, false);
+                    foreach (var r in kept) sec.AddAccessRule(r);
+                    sec.AddAccessRule(deny);
+                    fi.SetAccessControl(sec);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("SANDBOXHOST deny-apply " + label + " " + (ex.Message ?? "?").Split('\n')[0]);
+                return false;
+            }
         }
 
         private static void TryAclMode(string path, string sidString, System.Security.AccessControl.FileSystemRights rights, bool inherit, string label, ref bool result, System.Security.AccessControl.AccessControlType accType)
@@ -1615,6 +1635,16 @@ namespace DamarSandboxHost
             bool evalMode = o.Entry == "__eval__";
             if (!evalMode)
             {
+                // R5-04: never let Node canonicalize the entry path with
+                // fs.realpathSync. realpath walks EVERY path component from the
+                // drive root and calls lstat() on each; an AppContainer token is
+                // denied FILE_READ_ATTRIBUTES on ancestors it was not granted
+                // (C:\ and C:\Users have no ALL APPLICATION PACKAGES ACE and a
+                // standard user cannot add one), so Node aborts with
+                // EPERM lstat 'C:\' before any user code runs. Preserving
+                // symlinks skips that realpath in both resolveMainPath and
+                // Module._findPath while still honoring the leaf grants.
+                cmd.Append(" --preserve-symlinks-main --preserve-symlinks");
                 cmd.Append(' ').Append('"').Append(o.Entry).Append('"');
             }
             if (evalMode && o.ChildArgs.Count > 0)

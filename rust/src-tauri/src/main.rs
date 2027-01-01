@@ -2547,6 +2547,19 @@ const BRIDGE_JS: &str = r##"
       }
       return { ok: false, error: 'OAUTH_WAIT_TIMEOUT' };
     },
+    oauthDisconnect: async arg => {
+      const provider = typeof arg === 'string' ? arg : (arg && (arg.provider || arg.id)) || '';
+      const r = await authFetch('/api/r9/oauth/' + encodeURIComponent(provider) + '/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json().catch(() => null);
+      return r.ok ? { ok: true, data: (d && d.data) || d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status) };
+    },
+    oauthExchange: async (provider, code) => {
+      const pid = typeof provider === 'string' ? provider : (provider && (provider.provider || provider.id)) || '';
+      const pasted = typeof code === 'string' ? code : (provider && (provider.code || provider.callbackUrl)) || '';
+      const r = await authFetch('/api/r9/oauth/' + encodeURIComponent(pid) + '/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ callbackUrl: pasted, code: pasted }) });
+      const d = await r.json().catch(() => null);
+      return r.ok ? { ok: true, data: (d && d.data) || d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status), data: d && d.data };
+    },
     onboardingChat: async history => { const r = await authFetch('/api/onboarding/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ history }) }); const d = await r.json().catch(() => null); return r.ok ? { ok: true, data: d } : { ok: false, error: (d && d.error) || ('HTTP_' + r.status) }; },
     onPresence: listener => {
       if (typeof listener !== 'function') return () => {};
@@ -4176,7 +4189,7 @@ mod tests {
             "synthesizeVoice", "transcribeVoice", "voicePrewarm", "dropFiles", "setDropArm",
             "onDropHover", "onDropResult", "onDropMove", "onDropClick",
             "saveOnboarding", "connectProvider", "providerPicker", "oauthStart",
-            "oauthWait", "onboardingChat", "onPresence",
+            "oauthWait", "oauthDisconnect", "oauthExchange", "onboardingChat", "onPresence",
         ] {
             assert!(BRIDGE_JS.contains(name), "bridge missing {name}");
         }

@@ -119,7 +119,10 @@ test('Electron window flags: transparent frameless, full Presence never always-o
 test('renderer files: Owner page byte-identical, product scripts appended, allowlist + no traversal, CSP blocks network', () => {
   const fs = require('node:fs'), path = require('node:path');
   const owner = fs.readFileSync(path.join(files.ROOT, 'idle_present.html'));
-  assert.equal(crypto.createHash('sha256').update(owner).digest('hex'), files.OWNER_SHA256);
+  // OWNER_SHA256 pins LF-normalized content; autocrlf checkouts differ only
+  // in line endings and must not fail the pin (CI fresh clone).
+  const ownerLf = Buffer.from(owner.toString().replace(/\r\n/g, '\n'));
+  assert.equal(crypto.createHash('sha256').update(ownerLf).digest('hex'), files.OWNER_SHA256);
   const page = files.resolve(files.ENTRY);
   assert.equal(page.status, 200); assert.equal(page.body.toString().replace(files.INJECT, ''), owner.toString());
   assert.doesNotMatch(owner.toString(), /Maronns/, 'no personal name shipped');

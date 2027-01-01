@@ -317,6 +317,12 @@
       const prev = activeSession; activeSession = null;
       prev.cancelled = true;
       sessionCancelled = true;
+      // A cancelled session (barge-in, new turn, explicit stop) is still a
+      // playback outcome: log it instead of leaving only finished sessions
+      // in presence-bridge.log.
+      if (prev.queue?.length && typeof logVoicePlayback === 'function') {
+        try { logVoicePlayback(prev, false, 'cancelled'); } catch {}
+      }
       prev.endedAt = performance.now();
       prev.endedAtIso = new Date().toISOString();
       const snap = prev.telemetry();
@@ -488,6 +494,8 @@
       surface: typeof opts.surface === 'string' && opts.surface.trim() ? opts.surface.trim() : 'presence',
       pitchSemitones: null,
       style: null,
+      mode: null,
+      fxApplied: null,
       error: null,
       peakAmp: 0,
       nonZeroFrames: 0,
@@ -519,10 +527,12 @@
           synthesisSource: session.synthesisSource,
           pitchSemitones: session.pitchSemitones,
           style: session.style,
+          mode: session.mode,
+          fxApplied: session.fxApplied,
           error: session.error,
           cancelled: session.cancelled,
           speechHeld: session.speechHeld,
-          fallbackUsed: false,
+          fallbackUsed: session.fallbackUsed === true,
           recoveryAttempted: session.recoveryAttempted,
           recovered: session.recovered,
           chunkCount: session.queue.length,
@@ -567,6 +577,12 @@
   function finishSessionIfComplete(session) {
     if (session.cancelled || activeSession?.runId !== session.runId) return;
     if (!session.finalized || session.playingNow || session.playCursor < session.queue.length) return;
+    if (!session.queue.length) {
+      // Nothing was synthesized or played; never log this as played.
+      activeSession = null;
+      session.resolve?.(session.telemetry());
+      return;
+    }
     stopVoiceLoop();
     session.endedAt = performance.now();
     session.endedAtIso = new Date().toISOString();
@@ -609,13 +625,19 @@
     return m ? ('Supertonic ' + m[1].toUpperCase()) : null;
   }
 
-  function logVoicePlayback(session, ok) {
+  function logVoicePlayback(session, ok, reason) {
     try {
       const snap = session.telemetry();
       const detail = [
         'engine=' + (snap.engine || '-'),
         'voice=' + (snap.voice || '-'),
         'source=' + (snap.synthesisSource || '-'),
+        'mode=' + (snap.mode || '-'),
+        'pitch=' + (snap.pitchSemitones ?? '-'),
+        'style=' + (snap.style || '-'),
+        'fx=' + (snap.fxApplied ?? '-'),
+        'fallback=' + snap.fallbackUsed,
+        'cancelled=' + snap.cancelled,
         'chunks=' + snap.chunkCount,
         'wavBytes=' + snap.totalWavBytes,
         'firstWavHash=' + (snap.firstWavHash || '-'),
@@ -626,7 +648,7 @@
         'error=' + (snap.error || '-'),
         'surface=' + snap.surface,
       ].join(' ');
-      window.damarDesktop?.logModeTransition?.({ ok: ok === true, action: 'voice-playback', reason: ok ? 'played' : 'held', detail: detail.slice(0, 220) });
+      window.damarDesktop?.logModeTransition?.({ ok: ok === true, action: 'voice-playback', reason: reason || (ok ? 'played' : 'held'), detail: detail.slice(0, 340) });
     } catch {}
   }
   // BRIEF-VOICE3: Hold speech honestly when Supertonic cannot be recovered; NEVER speak with Windows speechSynthesis.
@@ -640,8 +662,8 @@
     }
     if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch {} }
     session.speechHeld = true;
-    session.fallbackUsed = false;
-    session.engine = session.engine === 'pending' ? 'supertonic-3' : session.engine;
+    // Keep engine/voice as observed: if synthesis never produced audio the
+    // log must say pending, not claim Supertonic spoke.
     session.error = String(errCode || 'SUPERTONIC_SYNTHESIS_FAILED');
     session.endedAt = performance.now();
     session.endedAtIso = new Date().toISOString();
@@ -663,7 +685,7 @@
           turnId: snap.turnId || null,
           surface: snap.surface || 'presence',
           voice: snap.voice || null,
-          synthesisSource: snap.synthesisSource || formatSupertonicSource(snap.voice) || 'Supertonic',
+          synthesisSource: snap.synthesisSource || formatSupertonicSource(snap.voice) || null,
           error: snap.error,
           recoveryAttempted: snap.recoveryAttempted === true,
           at: nowAt,
@@ -676,7 +698,7 @@
           kind: 'tts',
           ok: false,
           turnId: snap.turnId || null,
-          engine: 'supertonic-3',
+          engine: snap.engine || 'pending',
           preset: snap.voice || null,
           synthesisSource: snap.synthesisSource || formatSupertonicSource(snap.voice) || null,
           speechHeld: true,
@@ -755,6 +777,9 @@
           if (res.data.recovered || isRecoveryAttempt) session.recovered = true;
           session.pitchSemitones = res.data.pitchSemitones ?? session.pitchSemitones;
           session.style = res.data.style || session.style;
+          session.mode = res.data.mode || session.mode;
+          session.fxApplied = res.data.fxApplied ?? session.fxApplied;
+          if (res.data.fallbackFrom) session.fallbackUsed = true;
           const { ctx } = getAudioGraph();
           const copyBuf = wavBytes.buffer.slice(wavBytes.byteOffset, wavBytes.byteOffset + wavBytes.byteLength);
           next.audioBuffer = await ctx.decodeAudioData(copyBuf);
@@ -799,6 +824,13 @@
       const { ctx, analyser } = getAudioGraph();
       if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
       if (session.cancelled || activeSession?.runId !== session.runId) { session.playingNow = false; return; }
+      if (ctx.state !== 'running') {
+        // BufferSource on a suspended context never sounds and never ends:
+        // the session would hang while claiming to speak.
+        session.playingNow = false;
+        holdFailedSpeech(session, 'AUDIO_CONTEXT_SUSPENDED');
+        return;
+      }
       const src = ctx.createBufferSource();
       src.buffer = item.audioBuffer;
       src.connect(analyser);

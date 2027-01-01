@@ -31,13 +31,14 @@
       pickerLogin: 'Login akun', pickerApi: 'Kunci API', pickerLocal: 'Lokal, tanpa kunci',
       pickerRisk: 'Login langganan di luar aplikasi resmi bisa membahayakan akunmu, dan risikonya tanggung jawabmu sendiri. OpenAI dan Anthropic tidak menyediakan login untuk aplikasi pihak ketiga; jalur resminya adalah kunci API.',
       oauthNote: 'Login OAuth resmi (PKCE) dari OpenRouter untuk aplikasi pihak ketiga.',
+      oauthOpeningAny: 'Membuka login di browser\u2026',
       oauthOpening: 'Membuka login OpenRouter di browser…', oauthWaiting: 'Selesaikan login di browser, aku menunggu di sini…',
       presetChosen: 'Endpoint {label} terisi. Tempel kunci API-nya, aku langsung mencoba terhubung.',
       localChosen: 'Menghubungi {label} di komputer ini…',
       manualLabel: 'Endpoint manual (lanjutan)',
       noteOpenai: 'Tidak ada login pihak ketiga. Pakai kunci API.',
       noteAnthropic: 'Login Claude.ai dilarang untuk aplikasi pihak ketiga. Pakai kunci API.',
-      noteAntigravity: 'Belum bisa dihubungkan: tidak ada login pihak ketiga dan tidak ada endpoint kunci API resmi.',
+      noteAntigravity: 'Login Gemini lewat akun Antigravity: setujui di browser, callback-nya otomatis. Butuh Antigravity CLI (agy) terpasang di PC ini sekali.',
       noteClaudeCode: 'Tempel kode: login di browser, lalu tempel kode yang ditampilkan ke kolom kode di bawah. Bukan callback otomatis.',
       noteGlm: 'Tidak ada login OAuth. Isi API key GLM secara manual.',
       fillApiKey: 'Isi API key', pasteCode: 'Tempel kode',
@@ -85,13 +86,14 @@
       pickerLogin: 'Account login', pickerApi: 'API key', pickerLocal: 'Local, no key',
       pickerRisk: 'Signing in with a subscription outside the official app can put your account at risk, and that risk is yours. OpenAI and Anthropic offer no third-party sign-in; their official route is an API key.',
       oauthNote: 'Official OpenRouter OAuth (PKCE) login for third-party apps.',
+      oauthOpeningAny: 'Opening sign-in in your browser\u2026',
       oauthOpening: 'Opening the OpenRouter login in your browser…', oauthWaiting: 'Finish the login in your browser, I will wait here…',
       presetChosen: 'The {label} endpoint is filled in. Paste its API key and I will try to connect right away.',
       localChosen: 'Contacting {label} on this computer…',
       manualLabel: 'Manual endpoint (advanced)',
       noteOpenai: 'No third-party login. Use an API key.',
       noteAnthropic: 'Claude.ai login is prohibited for third-party apps. Use an API key.',
-      noteAntigravity: 'Cannot be connected yet: no third-party login and no official API-key endpoint.',
+      noteAntigravity: 'Sign in to Gemini through your Antigravity account: approve in the browser, the callback is automatic. Needs the Antigravity CLI (agy) installed on this PC once.',
       noteClaudeCode: 'Paste code: sign in in the browser, then paste the code it shows into the code field below. No automatic callback.',
       noteGlm: 'No OAuth login. Enter a GLM API key manually.',
       fillApiKey: 'Enter API key', pasteCode: 'Paste code',
@@ -470,11 +472,15 @@
     const limited = pickerData.limited || [];
     const connected = new Set((pickerData.providers || []).filter(p => p.connected !== false).map(p => p.id));
     const clean = v => String(v ?? '').replace(/</g, '');
-    const row = (x, note, badge, fn, isStatic, actionLabel) => {
+    const row = (x, note, badge, fn, isStatic, actionLabel, actionFn) => {
       const d = document.createElement('div');
       d.className = 'dob2-prow' + (isStatic ? ' static' : '') + (selectedProvider === x.id ? ' sel' : '');
       d.innerHTML = `${ppTile(x.label, x.id)}<span><span class="dob2-pname">${clean(x.label)}</span><br><span class="dob2-pnote">${clean(note || '')}</span></span>${badge ? `<span class="dob2-pbadge">${clean(badge)}</span>` : ''}${actionLabel ? `<button type="button" class="dob2-pbadge" style="background:none;border:1px solid rgba(212,175,55,.5);border-radius:8px;padding:3px 9px;cursor:pointer;font:inherit">${clean(actionLabel)}</button>` : ''}`;
       if (fn) d.addEventListener('click', fn);
+      if (actionFn) {
+        const b = d.querySelector('button');
+        if (b) b.addEventListener('click', ev => { ev.stopPropagation(); actionFn(); });
+      }
       return d;
     };
     const group = t => { const g = document.createElement('div'); g.className = 'dob2-pgroup'; g.textContent = t; return g; };
@@ -483,24 +489,40 @@
     const risk = document.createElement('div'); risk.className = 'dob2-prisk'; risk.textContent = C().pickerRisk; host.appendChild(risk);
     const oa = (pickerData.oauth && pickerData.oauth.id === 'openrouter')
       ? pickerData.oauth : oneClick.find(p => p.id === 'openrouter');
+    const oaConn = oa?.connected || oa?.status === 'connected';
     host.appendChild(row({ id: 'openrouter', label: 'OpenRouter' },
       C().oauthNote + (oa?.identity?.label ? ' · ' + oa.identity.label : ''),
-      oa?.connected || oa?.status === 'connected' ? C().connectedBadge : '',
-      () => startOAuth('openrouter')));
+      oaConn ? C().connectedBadge : '',
+      () => startOAuth('openrouter'), false,
+      oaConn ? 'Putuskan' : '',
+      oaConn ? () => disconnectOAuth('openrouter') : null));
     const claude = oneClick.find(p => p.id === 'claude');
+    const clConn = claude?.connected || claude?.status === 'connected';
     host.appendChild(row({ id: 'claude', label: (claude?.label || 'Claude') + ' · ' + C().pasteCode },
       C().noteClaudeCode,
-      claude?.connected || claude?.status === 'connected' ? C().connectedBadge : C().pasteCode,
-      () => startOAuth('claude')));
+      clConn ? C().connectedBadge : C().pasteCode,
+      () => startOAuth('claude'), false,
+      clConn ? 'Putuskan' : '',
+      clConn ? () => disconnectOAuth('claude') : null));
+    const ag = oneClick.find(p => p.id === 'antigravity');
+    if (ag) {
+      const agConn = ag.connected || ag.status === 'connected';
+      host.appendChild(row({ id: 'antigravity', label: ag.label || 'Gemini (Antigravity)' },
+        ag.oneClickBlocked
+          ? 'Butuh Antigravity CLI (agy) terpasang di PC ini sekali untuk login.'
+          : C().noteAntigravity + (ag.identity?.label ? ' \u00b7 ' + ag.identity.label : ''),
+        agConn ? C().connectedBadge : '',
+        () => startOAuth('antigravity'), false,
+        agConn ? 'Putuskan' : '',
+        agConn ? () => disconnectOAuth('antigravity') : null));
+    }
     host.appendChild(row({ id: 'openai', label: 'OpenAI' }, C().noteOpenai, '', () => choosePreset('openai'), false, C().fillApiKey));
     host.appendChild(row({ id: 'anthropic', label: 'Anthropic' }, C().noteAnthropic, '', () => choosePreset('anthropic'), false, C().fillApiKey));
     // Limited providers stay visible with the real reason from Core,
     // never as a login button that cannot work.
-    const limitedRows = limited.length ? limited
-      : [{ id: 'antigravity', label: 'Antigravity', limitation: C().noteAntigravity }];
-    for (const lim of limitedRows) {
+    for (const lim of limited) {
       host.appendChild(row({ id: lim.id, label: lim.label || lim.id },
-        lim.limitation || lim.reason || C().noteAntigravity, C().limitedBadge, null, true));
+        lim.limitation || lim.reason || '', C().limitedBadge, null, true));
     }
     const apiPresets = presets.filter(x => x.keyRequired !== false && x.id !== 'custom' && !connected.has(x.id));
     if (apiPresets.length) {
@@ -533,6 +555,18 @@
     renderPicker();
     startConnectWith(x.id, x.baseUrl || '', '', C().localChosen.replace('{label}', x.label));
   }
+  async function disconnectOAuth(pid) {
+    if (!desktop.oauthDisconnect) { setStatus('Putuskan belum tersedia di jembatan desktop.'); return; }
+    setStatus('Memutuskan ' + pid + '…');
+    let r;
+    try { r = await desktop.oauthDisconnect(pid); } catch (e) { r = { ok: false, error: e?.message || 'OAUTH_DISCONNECT_FAILED' }; }
+    if (r?.ok && r.data?.connected === false) {
+      setStatus(pid + ' terputus. Token dihapus dari vault Core.');
+    } else {
+      setStatus('Gagal memutuskan ' + pid + ': ' + ((r && r.error) || 'OAUTH_DISCONNECT_FAILED'));
+    }
+    await loadPicker();
+  }
   let pendingPasteCodeProvider = null;
   async function startOAuth(provider) {
     // Provider is always explicit: oauthStart()/oauthWait() with no
@@ -543,7 +577,7 @@
     if (connState === 'failed') clearFailure();
     connState = 'connecting'; phase = 'connect';
     selectedProvider = pid;
-    setStatus(C().oauthOpening);
+    setStatus(pid === 'openrouter' ? C().oauthOpening : C().oauthOpeningAny);
     orb.set('damarIsSpeaking', true); orb.set('pulseWave', 0.75);
     setBottomLink('', false);
     let s;

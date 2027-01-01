@@ -1,0 +1,107 @@
+{
+  "scope": "local synthetic only, uncommitted worktree on d33457d6",
+  "sha256": "ac2794b46a3267b2e294ecb6622094fee0ad1e4f50efc1d6e73f7bc98d76c374",
+  "core": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 478 filtered out; finished in 0.01s",
+  "idle_two_intervals": "passed separately",
+  "grid": {
+    "V12_120314": {
+      "first": 447,
+      "top3": 459,
+      "cases": 480
+    },
+    "V13_120314": {
+      "first": 467,
+      "top3": 479,
+      "cases": 480
+    },
+    "V13_381793": {
+      "first": 464,
+      "top3": 480,
+      "cases": 480
+    }
+  },
+  "numeric": {
+    "pairs": 100,
+    "with_prior_at_15": 99,
+    "wrong": 0,
+    "with_prior_at_19": 100,
+    "cold_at_15": 0,
+    "withheld_after_drift": 100
+  },
+  "rank_feedback_transfer": {
+    "cold": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x5": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x3": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x5": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-6x4": {
+          "cases": 25,
+          "first": 0,
+          "recalled": 0,
+          "top3": 25
+        }
+      },
+      "first": 0,
+      "recalled": 0,
+      "top3": 100
+    },
+    "duration_ms": 6423,
+    "gain_first": 100,
+    "gain_top3": 0,
+    "warm": {
+      "cases": 100,
+      "families": {
+        "reflection_vs_palette-3x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x3": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-5x5": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        },
+        "reflection_vs_palette-6x4": {
+          "cases": 25,
+          "first": 25,
+          "recalled": 0,
+          "top3": 25
+        }
+      },
+      "first": 100,
+      "recalled": 0,
+      "top3": 100
+    }
+  },
+  "functional_checks": {
+    "local": 22,
+    "extended": 46,
+    "independent": 0,
+    "human_percentage": null
+  },
+  "soak_72h": "deferred"
+}

@@ -1,0 +1,58 @@
+{
+  "before": {
+    "cold": [
+      10,
+      90,
+      0,
+      120
+    ],
+    "columns": [
+      "all12",
+      "abstained",
+      "any_wrong",
+      "correct_cells"
+    ],
+    "donor": [
+      67,
+      33,
+      0,
+      804
+    ],
+    "seed": 73190462,
+    "transfer": [
+      45,
+      55,
+      0,
+      540
+    ],
+    "unique_chains": 100
+  },
+  "after": {
+    "cold": [
+      17,
+      83,
+      0,
+      204
+    ],
+    "columns": [
+      "all12",
+      "abstained",
+      "any_wrong",
+      "correct_cells"
+    ],
+    "donor": [
+      98,
+      2,
+      0,
+      1176
+    ],
+    "seed": 73190462,
+    "transfer": [
+      76,
+      24,
+      0,
+      912
+    ],
+    "unique_chains": 100
+  }
+}

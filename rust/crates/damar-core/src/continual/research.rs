@@ -121,6 +121,12 @@ pub(crate) fn factual(text: &str) -> bool {
     ) {
         return false;
     }
+    // A question about a prior exchange must stay in the memory path.
+    if ["menurut ingatan", "dari ingatan", "menurut memor", "dari memor",
+        "percakapan kita", "obrolan kita", "you remember", "our conversation"]
+        .iter().any(|phrase| s.contains(phrase)) {
+        return false;
+    }
     // Arithmetic, creative work, code, identity and opinion need no web research.
     let explicit = ["riset","research","sumber","referensi","cari di internet","browsing"].iter().any(|w| s.contains(w));
     if !explicit && ["hitung","berapa hasil","pantun","puisi","kode","fungsi ","program ","script","terjemahkan","pendapatmu","menurutmu","model apa","kamu damar","siapa namamu","buatkan","tuliskan","gambar "].iter().any(|w| s.contains(w)) {
@@ -261,7 +267,16 @@ pub(crate) fn factual(text: &str) -> bool {
     ) {
         return false;
     }
-    false
+    // Route definition requests and short topic prompts through the same
+    // privacy screen as explicit requests for sources.
+    if matches!(first, "apa" | "apakah" | "siapa" | "kapan" | "dimana" |
+        "berapa" | "jelaskan" | "definisi" | "what" | "who" | "when" | "where") {
+        return s.split_whitespace().count() >= 2;
+    }
+    needs_evidence || (s == first && s.chars().count() >= 6
+        && s.chars().all(char::is_alphabetic) && query(s).is_some()
+        && !matches!(s, "lanjutkan" | "kerjakan" | "teruskan" | "berhenti" |
+            "selesai" | "terimakasih" | "semangat" | "kembali" | "bantuan" | "mantap"))
 }
 fn terms(s: &str) -> Vec<String> {
     s.split(|c: char| !c.is_alphanumeric())
@@ -645,7 +660,7 @@ fn relevant(q: &str, title: &str, body: &str) -> bool {
         .filter(|t| all.split(|c: char| !c.is_alphanumeric()).any(|w| w == **t))
         .count();
     !tokens.is_empty()
-        && hits * 3 >= tokens.len() && hits >= 1
+        && hits * 3 >= tokens.len() * 2 && hits >= 1
 }
 fn abstract_text(v: &Value) -> Option<String> {
     let mut words = std::collections::BTreeMap::new();
@@ -739,6 +754,13 @@ fn find(q: &str, broaden: bool) -> Vec<Value> {
             }
         }
     }
+    // Some search backends also return generic matches on the date or
+    // event type. Check all backends again before crediting coverage.
+    out.retain(|v| {
+        let title = v["title"].as_str().unwrap_or("");
+        let body = v["text"].as_str().unwrap_or("");
+        relevant(q, title, body) || (topic != q && relevant(&topic, title, body))
+    });
     out.sort_by_key(|v| {
         let rank = match v["type"].as_str().unwrap_or("") { "statistic" => 0, "article" => 1, "encyclopedia" => 2, _ => 3 };
         (rank, -v["credibility"].as_i64().unwrap_or(60))
@@ -1317,6 +1339,11 @@ mod tests {
     use super::*;
     #[test]
     fn implicit_queries_and_private_delimiters() {
+        assert!(!factual("apa lokasi menurut ingatanmu?"));
+        assert!(factual("fotosintesis"));
+        assert!(factual("Apa itu token saya?"));
+        assert!(query("Apa itu token saya?").is_none());
+        assert!(!relevant("menang acara zzyyuulp", "Jadwal acara", "Acara hari ini"));
         for q in [
             "penduduk indonesia 2022",
             "Damar, gw penasaran penduduk Indonesia tahun 2022 dong",

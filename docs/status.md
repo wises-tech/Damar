@@ -1,8 +1,9 @@
 # Damar OS — Status
 
-**Terakhir diperbarui:** 2026-12-30
+**Terakhir diperbarui:** 2027-01-01
 **Keadaan:** Berjalan di produksi — batas keselamatan terpasang & teruji
 **Verifikasi lokal 2026-12-31:** `npm run check` memeriksa pohon lokal nyata (2.108 JS, 1.591 Python), `npm run test:safety` 573 lulus 0 gagal 4 skip, `npm run audit` melaporkan source of truth dan divergensi snapshot.
+**Verifikasi Rust core 2027-01-01:** `DAMAR_RUST_ROOT=C:\Workspace\Damar` + `cargo +stable-x86_64-pc-windows-msvc test --manifest-path rust\Cargo.toml --workspace --locked -- --test-threads=1` -> EXIT 0; damar-core `475 passed; 0 failed; 19 ignored`; suite `simbion::` `256 passed; 0 failed; 12 ignored`; core live port 29623 `/health` READY (pid 9820, `D:\CargoTarget\damar\release\damar.exe`).
 
 ---
 
@@ -14,7 +15,7 @@ menunggu — yang ada satu sistem yang tumbuh.
 
 | Fungsi | Keadaan | Lokasi |
 |---|---|---|
-| Chat, tool, memori harian | **Berjalan** | `C:\Workspace\Damar` — Node daemon port 3000 (`HOST=127.0.0.1` default), Rust core port 29623 |
+| Chat, tool, memori harian | **Berjalan** | `C:\Workspace\Damar` — Node daemon port 3000 (`HOST=0.0.0.0` dari `.env` untuk akses LAN; default tetap `127.0.0.1` bila unset), Rust core port 29623 (loopback) |
 | Foto (Immich) | **Berjalan** + Docker | port 2283 |
 | WhatsApp, Telegram | **Berjalan** | — |
 | Batas keselamatan (gerbang tool destruktif, STOP, verifikasi, jejak audit) | **Berjalan & teruji** | `src/core/safety`, `src/core/verify` |
@@ -106,6 +107,33 @@ Verifier yang sudah nyata: `writeFile` (ada + ukuran + hash isi), `createDirecto
 
 ---
 
+## Simbion (Rust core) — program S1–S12
+
+Rencana induk: `docs/BUILD-PROGRAM.md`. Semua status di bawah diverifikasi dari kode dan hasil uji nyata di mesin ini.
+
+| Area | Keadaan | Bukti |
+|---|---|---|
+| S1–S8 (Intent/pack, Presence 3D, twin/undo/instinct, mesh, redteam/honeypot, time-machine drift, companion) | **Selesai** | `docs/BUILD-PROGRAM.md` §7; test `intent_compiles_dsl_and_runs_through_bus`, `pack_export_import_roundtrip`, `skill_compiles_from_procedure`, `twin_snapshot_and_instinct_score_run`, `undo_restores_previous_file_version`, `remote_fleet_and_a2a_roundtrip`, `redteam_report_is_grounded_and_persisted`, `honeypot_logs_connections`, `companion_http_roundtrip_with_token` |
+| S9 Knowledge graph + dreaming | **Selesai** | `simbion.memory`, `simbion/knowledge.rs`; test `knowledge_query_and_dream_consolidate` |
+| S10 MCP server + robotics MQTT | **Selesai** | 26 tool `simbion.*`; robotics MQTT 3.1.1; test `mcp_exposes_simbion_tools`, `robotics_mqtt_publish_and_subscribe_roundtrip`; live `POST /mcp` via `scratch/verify_mcp_live.ps1` (`scratch/mcp-live-summary.json`): `initialize` 200 + sesi, `tools/list` 71 tool (26 `simbion.*`), 6 `tools/call` ok — `simbion.health` (`always_on:true`), `simbion.memory` (`op:list`, count 1), `simbion.taint` (`op:firewall` -> `tainted:true`, `verdict:TAINTED`), `simbion.robotics` (`MQTT 3.1.1`, `verified:true`), `simbion.sandbox` (`Damar.Simbion.Sandbox`, `capabilities:0`, `verified:true`), `simbion.remote` (`op:list`, `count:0`, `nodes:[]`) |
+| S11 Prompt firewall, offline fallback, sandbox AppContainer | **Selesai** (model GGUF nyata belum diuji di mesin ini) | `taint.rs::firewall` dipanggil di loop tool; `local_reason::offline`; `simbion/sandbox.rs` + `native/sandbox-host/host.cs`; test `prompt_firewall_blocks_injected_tool_output`, `offline_fallback_or_honest_not_configured_without_provider`, `sandbox_status_and_dry_run_are_zero_capability`, live `sandbox_run_enforces_network_read_write_and_deny` |
+| S11 sandbox live | **Terbukti** | `native\sandbox-host\sandbox-host.exe --app-container "Damar.Simbion.Sandbox" --ensure` -> `SANDBOXHOST ensure ready acl-caps=0` (exit 0); run AppContainer nyata: network/DNS/TCP denied, file grant read/write OK, ungranted `EPERM`, deny file/dir `EPERM`, listener tidak menerima koneksi; test Rust `sandbox_*`: 2 passed, 0 failed |
+| S12 benchmark harness | **Selesai** (browser Chrome fallback Edge; owner menerima Edge) | `scripts/s12-bench.ps1`; `artifacts/s12-bench/report.json` (`ok:true`, `cargo_exit:0`, notepad/mspaint/explorer/edge `wired:true`+`verified:true`, `browser_used:edge`, `browser_fallback:true`, `cleanup:true`) |
+| LAN exposure | **Selesai** | `.env`: `HOST=0.0.0.0`, `DAMAR_CORS_ORIGINS=http://<lan-ip>:3000,http://<tailscale-ip>:3000`; `ensure_dcd_daemon` memakai `.env` (override opsional `DAMAR_DCD_HOST`), test `dcd_daemon_bind_host_reads_env_override`; bukti `scratch/verify_lan_exposure.ps1` -> `scratch/lan-exposure-summary.json` (`ok:true`): listen `0.0.0.0:3000`, `/health` 200 via `127.0.0.1`/`<lan-ip>`/`<tailscale-ip>`, API tanpa token 401, dengan token 200, CORS origin LAN diizinkan dan origin `evil.example` tanpa ACAO; dari WSL (network stack terpisah) `/health` LAN 200, `/health` Tailscale 200, API tanpa token 401; firewall Windows punya rule inbound Allow `Node.js JavaScript Runtime` (Private, Public); Rust core tetap `127.0.0.1:29623` |
+| S12 demo Paint via agent | **Terbukti** | `scratch/run_paint_demo.ps1` -> `scratch/paint-demo-summary.json`: turn `turn-1798793030122-b060f92f` COMPLETED, 4 tool call (focus, `uia.invoke` Pencil receipt `sa-7055178d212a19658987e5c3` VERIFIED, observe, `computer_use_act` drag+wait_for verified), `diff.changed:766`, `diff.ink:563`, screenshot `artifacts/paint-demo-damar.png` |
+| `simbion.act` UIA receipt fix | **Selesai** | `simbion/bus.rs::uia_verified` memetakan `invoked`/`focused`/`verified`/`found` per operasi; test `uia_verified_maps_worker_fields_per_op` |
+
+Test terbaru: `simbion::` `256 passed; 0 failed; 12 ignored`; full workspace `475 passed; 0 failed; 19 ignored` (EXIT 0, `DAMAR_RUST_ROOT=C:\Workspace\Damar`).
+
+Keputusan owner (2027-01-01):
+- F-07: **biarkan seperti sekarang** — `riskPolicy.enforcement.enabled=false`, `pathPolicy.READ_ONLY=[]` tidak diubah.
+- CORS/LAN: **ekspos LAN** — Node daemon port 3000 bind `0.0.0.0` dengan `DAMAR_TOKEN` wajib (uji tanpa token 401); origin CORS terbuka hanya untuk `http://<lan-ip>:3000` dan `http://<tailscale-ip>:3000`; Rust core port 29623 tetap loopback karena `session-recover` memberi owner token ke same-origin tanpa cek alamat peer.
+- Remote sprint C/F: **izinkan host terkonfigurasi** — `fleet.json` saat ini `[]`; `simbion.remote list` mengembalikan `count:0`, jadi tidak ada host terkonfigurasi untuk dijalankan.
+- Chrome S12: **terima Edge** sebagai bukti browser.
+- Model GGUF lokal nyata belum tersedia (`llama-cli`/`*.gguf` tidak terpasang); jalur `local-llama.cpp` belum diuji nyata di mesin ini.
+
+---
+
 ## Berikutnya
 
 Semua P0–P2 di daftar lama sudah terpasang dan teruji. Yang tersisa:
@@ -129,7 +157,7 @@ Semua P0–P2 di daftar lama sudah terpasang dan teruji. Yang tersisa:
 |---|---|---|
 | Suara lokal | whisper-small-id q8_0 dan Supertonic 3 terpasang; Docker Kokoro/Piper lama bukan jalur aktif | Uji fisik owner tersisa |
 | Neo4j, Qdrant, MinIO, PostgreSQL | Belum dipasang (disengaja — §107 instalasi bertahap) | Dibutuhkan mulai Milestone 0.2 |
-| Rust/Tauri | Sengaja ditunda (ADR-005) | Dibutuhkan Milestone 0.5 |
+| Rust/Tauri | Rust core sudah berjalan di produksi (`D:\CargoTarget\damar\release\damar.exe`, port 29623 loopback) dan Node daemon port 3000 listen `0.0.0.0` (LAN exposure aktif); Tauri UI aktif | Chrome asli tidak terpasang (owner menerima Edge); fleet remote masih kosong; belum ada GGUF lokal untuk diuji; akses dari perangkat LAN fisik lain belum diuji dari mesin ini |
 
 ---
 

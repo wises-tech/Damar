@@ -1,0 +1,6 @@
+# Repo blobs are LF. Pin checkout EOL so a Windows autocrlf clone matches
+# the authored bytes (hash pins and byte-identical checks depend on it).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

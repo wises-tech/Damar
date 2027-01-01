@@ -65,6 +65,46 @@ pub const CORE_TOOLS: &[&str] = &[
     "document_read", "web_search", "http_request", "workspace_shell",
 ];
 
+/// Every real agent tool a SKILL.md may declare in its body. A skill that
+/// names a tool in its instructions must be bound to that tool; token
+/// classification of the English description alone left the Indonesian
+/// damar-* operation skills bound to generic tools, so skill_execute
+/// refused the very organ_open/damar_* calls the skill prescribes.
+pub const KNOWN_TOOLS: &[&str] = &[
+    "damar_find", "damar_receipt", "damar_inspect", "damar_control", "damar_ui",
+    "perceive_file", "browser_open", "browser_act", "workspace_list",
+    "workspace_read", "subtitle_verify", "media_verify", "workspace_grep",
+    "workspace_write", "workspace_edit", "workspace_run", "workspace_shell",
+    "browser_fetch", "computer_use_observe", "computer_use_act",
+    "computer_use_ground", "skill_search", "web_search", "document_read",
+    "skill_execute", "calc_eval", "data_query", "text_transform",
+    "file_convert", "http_request", "skill_load", "mcp_discover",
+    "trusted_plugin_execute", "organ_open", "organ_status", "mata_dewa_query",
+    "plan_update", "project_memory_add", "pandawa_delegate",
+    "session_token_usage",
+];
+
+/// Tools every Damar self-operation skill (damar-*, restart-core) needs to
+/// operate Damar itself without the owner explaining the organ first.
+pub const SELF_TOOLS: &[&str] = &[
+    "organ_open", "organ_status", "damar_inspect", "damar_find",
+    "damar_control", "damar_ui", "skill_search", "skill_load",
+];
+
+fn declared_tools(body: &str) -> Vec<&'static str> {
+    let lower = body.to_ascii_lowercase();
+    KNOWN_TOOLS.iter().copied().filter(|tool| {
+        lower.match_indices(tool).any(|(i, _)| {
+            let before = lower[..i].chars().next_back();
+            let after = lower[i + tool.len()..].chars().next();
+            let boundary = |c: Option<char>| {
+                c.map_or(true, |c| !(c.is_ascii_alphanumeric() || c == '_'))
+            };
+            boundary(before) && boundary(after)
+        })
+    }).collect()
+}
+
 const SERVICE_SIGNALS: &[&str] = &[
     "api key", "api_key", "oauth", "access token", "bearer token",
     "client secret", "sign up for", "subscription required", "paid plan",
@@ -92,6 +132,19 @@ pub fn binding(id: &str, desc: &str, body: &str) -> serde_json::Value {
             tools.extend(g.tools.iter().copied());
         }
     }
+    // Declared binding wins: tools named in the SKILL.md body are bound
+    // verbatim, whatever the description classification guessed.
+    let declared = declared_tools(body);
+    tools.extend(declared.iter().copied());
+    // Damar operating itself: damar-* operation skills and restart-core
+    // always carry the organ/self tools. Simbion auto skills keep only
+    // their declared binding; their logic is untouched here.
+    let self_op = id == "restart-core"
+        || (id.starts_with("damar-") && !id.starts_with("damar-simbion-"));
+    if self_op {
+        groups.insert(0, "damar-self");
+        tools.extend(SELF_TOOLS.iter().copied());
+    }
     if groups.is_empty() {
         groups.push("general");
         tools.extend(GENERAL_TOOLS.iter().copied());
@@ -107,6 +160,7 @@ pub fn binding(id: &str, desc: &str, body: &str) -> serde_json::Value {
         "tools": tools.into_iter().collect::<Vec<_>>(),
         "status": if needs { "needs-service" } else { "live" },
         "serviceSignals": signals,
+        "declaredTools": declared,
         "note": if needs {
             "Butuh layanan/kredensial eksternal; tool bersama siap, akun belum tentu terpasang"
         } else {
@@ -569,6 +623,43 @@ mod tests {
         let g = binding("00-andruia-consultant", "Consultant advisor", "plain advice");
         assert_eq!(g["status"], "live");
         assert!(!g["tools"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn binding_honours_declared_and_self_tools() {
+        // Regression: damar-kartu-money prescribes organ_open money,
+        // damar_inspect finance, damar_control collection.list, but the
+        // old English token classification bound only generic data tools,
+        // so skill_execute refused its own prescribed calls.
+        let body = "- `organ_open` membuka kartu.\n- `organ_status` keadaan.\n\
+                    - `damar_inspect` module `finance`.\n\
+                    - `damar_control` collection.list `finance`.\n\
+                    - `damar_find` mencari rute.";
+        let b = binding("damar-kartu-money",
+            "Operasikan Kartu Uang di Presence Damar: ringkasan keuangan", body);
+        assert_eq!(b["group"], "damar-self");
+        let tools: Vec<&str> = b["tools"].as_array().unwrap()
+            .iter().filter_map(|t| t.as_str()).collect();
+        for tool in ["organ_open", "organ_status", "damar_inspect",
+                     "damar_control", "damar_find", "damar_ui"] {
+            assert!(tools.contains(&tool), "missing {tool}: {tools:?}");
+        }
+        assert!(b["declaredTools"].as_array().unwrap()
+            .iter().any(|t| t == "organ_open"));
+        // A non-self skill gains exactly the tools it declares, no more
+        // organ access than it asked for.
+        let n = binding("plain-notes", "Take notes",
+            "Use `organ_open` only. organ_openx is not a tool.");
+        let tools: Vec<&str> = n["tools"].as_array().unwrap()
+            .iter().filter_map(|t| t.as_str()).collect();
+        assert!(tools.contains(&"organ_open"));
+        assert!(!tools.contains(&"damar_control"));
+        // restart-core keeps workspace_shell for its detached helper.
+        let r = binding("restart-core", "Mulai ulang Core Damar",
+            "Jalankan helper lewat `workspace_shell`.");
+        assert_eq!(r["group"], "damar-self");
+        assert!(r["tools"].as_array().unwrap()
+            .iter().any(|t| t == "workspace_shell"));
     }
 
     #[test]

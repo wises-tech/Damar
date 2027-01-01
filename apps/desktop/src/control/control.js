@@ -2021,7 +2021,7 @@
   // Last-resort wording when an older Core has no data.reason. New Core sends the exact line.
   var OAUTH_BLOCKED_TEXT = {
     'gemini-cli': 'Login satu klik tidak tersedia: exchange token Google menolak request tanpa client_secret, dan secret installed-app tidak boleh disimpan di repo.',
-    antigravity: 'Login satu klik tidak tersedia: exchange token Google menolak request tanpa client_secret, dan secret installed-app tidak boleh disimpan di repo.',
+    antigravity: 'Login Gemini (Antigravity) butuh Antigravity CLI (agy) terpasang di PC ini sekali, atau env DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET. Secret installed-app tidak disimpan di repo Damar.',
     iflow: 'Login satu klik tidak tersedia: endpoint token iFlow menolak klien tanpa client_secret.'
   };
 
@@ -3611,7 +3611,10 @@
         if (d.autoCallback && d.authorizeUrl) {
           // Public-client PKCE with a managed loopback listener: the browser redirect finishes
           // the exchange by itself, so the owner never pastes a callback URL.
-          window.open(d.authorizeUrl, '_blank');
+          // Core already opened the authorize page itself when
+          // browser_opened is true; opening it again here would race
+          // two tabs on the same single-use state.
+          if (!d.browser_opened) window.open(d.authorizeUrl, '_blank');
           showToast('Browser dibuka. Setujui login, lalu kembali ke DAMAR. Login selesai otomatis.');
           if (state.picker.oauthPollTimer) clearTimeout(state.picker.oauthPollTimer);
           var pollUntil = Date.now() + 5 * 60 * 1000;

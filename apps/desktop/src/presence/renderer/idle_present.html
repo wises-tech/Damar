@@ -2379,7 +2379,7 @@
       if (callModeBargeMonitor) { try { callModeBargeMonitor.stop?.(); } catch {} callModeBargeMonitor = null; }
     }
 
-    function startCallBargeMonitor() {
+    function startCallBargeMonitor(attempt = 0) {
       if (!callModeActive || callModeEnding || callModeBargeMonitor) return;
       const mod = window.DamarVoiceCapture;
       if (!mod || typeof mod.startBargeMonitor !== 'function') return;
@@ -2413,7 +2413,25 @@
       }).then(mon => {
         if (seq !== callModeBargeSeq || !callModeActive) { try { mon?.stop?.(); } catch {} return; }
         callModeBargeMonitor = mon;
-      }).catch(() => {});
+      }).catch(err => {
+        // Barge-in deafness must be visible, not swallowed: log the real
+        // code and retry once while Damar is still speaking/thinking.
+        const code = err?.code || err?.message || 'BARGE_MONITOR_FAILED';
+        try {
+          window.damarDesktop?.logModeTransition?.({
+            ok: false, action: 'voice-barge-monitor', reason: 'failed',
+            detail: 'code=' + code + ' attempt=' + attempt,
+          });
+        } catch {}
+        if (attempt < 1 && seq === callModeBargeSeq && callModeActive && !callModeEnding) {
+          setTimeout(() => {
+            if (callModeActive && !callModeEnding && !callModeBargeMonitor &&
+                (damarIsSpeaking || turnInFlight || window.__DAMAR_TTS_SESSION_ACTIVE__?.())) {
+              startCallBargeMonitor(attempt + 1);
+            }
+          }, 700);
+        }
+      });
     }
 
     function applyCallModeConfig(next) {
@@ -4314,12 +4332,12 @@
       function logCallDecision(rejection, decision = {}, audioMs = recorded?.durationMs) {
         if (!callModeActive || logged) return;
         logged = true;
-        const { reference = 'not-compared', similarity = null, threshold = null, promoted, readdressed, showHint, mixed } = decision;
+        const { reference = 'not-compared', similarity = null, threshold = null, promoted, adapted, readdressed, showHint, mixed } = decision;
         try {
           window.damarDesktop?.logModeTransition?.({
             action: 'speaker-check', ok: !rejection,
             reason: rejection || (readdressed ? 'new-wake' : 'accepted'),
-            detail: JSON.stringify({ reference, similarity, threshold, audioMs, promoted, readdressed, showHint, mixed }),
+            detail: JSON.stringify({ reference, similarity, threshold, audioMs, promoted, adapted, readdressed, showHint, mixed }),
           });
         } catch {} // Logging must not interrupt call control.
       }
@@ -4516,7 +4534,7 @@
         const openCapture = () => {
           let lastVadNoteAt = 0;
           const turnEndpointer = typeof captureMod.createTurnEndpointer === 'function'
-            ? captureMod.createTurnEndpointer(opts?.trigger === 'barge-in' ? {silenceMs:520} : {})
+            ? captureMod.createTurnEndpointer(opts?.trigger === 'barge-in' ? {silenceMs:520, minSpeechMs:110} : {})
             : undefined;
           return captureMod.startCapture({
             transfer: opts?.transfer,

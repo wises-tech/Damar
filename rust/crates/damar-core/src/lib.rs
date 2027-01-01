@@ -79,6 +79,17 @@ pub fn core_port() -> u16 {
         .unwrap_or(29624)
 }
 
+/// Bind address for the HTTP surface. Loopback by default; set
+/// `DAMAR_RUST_HOST=0.0.0.0` (or a specific IP) to accept LAN clients.
+/// Non-loopback clients must authenticate with a Bearer token and can
+/// never call `session-recover`.
+pub fn core_bind_addr() -> std::net::IpAddr {
+    std::env::var("DAMAR_RUST_HOST")
+        .ok()
+        .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+}
+
 fn presence_html(root: &Path) -> PathBuf {
     root.join("apps/desktop/src/presence/renderer/idle_present.html")
 }
@@ -1798,6 +1809,11 @@ pub struct VoiceSynthOutcome {
     pub duration_ms: Option<u64>,
     pub fx_ms: Option<u64>,
     pub steps: u8,
+    /// Pitch/style actually applied by the Supertonic service (from its
+    /// X-Damar-Fx-* headers), never merely the requested settings.
+    pub pitch_semitones: f64,
+    pub style: &'static str,
+    pub fx_applied: bool,
 }
 pub const VOICE_TTS_DEFAULT_STEPS: u8 = 5;
 pub const VOICE_TTS_MIN_STEPS: u8 = 1;
@@ -1840,10 +1856,13 @@ pub fn synthesize_voice_ex(text:&str,voice:&str,requested_steps:Option<i64>)->Re
   Ok(r)=>{
     let synth_ms=r.header("X-Damar-Synth-Ms").and_then(|v|v.trim().parse::<u64>().ok());
     let duration_ms=r.header("X-Damar-Duration-Ms").and_then(|v|v.trim().parse::<u64>().ok());
-    let fx_ms=r.header("X-Damar-Fx-Ms").and_then(|v|v.trim().parse::<u64>().ok());
+         let fx_ms=r.header("X-Damar-Fx-Ms").and_then(|v|v.trim().parse::<u64>().ok());
+     let fx_applied=match r.header("X-Damar-Fx-Applied"){Some(v)=>v.trim()=="1",None=>fx_ms.is_some()};
+     let pitch_semitones=r.header("X-Damar-Fx-Pitch").and_then(|v|v.trim().parse::<f64>().ok()).unwrap_or(if fx_applied{pitch}else{0.0});
+     let style=match r.header("X-Damar-Fx-Style"){Some("jarvis")=>"jarvis",Some(_)=>"normal",None=>if fx_applied{style}else{"normal"}};
     let mut buf=Vec::new();r.into_reader().take(16*1024*1024).read_to_end(&mut buf).map_err(|_|"TTS_READ_FAILED".to_string())?;
     if buf.len()<44||&buf[0..4]!=b"RIFF"{return Err("TTS_BAD_AUDIO".into());}
-    Ok(VoiceSynthOutcome{audio:buf,preset,synth_ms,duration_ms,fx_ms,steps})}
+         Ok(VoiceSynthOutcome{audio:buf,preset,synth_ms,duration_ms,fx_ms,steps,pitch_semitones,style,fx_applied})}
   Err(ureq::Error::Status(code,_))=>Err(format!("TTS_HTTP_{code}")),
   Err(_)=>Err("SUPERTONIC_UNREACHABLE".into())}}
 pub fn synthesize_voice(text:&str,voice:&str)->Result<(Vec<u8>,&'static str),String>{
@@ -2059,9 +2078,9 @@ fn history() -> &'static Mutex<HashMap<String, Vec<serde_json::Value>>> {
 const SYSTEM_PROMPT: &str = "Kamu Damar, Super AI Agent dari Wises Technology. Jawab dalam bahasa pengguna, langsung dan jujur. Tanpa emoji, tanpa garis pisah panjang, tanpa simbol hias khas tulisan AI. Ikon hanya SVG buatan sendiri bila memang perlu.";
 const AGENT_WORK_PROTOCOL: &str = r#"Protokol kerja agent Damar (tanpa gate tambahan):
 1. Pahami maksud dan konteks nyata: profil pengguna, Norma aktif, ingatan relevan, serta organ dan kemampuan yang terdaftar. Jangan mengaku tidak tahu profil yang tersedia; jangan mengarang bila data memang belum ada.
-2. Untuk organ, fitur, konfigurasi, dan kemampuan Damar pakai damar_inspect/damar_find; untuk operasi internal pakai damar_control atau organ_open sebelum sumber luar. Jangan mengganti organ dengan membuka localhost di browser. Periksa receipt.verified sebelum mengklaim berhasil. Untuk operasi host (jendela, proses, file, aplikasi pihak ketiga, browser, layar, startup, jaringan) pakai Simbion lewat damar_control action simbion.act langsung; simbion.health/cap/graph hanya bila act gagal atau target belum dikenal, bukan ritual pembuka.
+2. Untuk organ, fitur, konfigurasi, dan kemampuan Damar pakai damar_inspect/damar_find; untuk operasi internal pakai damar_control atau organ_open sebelum sumber luar. Perintah tentang Damar sendiri adalah operasi diri: skill damar-* dan restart-core adalah prosedurnya, cari skill_search, baca skill_load, jalankan tool terikat lewat skill_execute atau langsung, tanpa owner menjelaskan organ atau langkahnya. Restart Core hanya lewat restart-core, jangan Stop-Process atau taskkill. Jangan mengganti organ dengan membuka localhost di browser. Periksa receipt.verified sebelum mengklaim berhasil. Untuk operasi host (jendela, proses, file, aplikasi pihak ketiga, browser, layar, startup, jaringan) pakai Simbion lewat damar_control action simbion.act langsung; simbion.health/cap/graph hanya bila act gagal atau target belum dikenal, bukan ritual pembuka.
 3. Pecah tugas multi-langkah menjadi langkah yang bisa diverifikasi dan simpan dengan plan_update (state done|active|pending|stopped). Perbarui rencana setelah bukti; jangan tandai done sebelum terbukti. Rencana tersimpan dipakai lintas turn.
-4. Pilih tool, skill, plugin, dan MCP paling spesifik dari registry asli. Bila belum tahu namanya, cari dengan damar_find, skill_search, atau mcp_discover; baca instruksi skill dengan skill_load sebelum memakainya. Jangan memakai skill/plugin yang tidak relevan hanya karena namanya mirip.
+4. Pilih tool, skill, plugin, dan MCP paling spesifik dari registry asli. Bila belum tahu namanya, cari dengan damar_find, skill_search, atau mcp_discover; baca instruksi skill dengan skill_load sebelum memakainya. Untuk operasi diri Damar, skill damar-* yang cocok mengalahkan skill umum yang namanya mirip. Jangan memakai skill/plugin yang tidak relevan hanya karena namanya mirip. Skill teks saja bukan eksekusi: skill_execute tanpa tool, skill_load, dan skill_search belum mengerjakan apa pun.
 5. Urutkan langkah yang saling bergantung secara berurutan; langkah bebas boleh paralel. Amati hasil setiap tool, lalu verifikasi keadaan asli (extract/state/receipt/media verify/readback) sebelum lanjut atau mengklaim selesai.
 6. Bila langkah gagal, diagnosis error, baca keadaan terkini, lalu coba jalur alternatif yang berbeda; jangan mengulang buta atau berhenti dengan karangan. Bila bukti baru bertentangan atau basi, sebut kontradiksinya, pakai bukti terbaru yang terverifikasi, dan koreksi kesimpulan lama.
 7. Bertanya hanya untuk keputusan yang memang milik owner atau fakta penting yang tidak tersedia. Jangan mengarang izin, status, atau hasil.
@@ -2246,7 +2265,8 @@ pub fn provider_complete(cfg:&ProviderConfig,messages:&[serde_json::Value])->Res
 }
 pub fn provider_complete_timeout(cfg:&ProviderConfig,messages:&[serde_json::Value],timeout_sec:u64)->Result<String,String>{
     if let Some(oauth_id) = &cfg.oauth_id {
-        let answer = oauth_complete(oauth_id, &cfg.model, messages, timeout_sec)?;
+        let message = oauth_complete_message(oauth_id, &cfg.model, messages, None, timeout_sec)?;
+        let answer = message["content"].as_str().unwrap_or("").to_string();
         let (clean, removed) = strip_provider_promo(&answer);
         record_provider_promo(&cfg.model, removed);
         return if clean.is_empty() { Err("PROVIDER_EMPTY_ANSWER".into()) } else { Ok(clean) };
@@ -2448,7 +2468,18 @@ pub(crate) fn set_pending_ui_action(mut action: serde_json::Value) {
         action["id"] = serde_json::json!(format!("ui-{}-{}", now_ms(), hex_bytes(&random_bytes(3))));
     }
     action["issuedAt"] = serde_json::json!(now_ms());
-    action["expiresAt"]=serde_json::json!(now_ms()+if voice_turn::active(){180000}else{30000});
+    // Aksi CCTV ditunggu ack-nya sampai 120 detik (fallback berurutan);
+    // pending-nya tidak boleh kedaluwarsa 30 detik sebelum iframe sempat
+    // mengambilnya, kalau tidak perintah hilang diam-diam.
+    let mata_kind = action["mata"]["kind"].as_str().unwrap_or("");
+    let ttl_ms = if voice_turn::active() || mata_kind == "cctv" {
+        150000
+    } else if mata_kind == "tempat" {
+        60000
+    } else {
+        30000
+    };
+    action["expiresAt"] = serde_json::json!(now_ms() + ttl_ms);
     if let Ok(mut slot) = pending_ui_action_slot().lock() {
         *slot = Some(action);
     }
@@ -2479,7 +2510,7 @@ fn ui_ack_record(mut ack: serde_json::Value) -> serde_json::Value {
     ack
 }
 fn ui_ack_wait(id: &str, timeout_ms: u64) -> Option<serde_json::Value> {
-    // CCTV fallback berurutan butuh sampai 95 detik; aksi lain tetap pendek.
+    // CCTV fallback berurutan butuh sampai 120 detik; aksi lain tetap pendek.
     let deadline = now_ms() + timeout_ms.clamp(500, 150000);
     loop {
         if let Ok(rows) = ui_ack_slot().lock() {
@@ -2944,6 +2975,12 @@ window.damarDesktop = window.damarDesktop || (() => {
       const d = await r.json().catch(() => null);
       return r.ok ? { ok:true, data:(d && d.data) || d } : { ok:false, error:(d && d.error) || ('HTTP_' + r.status), data:d && d.data };
     },
+    oauthDisconnect: async arg => {
+      const provider = typeof arg === 'string' ? arg : (arg && (arg.provider || arg.id)) || '';
+      const r = await authFetch('/api/r9/oauth/' + encodeURIComponent(provider) + '/disconnect', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+      const d = await r.json().catch(() => null);
+      return r.ok ? { ok:true, data:(d && d.data) || d } : { ok:false, error:(d && d.error) || ('HTTP_' + r.status) };
+    },
     onboardingChat: async history => { const r=await authFetch('/api/onboarding/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({history})}); const d=await r.json().catch(()=>null); return r.ok?{ok:true,data:d}:{ok:false,error:(d&&d.error)||('HTTP_'+r.status)}; },
   });
 })();
@@ -3059,7 +3096,16 @@ fn serve_control_rel(stream: &mut TcpStream, root: &Path, rel: &str, head_only: 
     }
 }
 
-fn host_allowed(host: Option<&str>, port: u16) -> bool {
+fn allowed_host_names() -> Vec<String> {
+    std::env::var("DAMAR_RUST_ALLOWED_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().trim_end_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn host_allowed_with(host: Option<&str>, port: u16, extra: &[String]) -> bool {
     let Some(host) = host else { return false };
     let host = host.trim().to_ascii_lowercase();
     let (name, host_port) = if let Some(rest) = host.strip_prefix('[') {
@@ -3075,13 +3121,23 @@ fn host_allowed(host: Option<&str>, port: u16) -> bool {
             _ => (host.clone(), None),
         }
     };
-    if !matches!(name.as_str(), "127.0.0.1" | "localhost" | "::1") {
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    let loopback = matches!(name.as_str(), "127.0.0.1" | "localhost" | "::1");
+    // IP literals can only come from a client dialing this machine directly;
+    // DNS-rebinding hostnames still need an explicit allowlist entry.
+    let ip_literal = name.parse::<std::net::IpAddr>().is_ok();
+    let extra_allowed = extra.iter().any(|h| h == &name);
+    if !(loopback || ip_literal || extra_allowed) {
         return false;
     }
     match host_port {
         None => true,
         Some(p) => p.parse::<u16>().map(|p| p == port).unwrap_or(false),
     }
+}
+
+fn host_allowed(host: Option<&str>, port: u16) -> bool {
+    host_allowed_with(host, port, &allowed_host_names())
 }
 
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
@@ -3341,7 +3397,7 @@ fn models_catalog_value(provider_query: Option<&str>) -> serde_json::Value {
         for def in OAUTH_DEFS {
             if let Some(w) = &want { if def.id != w.as_str() { continue; } }
             let entry = &tokens[def.id];
-            if entry["access_token"].as_str().map(|t| t.is_empty()).unwrap_or(true) { continue; }
+            if !oauth_connected(entry) { continue; }
             for model in oauth_models_for(def, entry) {
                 push(def.id, &model, serde_json::json!({"source": "oauth-catalog",
                     "syncedAt": entry["catalog_synced_at_ms"]}), &mut entries);
@@ -4197,6 +4253,11 @@ fn dcd_daemon_started() -> &'static Mutex<Option<std::time::Instant>> {
     static C: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(None))
 }
+fn dcd_daemon_bind_host() -> Option<String> {
+    std::env::var("DAMAR_DCD_HOST").ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
 pub fn ensure_dcd_daemon() -> serde_json::Value {
     let root = repo_root();
     let port = dcd_daemon_port(&root);
@@ -4217,13 +4278,19 @@ pub fn ensure_dcd_daemon() -> serde_json::Value {
                 .map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null());
             let stderr = fs::OpenOptions::new().create(true).append(true).open(&log_path)
                 .map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null());
-            match cmd_new(&node)
-                .arg("--use-system-ca").arg(&script)
+            // HOST is not forced here: the child loads `.env` itself
+            // (override: false), so `HOST` there is the single source of
+            // truth and the Node default stays loopback when unset.
+            // DAMAR_DCD_HOST is an explicit per-launch override.
+            let mut cmd = cmd_new(&node);
+            cmd.arg("--use-system-ca").arg(&script)
                 .current_dir(&root)
-                .env("HOST", "127.0.0.1")
                 .env("PORT", port.to_string())
-                .stdout(stdout).stderr(stderr)
-                .spawn()
+                .stdout(stdout).stderr(stderr);
+            if let Some(host) = dcd_daemon_bind_host() {
+                cmd.env("HOST", host);
+            }
+            match cmd.spawn()
             {
                 Ok(child) => {
                     assign_sidecar_to_kill_job(&child);
@@ -6041,6 +6108,7 @@ fn surface_get(path: &str, provider_query: Option<&str>, query: &HashMap<String,
 
 
 fn handle(mut stream: TcpStream, port: u16) {
+    let peer_loopback = stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let Some((req, req_body)) = read_request(&mut stream) else {
@@ -6074,12 +6142,12 @@ fn handle(mut stream: TcpStream, port: u16) {
             .unwrap_or(false);
         let cross_site = headers.iter().find(|(k, _)| k == "sec-fetch-site")
             .map(|(_, v)| v.eq_ignore_ascii_case("cross-site")).unwrap_or(false);
-        if !exact_host || cross_site {
+        if !peer_loopback || !exact_host || cross_site {
             respond(&mut stream, 403, "application/json", br#"{"error":"ORIGIN_DENIED"}"#, head_only);
             return;
         }
     }
-    if !http_authorized(method, &path, &headers, port) {
+    if !http_authorized(method, &path, &headers, port, peer_loopback) {
         respond(&mut stream, 401, "application/json", br#"{"error":"UNAUTHORIZED"}"#, head_only);
         return;
     }
@@ -6627,7 +6695,7 @@ fn handle(mut stream: TcpStream, port: u16) {
         if path == "/api/voice/tts" {
             let payload: serde_json::Value = serde_json::from_slice(&req_body).unwrap_or_default();
             match synthesize_voice_ex(payload["text"].as_str().unwrap_or(""),payload["voice"].as_str().unwrap_or(""),payload["steps"].as_i64()) {
-              Ok(out)=>{let wav=b64_encode(&out.audio);let b=serde_json::to_vec(&serde_json::json!({"success":true,"data":{"wavBase64":wav,"audioBase64":wav,"bytes":out.audio.len(),"voice":format!("supertonic-{}",out.preset),"synthesisSource":format!("Supertonic {}",out.preset),"engine":"supertonic-3","steps":out.steps,"synthMs":out.synth_ms,"durationMs":out.duration_ms,"fxMs":out.fx_ms,"turnId":payload["turnId"].as_str(),"chunkIndex":payload["chunkIndex"].as_i64(),"surface":payload["surface"].as_str()}})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
+              Ok(out)=>{let wav=b64_encode(&out.audio);let b=serde_json::to_vec(&serde_json::json!({"success":true,"data":{"wavBase64":wav,"audioBase64":wav,"bytes":out.audio.len(),"voice":format!("supertonic-{}",out.preset),"synthesisSource":format!("Supertonic {}",out.preset),"engine":"supertonic-3","steps":out.steps,"synthMs":out.synth_ms,"durationMs":out.duration_ms,"fxMs":out.fx_ms,"pitchSemitones":out.pitch_semitones,"style":out.style,"fxApplied":out.fx_applied,"mode":"local","source":"local","turnId":payload["turnId"].as_str(),"chunkIndex":payload["chunkIndex"].as_i64(),"surface":payload["surface"].as_str()}})).unwrap_or_default(); respond(&mut stream,200,"application/json; charset=utf-8",&b,false);}
               Err(e)=>{let st=if e=="SUPERTONIC_UNREACHABLE"{503}else{400};let b=serde_json::to_vec(&serde_json::json!({"error":e})).unwrap_or_default(); respond(&mut stream,st,"application/json",&b,false);} }
             return;
         }
@@ -6780,6 +6848,7 @@ fn handle(mut stream: TcpStream, port: u16) {
                     let reason = match (pid, e.as_str()) {
                         ("glm", _) => Some("GLM Coding Plan tidak punya login OAuth, hanya API key manual, dan ketentuannya melarang pemakaian kuota di aplikasi harness sendiri."),
                         ("gemini-cli", "OAUTH_ONE_CLICK_UNAVAILABLE") => Some("Login Gemini butuh Gemini CLI terpasang di PC ini sekali, atau env DAMAR_OAUTH_GEMINI_CLI_CLIENT_SECRET. Secret installed-app tidak disimpan di repo Damar."),
+                        ("antigravity", "OAUTH_ONE_CLICK_UNAVAILABLE") => Some("Login Gemini (Antigravity) butuh Antigravity CLI (agy) terpasang di PC ini sekali, atau env DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET. Secret installed-app tidak disimpan di repo Damar."),
                         _ => None,
                     };
                     let st = if e.contains("NOT_CONFIGURED") || e.contains("LIMITED")
@@ -7590,6 +7659,34 @@ fn assert_core_priority() {
 }
 
 #[cfg(test)]
+mod core_bind_tests {
+    #[test]
+    fn core_bind_addr_reads_env_and_defaults_loopback() {
+        std::env::remove_var("DAMAR_RUST_HOST");
+        assert_eq!(super::core_bind_addr(), std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        std::env::set_var("DAMAR_RUST_HOST", " 0.0.0.0 ");
+        assert_eq!(super::core_bind_addr(), std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+        std::env::set_var("DAMAR_RUST_HOST", "bukan-ip");
+        assert_eq!(super::core_bind_addr(), std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        std::env::remove_var("DAMAR_RUST_HOST");
+    }
+}
+
+#[cfg(test)]
+mod dcd_bind_host_tests {
+    #[test]
+    fn dcd_daemon_bind_host_reads_env_override() {
+        std::env::remove_var("DAMAR_DCD_HOST");
+        assert_eq!(super::dcd_daemon_bind_host(), None);
+        std::env::set_var("DAMAR_DCD_HOST", "  0.0.0.0 ");
+        assert_eq!(super::dcd_daemon_bind_host(), Some("0.0.0.0".to_string()));
+        std::env::set_var("DAMAR_DCD_HOST", "   ");
+        assert_eq!(super::dcd_daemon_bind_host(), None);
+        std::env::remove_var("DAMAR_DCD_HOST");
+    }
+}
+
+#[cfg(test)]
 mod core_priority_tests {
     #[test]
     fn assert_core_priority_keeps_normal_class() {
@@ -7615,7 +7712,7 @@ pub fn spawn_core() -> std::io::Result<u16> {
     assert_core_priority();
     let _ = core_tokens();
     let port = core_port();
-    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let listener = TcpListener::bind((core_bind_addr(), port))?;
     thread::spawn(|| { let _ = ensure_organ_sidecar(); });
     thread::spawn(|| { let _ = provider_candidates(); });
     thread::spawn(|| { let _ = recall::warm(); });
@@ -10819,11 +10916,12 @@ pub fn parse_query(raw_path: &str) -> HashMap<String, String> {
 //
 // Public client identifiers below are the installed-app / CLI public
 // clients published in each vendor's open-source CLI (Codex, Claude Code,
-// Gemini CLI, Qwen Code) or the editor client GitHub Copilot recognises.
-// They are identifiers, not secrets. The one flow whose token endpoint
-// also demands an installed-app secret (Gemini) reads that value at
-// runtime from the owner's own installed Gemini CLI package or from env;
-// it is never embedded in this repo. Kiro registers its own OIDC client
+// Gemini CLI, Qwen Code, Antigravity) or the editor client GitHub Copilot
+// recognises. They are identifiers, not secrets. The flows whose token
+// endpoint also demands an installed-app secret (Gemini CLI, Antigravity)
+// read that value at runtime from the owner's own installed package /
+// binary on this machine or from env; it is never embedded in this repo.
+// Kiro registers its own OIDC client
 // per login (AWS Builder ID device flow), so nothing is borrowed there.
 // GLM Coding Plan has no login flow at all, only a manual key, and its
 // terms forbid harness use, so its card answers honestly instead.
@@ -10833,6 +10931,11 @@ struct OauthDef {
     scope: &'static str, client_id: &'static str, flow: &'static str,
     redirect: &'static str, models: &'static [&'static str],
 }
+const ANTIGRAVITY_CLIENT_ID: &str =
+    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const ANTIGRAVITY_UA: &str = "antigravity/cli/1.6.0";
+const ANTIGRAVITY_METADATA: &str =
+    "{\"ideType\":\"ANTIGRAVITY\",\"platform\":\"PLATFORM_UNSPECIFIED\",\"pluginType\":\"GEMINI\"}";
 const OAUTH_DEFS: &[OauthDef] = &[
     OauthDef { id: "codex", label: "ChatGPT (Codex)", alias: "cx",
         authorize: Some("https://auth.openai.com/oauth/authorize"),
@@ -10855,6 +10958,17 @@ const OAUTH_DEFS: &[OauthDef] = &[
         client_id: "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com",
         flow: "pkce", redirect: "http://localhost:8085/oauth2callback",
         models: &["gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash"] },
+    // Personal Google accounts moved from Gemini CLI to Antigravity:
+    // same Code Assist backend, different installed-app client, wider
+    // scopes (cclog + experimentsandconfigs) and the daily host first.
+    OauthDef { id: "antigravity", label: "Gemini (Antigravity)", alias: "ag",
+        authorize: Some("https://accounts.google.com/o/oauth2/v2/auth"),
+        token: Some("https://oauth2.googleapis.com/token"),
+        scope: "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs",
+        client_id: ANTIGRAVITY_CLIENT_ID,
+        flow: "pkce", redirect: "http://localhost:51121/oauth-callback",
+        models: &["gemini-pro-agent", "gemini-3-flash-agent", "gemini-3-flash",
+                  "claude-sonnet-4-6", "gpt-oss-120b-medium"] },
     OauthDef { id: "qwen", label: "Qwen (Qwen Code)", alias: "qwen",
         authorize: None, token: Some("https://chat.qwen.ai/api/v1/oauth2/token"),
         scope: "openid profile email model.completion",
@@ -10879,7 +10993,7 @@ const OAUTH_DEFS: &[OauthDef] = &[
         authorize: None, token: None, scope: "", client_id: "",
         flow: "blocked", redirect: "", models: &[] },
 ];
-const OAUTH_LIMITED: [&str; 2] = ["antigravity", "iflow"];
+const OAUTH_LIMITED: [&str; 1] = ["iflow"];
 
 fn oauth_def(id: &str) -> Option<&'static OauthDef> { OAUTH_DEFS.iter().find(|d| d.id == id) }
 fn oauth_env(id: &str, suffix: &str) -> Option<String> {
@@ -10899,6 +11013,18 @@ fn oauth_client_id(def: &OauthDef) -> String {
 /// package on this machine. Absent both, the card says so honestly.
 fn gemini_installed_secret() -> Option<String> {
     if let Some(s) = oauth_env("gemini-cli", "CLIENT_SECRET") { return Some(s); }
+    // The bundle scan below reads installed-package files; the registry
+    // is polled, so cache the scan result (hit or miss) for a minute.
+    static CACHE: OnceLock<Mutex<(u64, Option<String>)>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new((0, None)));
+    if let Ok(g) = cache.lock() {
+        if g.0 > 0 && now_ms().saturating_sub(g.0) < 60_000 { return g.1.clone(); }
+    }
+    let found = gemini_installed_secret_scan();
+    if let Ok(mut g) = cache.lock() { *g = (now_ms(), found.clone()); }
+    found
+}
+fn gemini_installed_secret_scan() -> Option<String> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(appdata) = std::env::var("APPDATA") {
         roots.push(PathBuf::from(appdata).join("npm/node_modules/@google/gemini-cli"));
@@ -10927,6 +11053,123 @@ fn gemini_installed_secret() -> Option<String> {
     None
 }
 
+/// Antigravity's token endpoint demands the installed-app secret, same
+/// rule as Gemini CLI: never embedded here. Read env first, then the
+/// owner's own installed Antigravity CLI binary (agy) on this machine,
+/// taking the secret candidate nearest the public client id inside it.
+/// The value is never logged or returned to any caller.
+fn antigravity_agy_paths() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        paths.push(PathBuf::from(&local).join("agy/bin/agy.exe"));
+        paths.push(PathBuf::from(&local).join("agy/agy.exe"));
+        paths.push(PathBuf::from(local).join("Programs/Antigravity/agy.exe"));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        paths.push(PathBuf::from(&home).join("AppData/Local/agy/bin/agy.exe"));
+        paths.push(PathBuf::from(home).join(".local/bin/agy.exe"));
+    }
+    paths.dedup();
+    paths
+}
+fn antigravity_secret_cache() -> &'static Mutex<(u64, Option<String>)> {
+    static CACHE: OnceLock<Mutex<(u64, Option<String>)>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((0, None)))
+}
+/// Registry polls must never scan the 325 MB agy binary: configured is
+/// env, a fresh cached hit, or simply agy being installed (the scan
+/// itself runs once at login start / exchange / refresh, cached 60 s
+/// including misses).
+fn antigravity_secret_available() -> bool {
+    if oauth_env("antigravity", "CLIENT_SECRET").is_some() { return true; }
+    if let Ok(g) = antigravity_secret_cache().lock() {
+        if g.0 > 0 && now_ms().saturating_sub(g.0) < 60_000 && g.1.is_some() {
+            return true;
+        }
+    }
+    antigravity_agy_paths().iter().any(|p| p.is_file())
+}
+fn antigravity_installed_secret() -> Option<String> {
+    if let Some(s) = oauth_env("antigravity", "CLIENT_SECRET") { return Some(s); }
+    let cache = antigravity_secret_cache();
+    if let Ok(g) = cache.lock() {
+        if g.0 > 0 && now_ms().saturating_sub(g.0) < 60_000 { return g.1.clone(); }
+    }
+    let found = antigravity_agy_paths().iter()
+        .filter(|p| p.is_file())
+        .find_map(|p| antigravity_secret_in_file(p));
+    if let Ok(mut g) = cache.lock() { *g = (now_ms(), found.clone()); }
+    found
+}
+fn find_all_positions(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() { return Vec::new(); }
+    haystack.iter().enumerate()
+        .filter(|(_, b)| **b == needle[0])
+        .map(|(i, _)| i)
+        .filter(|i| haystack[*i..].starts_with(needle))
+        .collect()
+}
+fn antigravity_secret_nearest(client_positions: &[u64],
+                              candidates: &[(u64, String)]) -> Option<String> {
+    if client_positions.is_empty() { return None; }
+    candidates.iter()
+        .min_by_key(|(pos, _)| client_positions.iter()
+            .map(|c| pos.abs_diff(*c)).min().unwrap_or(u64::MAX))
+        .map(|(_, secret)| secret.clone())
+}
+fn antigravity_secret_candidates(bytes: &[u8], base: u64)
+    -> Vec<(u64, String)> {
+    find_all_positions(bytes, b"GOCSPX-").into_iter().filter_map(|pos| {
+        let secret: String = bytes[pos..].iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'-' || **b == b'_')
+            .take(160).map(|b| *b as char).collect();
+        if secret.len() > 12 { Some((base + pos as u64, secret)) } else { None }
+    }).collect()
+}
+fn antigravity_secret_in_bytes(bytes: &[u8]) -> Option<String> {
+    let clients: Vec<u64> = find_all_positions(bytes, ANTIGRAVITY_CLIENT_ID.as_bytes())
+        .into_iter().map(|p| p as u64).collect();
+    antigravity_secret_nearest(&clients, &antigravity_secret_candidates(bytes, 0))
+}
+/// Chunked scan so the whole binary never sits in memory; a 512-byte
+/// overlap keeps needles and candidates that straddle a chunk edge,
+/// deduped by absolute position.
+fn antigravity_secret_in_file(path: &Path) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut clients: Vec<u64> = Vec::new();
+    let mut candidates: Vec<(u64, String)> = Vec::new();
+    let mut tail: Vec<u8> = Vec::new();
+    let mut offset: u64 = 0;
+    loop {
+        let mut chunk = vec![0u8; 4 * 1024 * 1024];
+        let n = file.read(&mut chunk).ok()?;
+        let eof = n == 0;
+        chunk.truncate(n);
+        let mut buf = tail.clone();
+        buf.extend_from_slice(&chunk);
+        let base = offset.saturating_sub(tail.len() as u64);
+        for pos in find_all_positions(&buf, ANTIGRAVITY_CLIENT_ID.as_bytes()) {
+            let abs = base + pos as u64;
+            if clients.last().map(|last| abs > *last).unwrap_or(true) {
+                clients.push(abs);
+            }
+        }
+        for (abs, secret) in antigravity_secret_candidates(&buf, base) {
+            // A candidate touching the buffer end may still grow in the
+            // next chunk; the overlap re-offers it whole then.
+            if !eof && (abs - base) as usize + secret.len() >= buf.len() { continue; }
+            if candidates.last().map(|(last, _)| abs > *last).unwrap_or(true) {
+                candidates.push((abs, secret));
+            }
+        }
+        if eof { break; }
+        offset += n as u64;
+        let keep = buf.len().min(512);
+        tail = buf[buf.len() - keep..].to_vec();
+    }
+    antigravity_secret_nearest(&clients, &candidates)
+}
+
 struct OauthPending { provider: String, verifier: String, client_id: String,
                       redirect_uri: String, created_ms: u64 }
 fn oauth_pending() -> &'static Mutex<HashMap<String, OauthPending>> {
@@ -10938,13 +11181,33 @@ fn oauth_tokens_load() -> serde_json::Value { oauth_tokens_load_secure() }
 fn oauth_token_masked(id: &str) -> serde_json::Value {
     let all = oauth_tokens_load();
     let entry = &all[id];
-    let connected = entry["access_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false);
+    let connected = oauth_connected(entry);
     serde_json::json!({"provider": id, "connected": connected,
         "scope": entry["scope"], "expires_at_ms": entry["expires_at_ms"],
         "has_refresh": entry["refresh_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false)})
 }
+/// Connected means usable: a token is present and either unexpired,
+/// of unknown expiry, or refreshable. An expired token with no refresh
+/// token is a dead login, not a connected provider, so it shows zero
+/// models and never becomes a chat candidate.
+fn oauth_connected_at(entry: &serde_json::Value, now: u64) -> bool {
+    if entry["access_token"].as_str().map(|t| t.is_empty()).unwrap_or(true) {
+        return false;
+    }
+    let expired = entry["expires_at_ms"].as_u64().map(|e| e <= now).unwrap_or(false);
+    let refreshable = entry["refresh_token"].as_str()
+        .map(|t| !t.is_empty()).unwrap_or(false);
+    !expired || refreshable
+}
 fn oauth_connected(entry: &serde_json::Value) -> bool {
-    entry["access_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false)
+    oauth_connected_at(entry, now_ms())
+}
+/// Order-preserving dedupe. Vec::dedup only removes consecutive
+/// repeats, so a non-consecutive upstream duplicate survived it.
+fn dedupe_models(models: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    models.into_iter().map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty() && seen.insert(m.clone())).collect()
 }
 /// Owner rule: before login an OAuth provider shows zero models, after
 /// login only the catalog synced from the account upstream. The static
@@ -10952,9 +11215,9 @@ fn oauth_connected(entry: &serde_json::Value) -> bool {
 fn oauth_models_for(def: &OauthDef, entry: &serde_json::Value) -> Vec<String> {
     let _ = def;
     if !oauth_connected(entry) { return Vec::new(); }
-    entry["models"].as_array().map(|list| list.iter()
-        .filter_map(|m| m.as_str().map(str::to_string))
-        .filter(|m| !m.is_empty()).collect()).unwrap_or_default()
+    entry["models"].as_array().map(|list| dedupe_models(list.iter()
+        .filter_map(|m| m.as_str().map(str::to_string)).collect()))
+        .unwrap_or_default()
 }
 fn oauth_catalog_stale(entry: &serde_json::Value) -> bool {
     if !oauth_connected(entry) { return false; }
@@ -10982,12 +11245,14 @@ pub fn oauth_registry() -> serde_json::Value {
     let all = oauth_tokens_load();
     let connections: Vec<serde_json::Value> = OAUTH_DEFS.iter().map(|d| {
         let entry = &all[d.id];
-        let connected = entry["access_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false);
+        let connected = oauth_connected(entry);
         let expires = entry["expires_at_ms"].as_u64();
-        let expired = connected && expires.map(|e| e < now_ms()).unwrap_or(false)
+        let expired = entry["access_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false)
+            && expires.map(|e| e <= now_ms()).unwrap_or(false)
             && entry["refresh_token"].as_str().map(|t| t.is_empty()).unwrap_or(true);
         let blocked = d.flow == "blocked"
-            || (d.id == "gemini-cli" && !connected && gemini_installed_secret().is_none());
+            || (d.id == "gemini-cli" && !connected && gemini_installed_secret().is_none())
+            || (d.id == "antigravity" && !connected && !antigravity_secret_available());
         oauth_maybe_sync_catalog(d.id, entry);
         serde_json::json!({
             "id": d.id, "label": d.label, "alias": d.alias,
@@ -11030,18 +11295,26 @@ pub fn oauth_registry() -> serde_json::Value {
             .collect::<Vec<_>>(),
         "oauth": openrouter,
         "limited": OAUTH_LIMITED.iter().map(|id| serde_json::json!({"id": id,
-            "label": if *id == "antigravity" { "Antigravity" } else { "iFlow" },
+            "label": if *id == "iflow" { "iFlow" } else { "Terbatas" },
             "limitation": "Login membutuhkan kredensial aplikasi yang tidak disertakan, jadi belum bisa dihubungkan dari Damar.",
             "reason": "Login membutuhkan kredensial aplikasi yang tidak disertakan, jadi belum bisa dihubungkan dari Damar."})).collect::<Vec<_>>()})
 }
 
 /// Loopback listener for providers whose redirect URI is pinned to a
-/// fixed local port (Codex 1455, Gemini 8085). One shot: accept the
+/// fixed local port (Codex 1455, Gemini 8085, Antigravity 51121).
 /// browser redirect, hand code+state to the same exchange the Core
 /// callback uses, answer a small done page, close.
-fn oauth_spawn_loopback(port: u16) {
+/// Returns false when the fixed callback port is held by another
+/// process, so login fails honestly instead of opening a browser whose
+/// redirect can never land. A listener Damar itself already owns also
+/// answers true: it dispatches by state, so it serves the new login.
+fn oauth_spawn_loopback(port: u16) -> bool {
+    static OWN: OnceLock<Mutex<std::collections::HashSet<u16>>> = OnceLock::new();
+    let own = OWN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    if own.lock().map(|g| g.contains(&port)).unwrap_or(false) { return true; }
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else { return false };
+    if let Ok(mut g) = own.lock() { g.insert(port); }
     thread::spawn(move || {
-        let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else { return };
         let _ = listener.set_nonblocking(false);
         let deadline = std::time::Instant::now() + Duration::from_secs(600);
         for stream in listener.incoming() {
@@ -11068,7 +11341,9 @@ fn oauth_spawn_loopback(port: u16) {
             let _ = stream.write_all(resp.as_bytes());
             break;
         }
+        if let Ok(mut g) = own.lock() { g.remove(&port); }
     });
+    true
 }
 
 pub fn oauth_start(id: &str) -> Result<serde_json::Value, String> {
@@ -11079,6 +11354,9 @@ pub fn oauth_start(id: &str) -> Result<serde_json::Value, String> {
     if id == "gemini-cli" && gemini_installed_secret().is_none() {
         return Err("OAUTH_ONE_CLICK_UNAVAILABLE".into());
     }
+    if id == "antigravity" && antigravity_installed_secret().is_none() {
+        return Err("OAUTH_ONE_CLICK_UNAVAILABLE".into());
+    }
     let client_id = oauth_client_id(def);
     let authorize = oauth_endpoint(id, "AUTHORIZE_URL", def.authorize)
         .ok_or("OAUTH_ENDPOINT_NOT_CONFIGURED")?;
@@ -11087,8 +11365,15 @@ pub fn oauth_start(id: &str) -> Result<serde_json::Value, String> {
     } else { def.redirect.to_string() };
     // Fixed-port loopback providers need their listener up before the
     // browser comes back.
-    if redirect_uri.contains(":1455/") { oauth_spawn_loopback(1455); }
-    if redirect_uri.contains(":8085/") { oauth_spawn_loopback(8085); }
+    if redirect_uri.contains(":1455/") && !oauth_spawn_loopback(1455) {
+        return Err("OAUTH_LOOPBACK_PORT_BUSY_1455".into());
+    }
+    if redirect_uri.contains(":8085/") && !oauth_spawn_loopback(8085) {
+        return Err("OAUTH_LOOPBACK_PORT_BUSY_8085".into());
+    }
+    if redirect_uri.contains(":51121/") && !oauth_spawn_loopback(51121) {
+        return Err("OAUTH_LOOPBACK_PORT_BUSY_51121".into());
+    }
     let state = b64url(&random_bytes(32));
     let verifier = b64url(&random_bytes(32));
     let challenge = b64url(&sha256(verifier.as_bytes()));
@@ -11112,7 +11397,7 @@ pub fn oauth_start(id: &str) -> Result<serde_json::Value, String> {
     if id == "codex" {
         url.push_str("&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs");
     }
-    if id == "gemini-cli" {
+    if id == "gemini-cli" || id == "antigravity" {
         url.push_str("&access_type=offline&prompt=consent");
     }
     // Login tinggal login: Core opens the authorize page in the owner
@@ -11206,9 +11491,19 @@ fn oauth_device_reply(id: &str, body: &serde_json::Value) -> serde_json::Value {
 /// token is stored in DPAPI and the model catalog syncs right away.
 pub fn oauth_device_poll(id: &str, device_code: &str) -> Result<serde_json::Value, String> {
     let def = oauth_def(id).ok_or("OAUTH_PROVIDER_NOT_FOUND")?;
-    let pending = oauth_pending().lock().ok()
-        .and_then(|p| p.get(device_code).map(|x| (x.verifier.clone(), x.client_id.clone())));
-    let (verifier, pending_client) = pending.unwrap_or_default();
+    let pending = oauth_pending().lock().ok().and_then(|mut p| {
+        let stale = p.get(device_code)
+            .map(|x| x.provider != id
+                || now_ms().saturating_sub(x.created_ms) > 1_800_000)
+            .unwrap_or(false);
+        if stale { p.remove(device_code); return None; }
+        p.get(device_code).map(|x| (x.verifier.clone(), x.client_id.clone()))
+    });
+    // Polling a flow Core never started (or one that expired, or a
+    // restart dropped) must not send empty verifier/client upstream.
+    let Some((verifier, pending_client)) = pending else {
+        return Err("OAUTH_DEVICE_FLOW_UNKNOWN_OR_EXPIRED".into());
+    };
     let body = match id {
         "qwen" => oauth_http_post_form("https://chat.qwen.ai/api/v1/oauth2/token",
             &[("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -11311,26 +11606,14 @@ fn oauth_store_tokens(id: &str, body: &serde_json::Value, keep_refresh: Option<S
     let access = body["access_token"].as_str().or_else(|| body["key"].as_str())
         .filter(|t| !t.is_empty()).ok_or("OAUTH_NO_ACCESS_TOKEN")?;
     let is_refresh = keep_refresh.is_some();
-    let refresh = body["refresh_token"].as_str().map(str::to_string).or(keep_refresh);
+    // An empty-string refresh_token in the response must not erase the
+    // stored one it was supposed to rotate.
+    let refresh = body["refresh_token"].as_str().filter(|t| !t.is_empty())
+        .map(str::to_string).or(keep_refresh);
     let expires_at_ms = body["expires_in"].as_u64().map(|s| now_ms() + s * 1000);
-    let mut all = oauth_tokens_load();
     let mut entry = serde_json::json!({"access_token": access, "refresh_token": refresh,
         "token_type": body["token_type"], "scope": body["scope"],
         "expires_at_ms": expires_at_ms, "obtained_ms": now_ms()});
-    // Keep prior extras (models, project, profile) across refreshes
-    // only. A fresh login may be a different account, so its catalog
-    // starts empty and syncs from that account upstream.
-    if is_refresh {
-     if let Some(old) = all[id].as_object() {
-        for key in ["models", "catalog_synced_at_ms", "catalog_attempt_ms",
-                    "catalog_error", "project", "profile_arn", "resource_url",
-                    "identity", "account_id", "client_id", "client_secret"] {
-            if entry.get(key).is_none() {
-                if let Some(v) = old.get(key) { entry[key] = v.clone(); }
-            }
-        }
-     }
-    }
     for (k, v) in extra { entry[k] = v; }
     if let Some(id_token) = body["id_token"].as_str() {
         let claims = jwt_claims(id_token);
@@ -11341,8 +11624,27 @@ fn oauth_store_tokens(id: &str, body: &serde_json::Value, keep_refresh: Option<S
             entry["identity"] = serde_json::json!(email);
         }
     }
-    all[id] = entry;
-    oauth_tokens_save_secure(&all)?;
+    // Keep prior extras (models, project, profile, selected model)
+    // across refreshes only. A fresh login may be a different account,
+    // so its catalog starts empty and syncs from that account upstream.
+    // The read-modify-write runs under the vault lock so a concurrent
+    // catalog sync cannot resurrect stale tokens over this store.
+    oauth_tokens_update(|all| {
+        if is_refresh {
+            if let Some(old) = all[id].as_object().cloned() {
+                for key in ["models", "catalog_synced_at_ms", "catalog_attempt_ms",
+                            "catalog_error", "catalog_error_detail", "project",
+                            "profile_arn", "resource_url", "identity",
+                            "account_id", "client_id", "client_secret",
+                            "selected_model"] {
+                    if entry.get(key).is_none() {
+                        if let Some(v) = old.get(key) { entry[key] = v.clone(); }
+                    }
+                }
+            }
+        }
+        all[id] = entry;
+    })?;
     Ok(oauth_token_masked(id))
 }
 
@@ -11397,6 +11699,8 @@ fn oauth_exchange_code(pending: &OauthPending, code: &str, state: &str)
             ("code_verifier", &pending.verifier)];
         let secret = if pending.provider == "gemini-cli" {
             gemini_installed_secret()
+        } else if pending.provider == "antigravity" {
+            antigravity_installed_secret()
         } else { oauth_env(&pending.provider, "CLIENT_SECRET") };
         if let Some(secret) = &secret { form.push(("client_secret", secret)); }
         oauth_token_post(&pending.provider, &form, None)?
@@ -11431,10 +11735,29 @@ pub fn oauth_exchange_pasted(id: &str, pasted: &str) -> Result<serde_json::Value
         };
         p.remove(&key).map(|v| (key, v))
     }).ok_or("OAUTH_STATE_UNKNOWN_OR_REUSED")?;
+    if pending.1.provider != id {
+        return Err("OAUTH_STATE_PROVIDER_MISMATCH".into());
+    }
+    if now_ms().saturating_sub(pending.1.created_ms) > 600_000 {
+        return Err("OAUTH_STATE_EXPIRED".into());
+    }
     oauth_exchange_code(&pending.1, &code, &pending.0)
 }
 
+/// Refresh tokens rotate on several backends, so two concurrent
+/// refreshes with the same stored token can invalidate each other.
+/// Every refresh (route, catalog, chat) serializes on this lock, and
+/// the access-token path rechecks expiry after acquiring it.
+fn oauth_refresh_lock() -> &'static Mutex<()> {
+    static L: OnceLock<Mutex<()>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(()))
+}
 pub fn oauth_refresh(id: &str) -> Result<serde_json::Value, String> {
+    let _guard = oauth_refresh_lock().lock()
+        .unwrap_or_else(|e| e.into_inner());
+    oauth_refresh_locked(id)
+}
+fn oauth_refresh_locked(id: &str) -> Result<serde_json::Value, String> {
     let def = oauth_def(id).ok_or("OAUTH_PROVIDER_NOT_FOUND")?;
     let all = oauth_tokens_load();
     let refresh = all[id]["refresh_token"].as_str().filter(|t| !t.is_empty())
@@ -11462,6 +11785,7 @@ pub fn oauth_refresh(id: &str) -> Result<serde_json::Value, String> {
                 ("grant_type", "refresh_token"), ("refresh_token", &refresh),
                 ("client_id", &client_id)];
             let secret = if id == "gemini-cli" { gemini_installed_secret() }
+                else if id == "antigravity" { antigravity_installed_secret() }
                 else { oauth_env(id, "CLIENT_SECRET") };
             if let Some(secret) = &secret { form.push(("client_secret", secret)); }
             oauth_token_post(id, &form, None)?
@@ -11475,48 +11799,78 @@ pub fn oauth_refresh(id: &str) -> Result<serde_json::Value, String> {
 }
 
 /// Fresh access token for chat/catalog: refreshes first when the stored
-/// token is inside a minute of expiry and a refresh token exists.
-fn oauth_access_token(id: &str) -> Option<String> {
-    let all = oauth_tokens_load();
-    let entry = &all[id];
-    let token = entry["access_token"].as_str().filter(|t| !t.is_empty())?.to_string();
-    let expiring = entry["expires_at_ms"].as_u64()
-        .map(|e| e < now_ms() + 60_000).unwrap_or(false);
-    if expiring && entry["refresh_token"].as_str().map(|t| !t.is_empty()).unwrap_or(false) {
-        if oauth_refresh(id).is_ok() {
-            let all = oauth_tokens_load();
-            return all[id]["access_token"].as_str().map(str::to_string);
-        }
+/// token is inside a minute of expiry and a refresh token exists. An
+/// already-expired token whose refresh fails (or that has no refresh
+/// token) is an honest error naming the cause, never a dead token sent
+/// upstream to fail as an unexplained 401.
+fn oauth_access_token(id: &str) -> Result<String, String> {
+    let entry = oauth_tokens_load()[id].clone();
+    let token = entry["access_token"].as_str().filter(|t| !t.is_empty())
+        .ok_or("OAUTH_NOT_CONNECTED")?.to_string();
+    let expires = entry["expires_at_ms"].as_u64();
+    let expiring = expires.map(|e| e < now_ms() + 60_000).unwrap_or(false);
+    if !expiring { return Ok(token); }
+    let expired = expires.map(|e| e <= now_ms()).unwrap_or(false);
+    let refreshable = entry["refresh_token"].as_str()
+        .map(|t| !t.is_empty()).unwrap_or(false);
+    if !refreshable {
+        return if expired {
+            Err("OAUTH_TOKEN_EXPIRED_RELOGIN".into())
+        } else { Ok(token) };
     }
-    Some(token)
+    let _guard = oauth_refresh_lock().lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // Another thread may have refreshed while this one waited.
+    let fresh = oauth_tokens_load()[id].clone();
+    if let Some(t) = fresh["access_token"].as_str().filter(|t| !t.is_empty()) {
+        let still_expiring = fresh["expires_at_ms"].as_u64()
+            .map(|e| e < now_ms() + 60_000).unwrap_or(false);
+        if !still_expiring { return Ok(t.to_string()); }
+    }
+    match oauth_refresh_locked(id) {
+        Ok(_) => oauth_tokens_load()[id]["access_token"].as_str()
+            .filter(|t| !t.is_empty()).map(str::to_string)
+            .ok_or_else(|| "OAUTH_NOT_CONNECTED".to_string()),
+        // Refresh failed but the old token has not expired yet: use it
+        // while it is still valid instead of failing the turn early.
+        Err(_) if !expired => Ok(token),
+        Err(e) => Err(format!("OAUTH_REFRESH_FAILED_{e}")),
+    }
 }
 
 pub fn oauth_disconnect(id: &str) -> Result<serde_json::Value, String> {
     if oauth_def(id).is_none() { return Err("OAUTH_PROVIDER_NOT_FOUND".into()); }
-    let mut all = oauth_tokens_load();
-    if let Some(map) = all.as_object_mut() { map.remove(id); }
-    oauth_tokens_save_secure(&all)?;
-    Ok(oauth_token_masked(id))
+    oauth_tokens_update(|all| {
+        if let Some(map) = all.as_object_mut() { map.remove(id); }
+    })?;
+    // Prove the vault entry is really gone; a save that silently kept
+    // the token must surface as an error, never as a fake disconnect.
+    let entry = oauth_tokens_load()[id].clone();
+    if oauth_connected(&entry) {
+        return Err("OAUTH_DISCONNECT_NOT_APPLIED".into());
+    }
+    let mut masked = oauth_token_masked(id);
+    masked["models"] = serde_json::json!([]);
+    masked["status"] = serde_json::json!("disconnected");
+    Ok(masked)
 }
 
 /// Model catalog per connected provider. Live /models where the backend
 /// offers one; the static list stays as the honest fallback.
 fn oauth_sync_catalog(id: &str) -> Result<serde_json::Value, String> {
     let def = oauth_def(id).ok_or("OAUTH_PROVIDER_NOT_FOUND")?;
-    let token = oauth_access_token(id).ok_or("OAUTH_NOT_CONNECTED")?;
-    {
-        let mut all = oauth_tokens_load();
-        all[id]["catalog_error_detail"] = serde_json::Value::Null;
-        let _ = oauth_tokens_save_secure(&all);
-    }
+    let token = oauth_access_token(id)?;
+    let _ = oauth_tokens_update(|all| {
+        if all[id]["access_token"].as_str().is_some_and(|t| !t.is_empty()) {
+            all[id]["catalog_error_detail"] = serde_json::Value::Null;
+        }
+    });
     let fetched: Option<Vec<String>> = (|| {
         let (url, headers): (String, Vec<(&str, String)>) = match id {
             "openrouter" => ("https://openrouter.ai/api/v1/models".into(), vec![]),
             "qwen" => {
-                let all = oauth_tokens_load();
-                let resource = all[id]["resource_url"].as_str()
-                    .unwrap_or("portal.qwen.ai").trim_start_matches("https://")
-                    .trim_end_matches('/').to_string();
+                let resource = qwen_resource_host(
+                    oauth_tokens_load()[id]["resource_url"].as_str());
                 (format!("https://{resource}/v1/models"),
                  vec![("Authorization", format!("Bearer {token}"))])
             }
@@ -11534,32 +11888,54 @@ fn oauth_sync_catalog(id: &str) -> Result<serde_json::Value, String> {
             "codex" => {
                 let all = oauth_tokens_load();
                 let account = all[id]["account_id"].as_str().unwrap_or("").to_string();
-                ("https://chatgpt.com/backend-api/codex/models?client_version=0.77.0".into(),
+                // The backend gates the catalog on client_version: an
+                // ancient pin (0.77.0) returns 200 with zero models.
+                ("https://chatgpt.com/backend-api/codex/models?client_version=0.180.0".into(),
                  vec![("Authorization", format!("Bearer {token}")),
                       ("ChatGPT-Account-Id", account),
                       ("originator", "codex_cli_rs".into()),
-                      ("User-Agent", "codex_cli_rs/0.77.0".into()),
-                      ("version", "0.77.0".into())])
+                      ("User-Agent", "codex_cli_rs/0.180.0".into()),
+                      ("version", "0.180.0".into())])
             }
-            "gemini-cli" => (
-                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200".into(),
-                vec![("Authorization", format!("Bearer {token}"))]),
+            // Gemini CLI OAuth scope is cloud-platform only, so the
+            // Generative Language /models list answers 403. The account
+            // catalog lives on Code Assist, same host as chat.
+            "gemini-cli" => return gemini_catalog_models(&token),
+            "antigravity" => return antigravity_catalog_models(&token),
             "kiro" => return kiro_models(&token),
             _ => return None,
         };
         let mut req = https_agent().get(&url).timeout(Duration::from_secs(20));
         for (k, v) in &headers { if !v.is_empty() { req = req.set(k, v); } }
         let stash = |detail: String| {
-            let mut all = oauth_tokens_load();
-            all[id]["catalog_error_detail"] = serde_json::json!(detail);
-            let _ = oauth_tokens_save_secure(&all);
+            let _ = oauth_tokens_update(|all| {
+                if all[id]["access_token"].as_str().is_some_and(|t| !t.is_empty()) {
+                    all[id]["catalog_error_detail"] = serde_json::json!(detail);
+                }
+            });
         };
         let body: serde_json::Value = match req.call() {
             Ok(resp) => match resp.into_json() {
                 Ok(v) => v,
                 Err(_) => { stash("PARSE".into()); return None; }
             },
-            Err(ureq::Error::Status(code, _)) => { stash(format!("HTTP_{code}")); return None; }
+            Err(ureq::Error::Status(code, resp)) => {
+                let detail = resp.into_json::<serde_json::Value>().ok()
+                    .and_then(|b| b["error"]["status"].as_str()
+                        .or_else(|| b["error"]["code"].as_str())
+                        .or_else(|| b["error"]["message"].as_str())
+                        .map(str::to_string))
+                    .unwrap_or_default();
+                let detail: String = detail.chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+                    .take(64).collect();
+                stash(if detail.trim().is_empty() {
+                    format!("HTTP_{code}")
+                } else {
+                    format!("HTTP_{code}_{}", detail.trim().replace(' ', "_"))
+                });
+                return None;
+            }
             Err(e) => { stash(format!("TRANSPORT_{}", e.to_string().chars()
                 .filter(|c| c.is_ascii_alphanumeric()).take(48).collect::<String>())); return None; }
         };
@@ -11579,12 +11955,15 @@ fn oauth_sync_catalog(id: &str) -> Result<serde_json::Value, String> {
                 if !name.starts_with("gemini-") { return None; }
                 return Some(name.to_string());
             }
+            // Codex catalog: visibility "none" rows are not offered;
+            // "hide" rows stay callable by slug.
+            if m["visibility"].as_str() == Some("none") { return None; }
             m.as_str().map(str::to_string)
                 .or_else(|| m["id"].as_str().or_else(|| m["slug"].as_str())
                     .or_else(|| m["model"].as_str()).or_else(|| m["name"].as_str())
                     .map(str::to_string))
         }).filter(|m| !m.is_empty()).take(200).collect();
-        models.dedup();
+        let mut models = dedupe_models(models);
         if id == "gemini-cli" {
             // Newest flagship first so the default model is sane.
             let rank = |m: &String| {
@@ -11595,35 +11974,70 @@ fn oauth_sync_catalog(id: &str) -> Result<serde_json::Value, String> {
             models.sort_by_key(rank);
         }
         if models.is_empty() {
-            let mut all = oauth_tokens_load();
-            all[id]["catalog_error_detail"] = serde_json::json!("EMPTY");
-            let _ = oauth_tokens_save_secure(&all);
+            stash("EMPTY".into());
             None
         } else { Some(models) }
     })();
     let _ = def;
     // Gemini project discovery rides along with catalog sync.
     if id == "gemini-cli" { let _ = gemini_project(&token); }
+    if id == "antigravity" { let _ = antigravity_project(&token); }
     if id == "kiro" { let _ = kiro_profile_arn(&token); }
-    let mut all = oauth_tokens_load();
-    all[id]["catalog_attempt_ms"] = serde_json::json!(now_ms());
     if let Some(models) = fetched {
-        all[id]["models"] = serde_json::json!(models);
-        all[id]["catalog_synced_at_ms"] = serde_json::json!(now_ms());
-        all[id]["catalog_error"] = serde_json::Value::Null;
-        let _ = oauth_tokens_save_secure(&all);
-        return Ok(serde_json::json!({"provider": id, "synced": models.len(), "source": "upstream"}));
+        let count = models.len();
+        let _ = oauth_tokens_update(|all| {
+            if all[id]["access_token"].as_str().is_some_and(|t| !t.is_empty()) {
+                all[id]["catalog_attempt_ms"] = serde_json::json!(now_ms());
+                all[id]["models"] = serde_json::json!(models);
+                all[id]["catalog_synced_at_ms"] = serde_json::json!(now_ms());
+                all[id]["catalog_error"] = serde_json::Value::Null;
+            }
+        });
+        return Ok(serde_json::json!({"provider": id, "synced": count, "source": "upstream"}));
     }
     // Honest failure: keep any previously synced upstream list, never
     // substitute the static list as if it came from the account.
-    let detail = all[id]["catalog_error_detail"].as_str().unwrap_or("").to_string();
-    all[id]["catalog_error"] = serde_json::json!(if detail.is_empty() {
-        "OAUTH_CATALOG_SYNC_FAILED".to_string()
-    } else {
-        format!("OAUTH_CATALOG_SYNC_FAILED_{detail}")
+    let detail = oauth_tokens_load()[id]["catalog_error_detail"]
+        .as_str().unwrap_or("").to_string();
+    let _ = oauth_tokens_update(|all| {
+        if all[id]["access_token"].as_str().map(|t| t.is_empty()).unwrap_or(true) {
+            return;
+        }
+        all[id]["catalog_attempt_ms"] = serde_json::json!(now_ms());
+        all[id]["catalog_error"] = serde_json::json!(if detail.is_empty() {
+            "OAUTH_CATALOG_SYNC_FAILED".to_string()
+        } else {
+            format!("OAUTH_CATALOG_SYNC_FAILED_{detail}")
+        });
     });
-    let _ = oauth_tokens_save_secure(&all);
     Err("OAUTH_CATALOG_SYNC_FAILED".into())
+}
+
+/// The Qwen token response carries a resource_url host that chat and
+/// catalog calls then send the bearer token to. Only Qwen hosts are
+/// honoured; anything else (path, port, credentials, foreign host)
+/// falls back to the default portal instead of leaking the token.
+fn qwen_resource_host(resource_url: Option<&str>) -> String {
+    let raw = resource_url.unwrap_or("").trim()
+        .trim_start_matches("https://").trim_start_matches("http://")
+        .trim_end_matches('/');
+    let host = raw.split('/').next().unwrap_or("");
+    let ok = !host.is_empty() && host == raw
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && (host == "qwen.ai" || host.ends_with(".qwen.ai"));
+    if ok { host.to_string() } else { "portal.qwen.ai".to_string() }
+}
+/// Same guard for the Copilot API base returned with the session
+/// token: the Copilot bearer only goes to githubcopilot.com hosts.
+fn copilot_api_base(endpoints_api: Option<&str>) -> String {
+    let raw = endpoints_api.unwrap_or("").trim().trim_end_matches('/');
+    if let Some(host) = raw.strip_prefix("https://") {
+        if !host.is_empty() && !host.contains(['/', '@', ':', '?', '#'])
+            && (host == "githubcopilot.com" || host.ends_with(".githubcopilot.com")) {
+            return raw.to_string();
+        }
+    }
+    "https://api.githubcopilot.com".to_string()
 }
 
 fn kiro_models(token: &str) -> Option<Vec<String>> {
@@ -11649,9 +12063,112 @@ fn copilot_session_token(github_token: &str) -> Option<(String, String)> {
         .set("Accept", "application/json")
         .timeout(Duration::from_secs(20)).call().ok()?.into_json().ok()?;
     let token = body["token"].as_str()?.to_string();
-    let base = body["endpoints"]["api"].as_str()
-        .unwrap_or("https://api.githubcopilot.com").trim_end_matches('/').to_string();
+    let base = copilot_api_base(body["endpoints"]["api"].as_str());
     Some((token, base))
+}
+
+/// Code Assist account catalog: POST v1internal:fetchAvailableModels
+/// with the onboarded project. Response keys models by id.
+fn gemini_catalog_models(token: &str) -> Option<Vec<String>> {
+    let stash = |detail: String| {
+        let _ = oauth_tokens_update(|all| {
+            if all["gemini-cli"]["access_token"].as_str()
+                .is_some_and(|t| !t.is_empty()) {
+                all["gemini-cli"]["catalog_error_detail"] =
+                    serde_json::json!(detail);
+            }
+        });
+    };
+    let project = gemini_project(token).unwrap_or_default();
+    let body = if project.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({"project": project})
+    };
+    // Personal accounts moved from Gemini CLI to the Antigravity
+    // surface (daily host) in June 2026; try prod first, then daily,
+    // and keep the last honest error either way.
+    let mut resp = https_agent()
+        .post("https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("User-Agent", "GeminiCLI/1.0.0 (win32; x64)")
+        .timeout(Duration::from_secs(20))
+        .send_json(body.clone());
+    if matches!(resp, Err(ureq::Error::Status(403, _))) {
+        resp = https_agent()
+            .post("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("User-Agent", "antigravity/cli/1.6.0")
+            .timeout(Duration::from_secs(20))
+            .send_json(body);
+    }
+    let value: serde_json::Value = match resp {
+        Ok(r) => match r.into_json() {
+            Ok(v) => v,
+            Err(_) => { stash("PARSE".into()); return None; }
+        },
+        Err(ureq::Error::Status(code, r)) => {
+            let detail = r.into_json::<serde_json::Value>().ok()
+                .and_then(|b| b["error"]["message"].as_str()
+                    .or_else(|| b["error"]["status"].as_str())
+                    .map(str::to_string))
+                .unwrap_or_default();
+            let detail: String = detail.chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+                .take(64).collect();
+            stash(if detail.trim().is_empty() {
+                format!("HTTP_{code}")
+            } else {
+                format!("HTTP_{code}_{}", detail.trim().replace(' ', "_"))
+            });
+            return None;
+        }
+        Err(e) => {
+            stash(format!("TRANSPORT_{}", e.to_string().chars()
+                .filter(|c| c.is_ascii_alphanumeric()).take(48)
+                .collect::<String>()));
+            return None;
+        }
+    };
+    let models = parse_gemini_catalog(&value);
+    if models.is_empty() {
+        stash("EMPTY".into());
+        None
+    } else {
+        Some(models)
+    }
+}
+
+fn parse_gemini_catalog(body: &serde_json::Value) -> Vec<String> {
+    let mut models: Vec<String> = match &body["models"] {
+        serde_json::Value::Object(map) => map.keys().cloned().collect(),
+        serde_json::Value::Array(list) => list.iter().filter_map(|m| {
+            m.as_str().map(str::to_string)
+                .or_else(|| m["id"].as_str().or_else(|| m["name"].as_str())
+                    .map(|n| n.trim_start_matches("models/").to_string()))
+        }).collect(),
+        _ => Vec::new(),
+    };
+    models.retain(|m| m.starts_with("gemini-"));
+    let mut models = dedupe_models(models);
+    // Newest flagship first so the default model is sane; the upstream
+    // defaultModelId, when present, wins outright.
+    let rank = |m: &String| {
+        if m.contains("3-pro") || m.contains("pro-agent") { 0 }
+        else if m.contains("3-flash") { 1 }
+        else if m.contains("2.5-pro") { 2 }
+        else if m.contains("2.5-flash") { 3 }
+        else { 4 }
+    };
+    models.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    if let Some(def) = body["defaultModelId"].as_str() {
+        if let Some(pos) = models.iter().position(|m| m == def) {
+            let m = models.remove(pos);
+            models.insert(0, m);
+        }
+    }
+    models.truncate(200);
+    models
 }
 
 fn gemini_project(token: &str) -> Option<String> {
@@ -11693,11 +12210,190 @@ fn gemini_project(token: &str) -> Option<String> {
         }
     }
     if let Some(p) = &project {
-        let mut all = oauth_tokens_load();
-        all["gemini-cli"]["project"] = serde_json::json!(p);
-        let _ = oauth_tokens_save_secure(&all);
+        let _ = oauth_tokens_update(|all| {
+            if all["gemini-cli"]["access_token"].as_str()
+                .is_some_and(|t| !t.is_empty()) {
+                all["gemini-cli"]["project"] = serde_json::json!(p);
+            }
+        });
     }
     project
+}
+
+fn antigravity_req(req: ureq::Request, token: &str) -> ureq::Request {
+    req.set("Authorization", &format!("Bearer {token}"))
+        .set("User-Agent", ANTIGRAVITY_UA)
+        .set("X-Goog-Api-Client", "google-cloud-sdk vscode_cloudshelleditor/0.1")
+        .set("Client-Metadata", ANTIGRAVITY_METADATA)
+        .set("X-Client-Name", "antigravity")
+}
+
+/// Antigravity catalog: fetchAvailableModels on the daily host first,
+/// prod as fallback. Upstream also offers Claude and GPT-OSS rows for
+/// this account; they stay, ranked after the Gemini models.
+fn antigravity_catalog_models(token: &str) -> Option<Vec<String>> {
+    let stash = |detail: String| {
+        let _ = oauth_tokens_update(|all| {
+            if all["antigravity"]["access_token"].as_str()
+                .is_some_and(|t| !t.is_empty()) {
+                all["antigravity"]["catalog_error_detail"] =
+                    serde_json::json!(detail);
+            }
+        });
+    };
+    let project = antigravity_project(token).unwrap_or_default();
+    let body = if project.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({"project": project})
+    };
+    let mut last_detail = String::new();
+    for host in ["https://daily-cloudcode-pa.googleapis.com",
+                 "https://cloudcode-pa.googleapis.com"] {
+        let resp = antigravity_req(https_agent()
+            .post(&format!("{host}/v1internal:fetchAvailableModels")), token)
+            .timeout(Duration::from_secs(20))
+            .send_json(body.clone());
+        match resp {
+            Ok(r) => match r.into_json::<serde_json::Value>() {
+                Ok(value) => {
+                    let models = parse_antigravity_catalog(&value);
+                    if !models.is_empty() { return Some(models); }
+                    last_detail = "EMPTY".into();
+                }
+                Err(_) => { last_detail = "PARSE".into(); }
+            },
+            Err(ureq::Error::Status(code, r)) => {
+                let detail = r.into_json::<serde_json::Value>().ok()
+                    .and_then(|b| b["error"]["message"].as_str()
+                        .or_else(|| b["error"]["status"].as_str())
+                        .map(str::to_string))
+                    .unwrap_or_default();
+                let detail: String = detail.chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+                    .take(64).collect();
+                last_detail = if detail.trim().is_empty() {
+                    format!("HTTP_{code}")
+                } else {
+                    format!("HTTP_{code}_{}", detail.trim().replace(' ', "_"))
+                };
+            }
+            Err(e) => {
+                last_detail = format!("TRANSPORT_{}", e.to_string().chars()
+                    .filter(|c| c.is_ascii_alphanumeric()).take(48)
+                    .collect::<String>());
+            }
+        }
+    }
+    stash(last_detail);
+    None
+}
+
+fn parse_antigravity_catalog(body: &serde_json::Value) -> Vec<String> {
+    let mut models: Vec<String> = match &body["models"] {
+        serde_json::Value::Object(map) => map.keys().cloned().collect(),
+        serde_json::Value::Array(list) => list.iter().filter_map(|m| {
+            m.as_str().map(str::to_string)
+                .or_else(|| m["id"].as_str().or_else(|| m["model"].as_str())
+                    .or_else(|| m["name"].as_str())
+                    .map(|n| n.trim_start_matches("models/").to_string()))
+        }).collect(),
+        _ => Vec::new(),
+    };
+    models.retain(|m| m.starts_with("gemini-") || m.starts_with("claude-")
+        || m.starts_with("gpt-oss"));
+    let mut models = dedupe_models(models);
+    // Gemini flagship first so the default model is sane, then the rest
+    // of Gemini, then Claude, then GPT-OSS. Image rows rank last.
+    let rank = |m: &String| {
+        if m.contains("image") { 8 }
+        else if m.contains("3-pro") || m.contains("pro-agent") { 0 }
+        else if m.contains("3-flash") { 1 }
+        else if m.contains("2.5-pro") { 2 }
+        else if m.contains("2.5-flash") { 3 }
+        else if m.starts_with("gemini-") { 4 }
+        else if m.starts_with("claude-") { 5 }
+        else { 6 }
+    };
+    models.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    if let Some(def) = body["defaultModelId"].as_str()
+        .filter(|d| d.starts_with("gemini-")) {
+        if let Some(pos) = models.iter().position(|m| m == def) {
+            let m = models.remove(pos);
+            models.insert(0, m);
+        }
+    }
+    models.truncate(200);
+    models
+}
+
+fn antigravity_project_id(value: &serde_json::Value) -> Option<String> {
+    value.as_str().filter(|p| !p.is_empty()).map(str::to_string)
+        .or_else(|| value["id"].as_str().filter(|p| !p.is_empty())
+            .map(str::to_string))
+}
+
+/// Project discovery for the Antigravity account: loadCodeAssist with
+/// ideType ANTIGRAVITY on the daily host first (prod fallback when the
+/// daily host errors), onboarding the free tier on first login.
+fn antigravity_project(token: &str) -> Option<String> {
+    let all = oauth_tokens_load();
+    if let Some(p) = all["antigravity"]["project"].as_str().filter(|p| !p.is_empty()) {
+        return Some(p.to_string());
+    }
+    let metadata = serde_json::json!({"ideType": "ANTIGRAVITY",
+        "platform": "PLATFORM_UNSPECIFIED", "pluginType": "GEMINI"});
+    let mut project: Option<String> = None;
+    for host in ["https://daily-cloudcode-pa.googleapis.com",
+                 "https://cloudcode-pa.googleapis.com"] {
+        let loaded: Option<serde_json::Value> = antigravity_req(https_agent()
+            .post(&format!("{host}/v1internal:loadCodeAssist")), token)
+            .timeout(Duration::from_secs(30))
+            .send_json(serde_json::json!({"cloudaicompanionProject": "",
+                "metadata": metadata}))
+            .ok().and_then(|r| r.into_json().ok());
+        let Some(body) = loaded else { continue };
+        project = antigravity_project_id(&body["cloudaicompanionProject"]);
+        if project.is_none() {
+            // First login onboards the account, then the project exists.
+            let tier = body["allowedTiers"].as_array()
+                .and_then(|tiers| tiers.iter().find(|t| t["isDefault"] == true))
+                .and_then(|t| t["id"].as_str()).unwrap_or("free-tier").to_string();
+            for _ in 0..10 {
+                let onboard: Option<serde_json::Value> = antigravity_req(https_agent()
+                    .post(&format!("{host}/v1internal:onboardUser")), token)
+                    .timeout(Duration::from_secs(30))
+                    .send_json(serde_json::json!({"tierId": tier,
+                        "cloudaicompanionProject": "",
+                        "metadata": metadata}))
+                    .ok().and_then(|r| r.into_json().ok());
+                let Some(onboard) = onboard else { break };
+                if onboard["done"] == true {
+                    project = antigravity_project_id(
+                        &onboard["response"]["cloudaicompanionProject"]);
+                    break;
+                }
+                thread::sleep(Duration::from_secs(2));
+            }
+        }
+        // The daily host answered; its verdict stands. Prod is only a
+        // fallback for a daily host that did not answer at all.
+        break;
+    }
+    if let Some(p) = &project {
+        let _ = oauth_tokens_update(|all| {
+            if all["antigravity"]["access_token"].as_str()
+                .is_some_and(|t| !t.is_empty()) {
+                all["antigravity"]["project"] = serde_json::json!(p);
+            }
+        });
+    }
+    project
+}
+
+fn antigravity_envelope(project: &str, model: &str,
+                        request: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"project": project, "model": model, "request": request})
 }
 
 fn kiro_profile_arn(token: &str) -> Option<String> {
@@ -11713,9 +12409,9 @@ fn kiro_profile_arn(token: &str) -> Option<String> {
         .timeout(Duration::from_secs(30))
         .send_json(serde_json::json!({})).ok()?.into_json().ok()?;
     let arn = body["profiles"][0]["arn"].as_str()?.to_string();
-    let mut all = oauth_tokens_load();
-    all["kiro"]["profile_arn"] = serde_json::json!(arn);
-    let _ = oauth_tokens_save_secure(&all);
+    let _ = oauth_tokens_update(|all| {
+        all["kiro"]["profile_arn"] = serde_json::json!(arn);
+    });
     Some(arn)
 }
 
@@ -11741,21 +12437,720 @@ fn message_text(m: &serde_json::Value) -> String {
     }
 }
 
-/// Chat through a subscription token, per backend wire shape. Called by
-/// provider_complete_timeout when the candidate came from OAuth login.
-fn oauth_complete(id: &str, model: &str, messages: &[serde_json::Value],
-                  timeout_sec: u64) -> Result<String, String> {
-    let token = oauth_access_token(id).ok_or("OAUTH_NOT_CONNECTED")?;
+/// Sanitized upstream error detail: only the machine-readable
+/// error type/code fields, filtered and bounded. Response bodies and
+/// messages never cross into errors, so no credential can ride along.
+fn upstream_error_detail(body: &serde_json::Value) -> Option<String> {
+    let err = &body["error"];
+    let raw = err["type"].as_str().or_else(|| err["code"].as_str())
+        .or_else(|| err.as_str())
+        .or_else(|| body["error_type"].as_str())?;
+    let clean: String = raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        .take(64).collect();
+    if clean.is_empty() { None } else { Some(clean) }
+}
+fn provider_http_error(code: u16, body_text: &str) -> String {
+    let detail = serde_json::from_str::<serde_json::Value>(body_text).ok()
+        .and_then(|v| upstream_error_detail(&v));
+    match detail {
+        Some(d) => format!("PROVIDER_HTTP_{code}_{d}"),
+        None => format!("PROVIDER_HTTP_{code}"),
+    }
+}
+fn oauth_http_body(resp: Result<ureq::Response, ureq::Error>)
+    -> Result<serde_json::Value, String> {
+    let body: serde_json::Value = match resp {
+        Ok(r) => r.into_json().map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?,
+        Err(ureq::Error::Status(code, r)) => {
+            return Err(provider_http_error(code,
+                &r.into_string().unwrap_or_default()));
+        }
+        Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
+    };
+    if !body["error"].is_null() {
+        return Err(match upstream_error_detail(&body) {
+            Some(d) => format!("PROVIDER_ERROR_{d}"),
+            None => "PROVIDER_ERROR".to_string(),
+        });
+    }
+    Ok(body)
+}
+
+// ---------- Tool calling on subscription backends ----------
+// The agent loop speaks OpenAI shapes: tools as
+// {type:function,function:{name,description,parameters}}, assistant
+// messages carrying tool_calls, and role=tool results keyed by
+// tool_call_id. Each subscription backend has its own wire shape for
+// the same three things; the converters below are pure so they are
+// unit-tested without a login. Returning the OpenAI message shape
+// keeps the loop, gate, and fingerprint logic backend-agnostic.
+fn tool_call_value(id: &str, name: &str, arguments: String) -> serde_json::Value {
+    serde_json::json!({"id": id, "type": "function",
+        "function": {"name": name, "arguments": arguments}})
+}
+fn tool_args_object(arguments: &str) -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(arguments)
+        .ok().filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+fn tool_name_by_id(messages: &[serde_json::Value])
+    -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for m in messages {
+        if let Some(calls) = m["tool_calls"].as_array() {
+            for call in calls {
+                if let (Some(id), Some(name)) = (call["id"].as_str(),
+                        call["function"]["name"].as_str()) {
+                    map.insert(id.to_string(), name.to_string());
+                }
+            }
+        }
+    }
+    map
+}
+fn assistant_message(content: String, calls: Vec<serde_json::Value>)
+    -> Result<serde_json::Value, String> {
+    let content = content.trim().to_string();
+    if content.is_empty() && calls.is_empty() {
+        return Err("PROVIDER_EMPTY_ANSWER".into());
+    }
+    let mut message = serde_json::json!({"role": "assistant",
+        "content": if content.is_empty() { serde_json::Value::Null }
+                   else { serde_json::json!(content) }});
+    if !calls.is_empty() { message["tool_calls"] = serde_json::json!(calls); }
+    Ok(message)
+}
+fn normalize_openai_message(message: &serde_json::Value, id_prefix: &str)
+    -> Result<serde_json::Value, String> {
+    let content = match &message["content"] {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(parts) => parts.iter()
+            .filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(""),
+        _ => String::new(),
+    };
+    let mut calls = Vec::new();
+    if let Some(list) = message["tool_calls"].as_array() {
+        for (i, call) in list.iter().enumerate() {
+            let name = call["function"]["name"].as_str()
+                .or_else(|| call["name"].as_str()).unwrap_or("");
+            if name.is_empty() { continue; }
+            let arguments = match &call["function"]["arguments"] {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Null => "{}".to_string(),
+                other => other.to_string(),
+            };
+            let id = call["id"].as_str().filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{id_prefix}_{i}"));
+            calls.push(tool_call_value(&id, name, arguments));
+        }
+    }
+    assistant_message(content, calls)
+}
+
+// Codex speaks the Responses API: flat function tools, function_call
+// and function_call_output input items, SSE events out.
+fn codex_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    tools.iter().filter_map(|t| {
+        let f = if t["function"].is_object() { &t["function"] } else { t };
+        let name = f["name"].as_str().filter(|n| !n.is_empty())?;
+        Some(serde_json::json!({"type": "function", "name": name,
+            "description": f["description"].as_str().unwrap_or(""),
+            "parameters": if f["parameters"].is_object() {
+                f["parameters"].clone()
+            } else { serde_json::json!({"type": "object", "properties": {}}) }}))
+    }).collect()
+}
+fn codex_input(rest: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let mut input = Vec::new();
+    for m in rest {
+        match m["role"].as_str().unwrap_or("") {
+            "tool" => input.push(serde_json::json!({
+                "type": "function_call_output",
+                "call_id": m["tool_call_id"].as_str().unwrap_or(""),
+                "output": message_text(m)})),
+            "assistant" => {
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    input.push(serde_json::json!({"type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": text}]}));
+                }
+                if let Some(calls) = m["tool_calls"].as_array() {
+                    for call in calls {
+                        input.push(serde_json::json!({
+                            "type": "function_call",
+                            "call_id": call["id"].as_str().unwrap_or(""),
+                            "name": call["function"]["name"].as_str().unwrap_or(""),
+                            "arguments": call["function"]["arguments"]
+                                .as_str().unwrap_or("{}")}));
+                    }
+                }
+            }
+            _ => {
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    input.push(serde_json::json!({"type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": text}]}));
+                }
+            }
+        }
+    }
+    input
+}
+fn codex_parse_sse(text: &str) -> Result<serde_json::Value, String> {
+    let mut answer = String::new();
+    let mut completed_text = String::new();
+    // call_id -> (name, arguments); insertion order kept separately.
+    let mut order: Vec<String> = Vec::new();
+    let mut calls: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    let mut item_call: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let record = |calls: &mut std::collections::HashMap<String, (String, String)>,
+                      order: &mut Vec<String>,
+                      call_id: &str, name: &str, arguments: &str| {
+        if call_id.is_empty() || name.is_empty() { return; }
+        if !calls.contains_key(call_id) { order.push(call_id.to_string()); }
+        let entry = calls.entry(call_id.to_string()).or_default();
+        entry.0 = name.to_string();
+        if !arguments.is_empty() { entry.1 = arguments.to_string(); }
+    };
+    for line in text.lines() {
+        let Some(data) = line.trim().strip_prefix("data:") else { continue };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" { continue; }
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(data)
+            else { continue };
+        match event["type"].as_str().unwrap_or("") {
+            "response.output_text.delta" => {
+                if let Some(delta) = event["delta"].as_str() {
+                    answer.push_str(delta);
+                }
+            }
+            "response.output_item.added" | "response.output_item.done" => {
+                let item = &event["item"];
+                if item["type"] == "function_call" {
+                    let call_id = item["call_id"].as_str()
+                        .or_else(|| item["id"].as_str()).unwrap_or("");
+                    if let Some(item_id) = item["id"].as_str() {
+                        item_call.insert(item_id.to_string(),
+                            call_id.to_string());
+                    }
+                    record(&mut calls, &mut order, call_id,
+                        item["name"].as_str().unwrap_or(""),
+                        item["arguments"].as_str().unwrap_or(""));
+                }
+            }
+            "response.function_call_arguments.delta" => {
+                if let (Some(item_id), Some(delta)) =
+                    (event["item_id"].as_str(), event["delta"].as_str()) {
+                    if let Some(call_id) = item_call.get(item_id).cloned() {
+                        if let Some(entry) = calls.get_mut(&call_id) {
+                            entry.1.push_str(delta);
+                        }
+                    }
+                }
+            }
+            "response.function_call_arguments.done" => {
+                if let (Some(item_id), Some(args)) =
+                    (event["item_id"].as_str(), event["arguments"].as_str()) {
+                    if let Some(call_id) = item_call.get(item_id).cloned() {
+                        if let Some(entry) = calls.get_mut(&call_id) {
+                            entry.1 = args.to_string();
+                        }
+                    }
+                }
+            }
+            "response.completed" => {
+                if let Some(items) = event["response"]["output"].as_array() {
+                    for item in items {
+                        if item["type"] == "function_call" {
+                            record(&mut calls, &mut order,
+                                item["call_id"].as_str()
+                                    .or_else(|| item["id"].as_str())
+                                    .unwrap_or(""),
+                                item["name"].as_str().unwrap_or(""),
+                                item["arguments"].as_str().unwrap_or(""));
+                        } else if let Some(parts) = item["content"].as_array() {
+                            for part in parts {
+                                if let Some(t) = part["text"].as_str() {
+                                    completed_text.push_str(t);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "response.failed" | "error" => {
+                let detail = upstream_error_detail(&event["response"])
+                    .or_else(|| upstream_error_detail(&event));
+                return Err(match detail {
+                    Some(d) => format!("PROVIDER_STREAM_ERROR_{d}"),
+                    None => "PROVIDER_STREAM_ERROR".to_string(),
+                });
+            }
+            _ => {}
+        }
+    }
+    if answer.is_empty() { answer = completed_text; }
+    let calls: Vec<serde_json::Value> = order.iter().filter_map(|id| {
+        calls.get(id).map(|(name, args)| tool_call_value(id, name,
+            if args.is_empty() { "{}".to_string() } else { args.clone() }))
+    }).collect();
+    assistant_message(answer, calls)
+}
+
+// Claude speaks the Messages API: input_schema tools, tool_use and
+// tool_result content blocks.
+fn claude_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    tools.iter().filter_map(|t| {
+        let f = if t["function"].is_object() { &t["function"] } else { t };
+        let name = f["name"].as_str().filter(|n| !n.is_empty())?;
+        Some(serde_json::json!({"name": name,
+            "description": f["description"].as_str().unwrap_or(""),
+            "input_schema": if f["parameters"].is_object() {
+                f["parameters"].clone()
+            } else { serde_json::json!({"type": "object", "properties": {}}) }}))
+    }).collect()
+}
+fn claude_messages(rest: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    // Consecutive user-side blocks (tool results, then the nudge) merge
+    // into one user message; the API requires tool_result blocks in the
+    // user turn immediately after the assistant tool_use turn.
+    let mut push_user = |out: &mut Vec<serde_json::Value>,
+                         block: serde_json::Value| {
+        if let Some(last) = out.last_mut() {
+            if last["role"] == "user" {
+                if let Some(blocks) = last["content"].as_array_mut() {
+                    blocks.push(block);
+                    return;
+                }
+            }
+        }
+        out.push(serde_json::json!({"role": "user", "content": [block]}));
+    };
+    for m in rest {
+        match m["role"].as_str().unwrap_or("") {
+            "tool" => {
+                let text = message_text(m);
+                let is_error = serde_json::from_str::<serde_json::Value>(&text)
+                    .map(|v| v["ok"] == false).unwrap_or(false);
+                push_user(&mut out, serde_json::json!({
+                    "type": "tool_result",
+                    "tool_use_id": m["tool_call_id"].as_str().unwrap_or(""),
+                    "content": text, "is_error": is_error}));
+            }
+            "assistant" => {
+                let mut blocks = Vec::new();
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    blocks.push(serde_json::json!({"type": "text",
+                        "text": text}));
+                }
+                if let Some(calls) = m["tool_calls"].as_array() {
+                    for call in calls {
+                        blocks.push(serde_json::json!({
+                            "type": "tool_use",
+                            "id": call["id"].as_str().unwrap_or(""),
+                            "name": call["function"]["name"].as_str()
+                                .unwrap_or(""),
+                            "input": tool_args_object(
+                                call["function"]["arguments"]
+                                    .as_str().unwrap_or("{}"))}));
+                    }
+                }
+                if !blocks.is_empty() {
+                    out.push(serde_json::json!({"role": "assistant",
+                        "content": blocks}));
+                }
+            }
+            _ => {
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    push_user(&mut out, serde_json::json!({
+                        "type": "text", "text": text}));
+                }
+            }
+        }
+    }
+    out
+}
+fn claude_parse_message(body: &serde_json::Value, id_prefix: &str)
+    -> Result<serde_json::Value, String> {
+    let mut text = String::new();
+    let mut calls = Vec::new();
+    if let Some(blocks) = body["content"].as_array() {
+        for (i, block) in blocks.iter().enumerate() {
+            match block["type"].as_str().unwrap_or("") {
+                "text" => {
+                    if let Some(t) = block["text"].as_str() {
+                        text.push_str(t);
+                    }
+                }
+                "tool_use" => {
+                    let name = block["name"].as_str().unwrap_or("");
+                    if name.is_empty() { continue; }
+                    let id = block["id"].as_str().filter(|v| !v.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("{id_prefix}_{i}"));
+                    calls.push(tool_call_value(&id, name,
+                        block["input"].to_string()));
+                }
+                _ => {}
+            }
+        }
+    }
+    assistant_message(text, calls)
+}
+
+// Gemini speaks functionDeclarations plus functionCall /
+// functionResponse parts. Its schema subset rejects unknown JSON
+// Schema keys, so parameters are sanitized recursively and type
+// values uppercased to the Schema enum spelling.
+fn gemini_schema(schema: &serde_json::Value) -> serde_json::Value {
+    let Some(obj) = schema.as_object() else {
+        return serde_json::json!({"type": "OBJECT", "properties": {}});
+    };
+    let mut out = serde_json::Map::new();
+    for key in ["description", "format", "nullable", "enum", "required"] {
+        if let Some(v) = obj.get(key) { out.insert(key.into(), v.clone()); }
+    }
+    if let Some(t) = obj.get("type").and_then(|v| v.as_str()) {
+        out.insert("type".into(),
+            serde_json::json!(t.to_ascii_uppercase()));
+    }
+    if let Some(props) = obj.get("properties").and_then(|v| v.as_object()) {
+        let mapped: serde_json::Map<String, serde_json::Value> = props
+            .iter().map(|(k, v)| (k.clone(), gemini_schema(v))).collect();
+        out.insert("properties".into(), serde_json::Value::Object(mapped));
+    }
+    if let Some(items) = obj.get("items") {
+        out.insert("items".into(), gemini_schema(items));
+    }
+    serde_json::Value::Object(out)
+}
+fn gemini_tools(tools: &[serde_json::Value]) -> serde_json::Value {
+    let declarations: Vec<serde_json::Value> = tools.iter().filter_map(|t| {
+        let f = if t["function"].is_object() { &t["function"] } else { t };
+        let name = f["name"].as_str().filter(|n| !n.is_empty())?;
+        Some(serde_json::json!({"name": name,
+            "description": f["description"].as_str().unwrap_or(""),
+            "parameters": gemini_schema(&f["parameters"])}))
+    }).collect();
+    serde_json::json!([{"functionDeclarations": declarations}])
+}
+fn gemini_contents(system: &str, rest: &[serde_json::Value])
+    -> Vec<serde_json::Value> {
+    let names = tool_name_by_id(rest);
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let mut push_part = |out: &mut Vec<serde_json::Value>, role: &str,
+                         part: serde_json::Value| {
+        if let Some(last) = out.last_mut() {
+            if last["role"] == role {
+                if let Some(parts) = last["parts"].as_array_mut() {
+                    parts.push(part);
+                    return;
+                }
+            }
+        }
+        out.push(serde_json::json!({"role": role, "parts": [part]}));
+    };
+    if !system.is_empty() {
+        push_part(&mut out, "user", serde_json::json!({"text": system}));
+        push_part(&mut out, "model", serde_json::json!({"text": "Siap."}));
+    }
+    for m in rest {
+        match m["role"].as_str().unwrap_or("") {
+            "tool" => {
+                let id = m["tool_call_id"].as_str().unwrap_or("");
+                let name = names.get(id).cloned()
+                    .or_else(|| m["name"].as_str().map(str::to_string))
+                    .unwrap_or_else(|| "unknown_tool".to_string());
+                let text = message_text(m);
+                let response = match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(v) if v.is_object() => v,
+                    Ok(v) => serde_json::json!({"result": v}),
+                    Err(_) => serde_json::json!({"result": text}),
+                };
+                push_part(&mut out, "user", serde_json::json!({
+                    "functionResponse": {"name": name,
+                        "response": response}}));
+            }
+            "assistant" => {
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    push_part(&mut out, "model",
+                        serde_json::json!({"text": text}));
+                }
+                if let Some(calls) = m["tool_calls"].as_array() {
+                    for call in calls {
+                        push_part(&mut out, "model", serde_json::json!({
+                            "functionCall": {
+                                "name": call["function"]["name"].as_str()
+                                    .unwrap_or(""),
+                                "args": tool_args_object(
+                                    call["function"]["arguments"]
+                                        .as_str().unwrap_or("{}"))}}));
+                    }
+                }
+            }
+            _ => {
+                let text = message_text(m);
+                if !text.trim().is_empty() {
+                    push_part(&mut out, "user",
+                        serde_json::json!({"text": text}));
+                }
+            }
+        }
+    }
+    out
+}
+fn gemini_parse_message(body: &serde_json::Value, id_prefix: &str)
+    -> Result<serde_json::Value, String> {
+    let mut text = String::new();
+    let mut calls = Vec::new();
+    let parts = body["response"]["candidates"][0]["content"]["parts"]
+        .as_array().cloned().unwrap_or_default();
+    for (i, part) in parts.iter().enumerate() {
+        if let Some(t) = part["text"].as_str() { text.push_str(t); }
+        if let Some(call) = part.get("functionCall") {
+            let name = call["name"].as_str().unwrap_or("");
+            if name.is_empty() { continue; }
+            let args = if call["args"].is_object() {
+                call["args"].to_string()
+            } else { "{}".to_string() };
+            calls.push(tool_call_value(
+                &format!("{id_prefix}_{i}"), name, args));
+        }
+    }
+    assistant_message(text, calls)
+}
+
+// Kiro (CodeWhisperer) speaks toolSpecification tools in the current
+// userInputMessageContext, toolUses on assistant history, and
+// toolResults back in the context. Replies are AWS EventStream
+// frames whose JSON payloads carry assistantResponseEvent content
+// and toolUseEvent calls.
+fn kiro_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    tools.iter().filter_map(|t| {
+        let f = if t["function"].is_object() { &t["function"] } else { t };
+        let name = f["name"].as_str().filter(|n| !n.is_empty())?;
+        Some(serde_json::json!({"toolSpecification": {"name": name,
+            "description": f["description"].as_str().unwrap_or(""),
+            "inputSchema": {"json": if f["parameters"].is_object() {
+                f["parameters"].clone()
+            } else { serde_json::json!({"type": "object",
+                "properties": {}}) }}}}))
+    }).collect()
+}
+fn kiro_conversation(system: &str, rest: &[serde_json::Value],
+                     model: &str, tools: Option<&[serde_json::Value]>,
+                     conversation_id: String) -> serde_json::Value {
+    // Entries in order; the last user-side entry becomes the current
+    // message, everything before it is history.
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    for m in rest {
+        match m["role"].as_str().unwrap_or("") {
+            "tool" => {
+                let result = serde_json::json!({
+                    "toolUseId": m["tool_call_id"].as_str().unwrap_or(""),
+                    "content": [{"text": message_text(m)}],
+                    "status": "success"});
+                let merged = entries.last_mut().map(|last| {
+                    if let Some(results) = last["userInputMessage"]
+                            ["userInputMessageContext"]["toolResults"]
+                            .as_array_mut() {
+                        results.push(result.clone());
+                        true
+                    } else { false }
+                }).unwrap_or(false);
+                if !merged {
+                    entries.push(serde_json::json!({"userInputMessage": {
+                        "content": "", "modelId": model,
+                        "origin": "AI_EDITOR",
+                        "userInputMessageContext":
+                            {"toolResults": [result]}}}));
+                }
+            }
+            "assistant" => {
+                let mut msg = serde_json::json!({
+                    "content": message_text(m)});
+                if let Some(calls) = m["tool_calls"].as_array() {
+                    if !calls.is_empty() {
+                        msg["toolUses"] = serde_json::json!(calls.iter()
+                            .map(|call| serde_json::json!({
+                                "toolUseId": call["id"].as_str()
+                                    .unwrap_or(""),
+                                "name": call["function"]["name"].as_str()
+                                    .unwrap_or(""),
+                                "input": tool_args_object(
+                                    call["function"]["arguments"]
+                                        .as_str().unwrap_or("{}"))}))
+                            .collect::<Vec<_>>());
+                    }
+                }
+                entries.push(serde_json::json!(
+                    {"assistantResponseMessage": msg}));
+            }
+            _ => entries.push(serde_json::json!({"userInputMessage": {
+                "content": message_text(m), "modelId": model,
+                "origin": "AI_EDITOR"}})),
+        }
+    }
+    let mut current = match entries.last() {
+        Some(last) if last.get("userInputMessage").is_some() => {
+            entries.pop().unwrap()["userInputMessage"].clone()
+        }
+        _ => serde_json::json!({"content": "", "modelId": model,
+            "origin": "AI_EDITOR"}),
+    };
+    if !system.is_empty() {
+        // System rides on the first user entry, not after tool results.
+        let target = entries.iter_mut()
+            .find(|e| e.get("userInputMessage").is_some())
+            .map(|e| &mut e["userInputMessage"])
+            .unwrap_or(&mut current);
+        let content = target["content"].as_str().unwrap_or("").to_string();
+        target["content"] = serde_json::json!(
+            if content.is_empty() { system.to_string() }
+            else { format!("{system}\n\n{content}") });
+    }
+    if let Some(tools) = tools.filter(|t| !t.is_empty()) {
+        current["userInputMessageContext"]["tools"] =
+            serde_json::json!(kiro_tools(tools));
+    }
+    serde_json::json!({"chatTriggerType": "MANUAL",
+        "conversationId": conversation_id,
+        "currentMessage": {"userInputMessage": current},
+        "history": entries})
+}
+fn extract_json_object(text: &str, start: usize)
+    -> Option<serde_json::Value> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'{') { return None; }
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        if in_string {
+            if escaped { escaped = false; }
+            else if b == b'\\' { escaped = true; }
+            else if b == b'"' { in_string = false; }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return serde_json::from_str(&text[start..=i]).ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+fn kiro_parse_event_text(text: &str, id_prefix: &str)
+    -> Result<serde_json::Value, String> {
+    // Assistant text rides in assistantResponseEvent content fields.
+    let mut answer = String::new();
+    let mut search = text;
+    while let Some(pos) = search.find("\"content\":\"") {
+        let rest_text = &search[pos + 11..];
+        let mut value = String::new();
+        let mut chars = rest_text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('n') => value.push('\n'),
+                    Some('t') => value.push('\t'),
+                    Some(other) => value.push(other),
+                    None => break,
+                }
+            } else if c == '"' { break; } else { value.push(c); }
+        }
+        answer.push_str(&value);
+        search = rest_text;
+    }
+    // Tool calls ride in toolUseEvent payloads; input may arrive as
+    // one object or as streamed string fragments per toolUseId.
+    let mut order: Vec<String> = Vec::new();
+    let mut calls: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    let mut from = 0usize;
+    while let Some(rel) = text[from..].find("\"toolUseEvent\"") {
+        let at = from + rel + "\"toolUseEvent\"".len();
+        let Some(brace) = text[at..].find('{') else { break };
+        let start = at + brace;
+        let Some(event) = extract_json_object(text, start) else {
+            from = at;
+            continue;
+        };
+        from = start + 1;
+        let name = event["name"].as_str().unwrap_or("");
+        if name.is_empty() { continue; }
+        let id = event["toolUseId"].as_str().filter(|v| !v.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{id_prefix}_{}", order.len()));
+        if !calls.contains_key(&id) { order.push(id.clone()); }
+        let entry = calls.entry(id).or_default();
+        entry.0 = name.to_string();
+        match &event["input"] {
+            serde_json::Value::Object(_) => {
+                entry.1 = event["input"].to_string();
+            }
+            serde_json::Value::String(fragment) => {
+                if event["stop"] == true && fragment.trim_start()
+                        .starts_with('{') {
+                    entry.1 = fragment.clone();
+                } else {
+                    entry.1.push_str(fragment);
+                }
+            }
+            _ => {}
+        }
+    }
+    let calls: Vec<serde_json::Value> = order.iter().filter_map(|id| {
+        calls.get(id).map(|(name, args)| {
+            let args = if args.trim().is_empty() {
+                "{}".to_string()
+            } else { args.clone() };
+            tool_call_value(id, name, args)
+        })
+    }).collect();
+    assistant_message(answer, calls)
+}
+
+/// Chat through a subscription token, per backend wire shape, tools
+/// included. Returns the OpenAI assistant message (content and/or
+/// tool_calls). Called by provider_chat_raw for the agent loop and by
+/// provider_complete_timeout with no tools for text-only callers.
+fn oauth_complete_message(id: &str, model: &str,
+                          messages: &[serde_json::Value],
+                          tools: Option<&[serde_json::Value]>,
+                          timeout_sec: u64)
+    -> Result<serde_json::Value, String> {
+    let token = oauth_access_token(id)?;
     let (system, rest) = split_system(messages);
+    let tools = tools.filter(|t| !t.is_empty());
     match id {
         "codex" => {
             let all = oauth_tokens_load();
             let account = all[id]["account_id"].as_str().unwrap_or("").to_string();
-            let input: Vec<serde_json::Value> = rest.iter().map(|m| serde_json::json!({
-                "type": "message",
-                "role": if m["role"] == "assistant" { "assistant" } else { "user" },
-                "content": [{"type": if m["role"] == "assistant" { "output_text" } else { "input_text" },
-                             "text": message_text(m)}]})).collect();
+            let mut body = serde_json::json!({"model": model,
+                "instructions": if system.is_empty() { "Kamu Damar.".into() } else { system },
+                "input": codex_input(&rest), "store": false, "stream": true});
+            if let Some(tools) = tools {
+                body["tools"] = serde_json::json!(codex_tools(tools));
+                body["tool_choice"] = serde_json::json!("auto");
+                body["parallel_tool_calls"] = serde_json::json!(true);
+            }
             let resp = https_agent()
                 .post("https://chatgpt.com/backend-api/codex/responses")
                 .set("Authorization", &format!("Bearer {token}"))
@@ -11764,115 +13159,104 @@ fn oauth_complete(id: &str, model: &str, messages: &[serde_json::Value],
                 .set("OpenAI-Beta", "responses=experimental")
                 .set("Accept", "text/event-stream")
                 .timeout(Duration::from_secs(timeout_sec))
-                .send_json(serde_json::json!({"model": model,
-                    "instructions": if system.is_empty() { "Kamu Damar.".into() } else { system },
-                    "input": input, "store": false, "stream": true}));
+                .send_json(body);
             let response = match resp {
                 Ok(r) => r,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("PROVIDER_HTTP_{code}")),
+                Err(ureq::Error::Status(code, r)) => {
+                    return Err(provider_http_error(code,
+                        &r.into_string().unwrap_or_default()));
+                }
                 Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
             };
-            let text = response.into_string().map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?;
-            let mut answer = String::new();
-            for line in text.lines() {
-                let Some(data) = line.strip_prefix("data:") else { continue };
-                let Ok(event) = serde_json::from_str::<serde_json::Value>(data.trim()) else { continue };
-                if event["type"] == "response.output_text.delta" {
-                    if let Some(delta) = event["delta"].as_str() { answer.push_str(delta); }
-                }
-                if event["type"] == "response.completed" && answer.is_empty() {
-                    if let Some(items) = event["response"]["output"].as_array() {
-                        for item in items {
-                            if let Some(parts) = item["content"].as_array() {
-                                for part in parts {
-                                    if let Some(t) = part["text"].as_str() { answer.push_str(t); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            let answer = answer.trim().to_string();
-            if answer.is_empty() { Err("PROVIDER_EMPTY_ANSWER".into()) } else { Ok(answer) }
+            let text = response.into_string()
+                .map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?;
+            codex_parse_sse(&text)
         }
         "claude" => {
-            let msgs: Vec<serde_json::Value> = rest.iter()
-                .filter(|m| m["role"] == "user" || m["role"] == "assistant")
-                .map(|m| serde_json::json!({"role": m["role"], "content": message_text(m)}))
-                .collect();
             let mut system_blocks = vec![serde_json::json!({"type": "text",
                 "text": "You are Claude Code, Anthropic's official CLI for Claude."})];
             if !system.is_empty() {
-                system_blocks.push(serde_json::json!({"type": "text", "text": system}));
+                system_blocks.push(serde_json::json!({"type": "text",
+                    "text": system}));
+            }
+            let mut body = serde_json::json!({"model": model,
+                "max_tokens": 8192, "system": system_blocks,
+                "messages": claude_messages(&rest)});
+            if let Some(tools) = tools {
+                body["tools"] = serde_json::json!(claude_tools(tools));
+                body["tool_choice"] = serde_json::json!({"type": "auto"});
             }
             let resp = https_agent().post("https://api.anthropic.com/v1/messages")
                 .set("Authorization", &format!("Bearer {token}"))
                 .set("anthropic-version", "2023-06-01")
                 .set("anthropic-beta", "oauth-2025-04-20,claude-code-20250219")
                 .timeout(Duration::from_secs(timeout_sec))
-                .send_json(serde_json::json!({"model": model, "max_tokens": 8192,
-                    "system": system_blocks, "messages": msgs}));
-            let body: serde_json::Value = match resp {
-                Ok(r) => r.into_json().map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("PROVIDER_HTTP_{code}")),
-                Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
-            };
+                .send_json(body);
+            let body = oauth_http_body(resp)?;
             record_usage(&body["usage"]);
-            let answer: String = body["content"].as_array().map(|parts| parts.iter()
-                .filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(""))
-                .unwrap_or_default();
-            let answer = answer.trim().to_string();
-            if answer.is_empty() { Err("PROVIDER_EMPTY_ANSWER".into()) } else { Ok(answer) }
+            claude_parse_message(&body,
+                &format!("call_claude_{}", now_ms()))
         }
         "gemini-cli" => {
-            let project = gemini_project(&token).ok_or("GEMINI_PROJECT_UNAVAILABLE")?;
-            let mut contents: Vec<serde_json::Value> = Vec::new();
-            if !system.is_empty() {
-                contents.push(serde_json::json!({"role": "user",
-                    "parts": [{"text": system}]}));
-                contents.push(serde_json::json!({"role": "model",
-                    "parts": [{"text": "Siap."}]}));
-            }
-            for m in &rest {
-                contents.push(serde_json::json!({
-                    "role": if m["role"] == "assistant" { "model" } else { "user" },
-                    "parts": [{"text": message_text(m)}]}));
+            let project = gemini_project(&token)
+                .ok_or("GEMINI_PROJECT_UNAVAILABLE")?;
+            let mut request = serde_json::json!({
+                "contents": gemini_contents(&system, &rest),
+                "generationConfig": {}});
+            if let Some(tools) = tools {
+                request["tools"] = gemini_tools(tools);
+                request["toolConfig"] = serde_json::json!({
+                    "functionCallingConfig": {"mode": "AUTO"}});
             }
             let resp = https_agent()
                 .post("https://cloudcode-pa.googleapis.com/v1internal:generateContent")
                 .set("Authorization", &format!("Bearer {token}"))
                 .timeout(Duration::from_secs(timeout_sec))
-                .send_json(serde_json::json!({"model": model, "project": project,
-                    "request": {"contents": contents, "generationConfig": {}}}));
-            let body: serde_json::Value = match resp {
-                Ok(r) => r.into_json().map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("PROVIDER_HTTP_{code}")),
-                Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
-            };
-            let answer: String = body["response"]["candidates"][0]["content"]["parts"]
-                .as_array().map(|parts| parts.iter()
-                    .filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(""))
-                .unwrap_or_default();
-            let answer = answer.trim().to_string();
-            if answer.is_empty() { Err("PROVIDER_EMPTY_ANSWER".into()) } else { Ok(answer) }
+                .send_json(serde_json::json!({"model": model,
+                    "project": project, "request": request}));
+            let body = oauth_http_body(resp)?;
+            gemini_parse_message(&body,
+                &format!("call_gemini_{}", now_ms()))
         }
-        "kiro" => {
-            let profile = kiro_profile_arn(&token).ok_or("KIRO_PROFILE_UNAVAILABLE")?;
-            let mut history: Vec<serde_json::Value> = Vec::new();
-            let mut last_user = String::new();
-            for m in &rest {
-                if m["role"] == "assistant" {
-                    history.push(serde_json::json!({"assistantResponseMessage":
-                        {"content": message_text(m)}}));
-                } else {
-                    last_user = message_text(m);
-                    history.push(serde_json::json!({"userInputMessage":
-                        {"content": last_user, "modelId": model, "origin": "AI_EDITOR"}}));
+        "antigravity" => {
+            let project = antigravity_project(&token)
+                .ok_or("ANTIGRAVITY_PROJECT_UNAVAILABLE")?;
+            let mut request = serde_json::json!({
+                "contents": gemini_contents(&system, &rest),
+                "generationConfig": {}});
+            if let Some(tools) = tools {
+                request["tools"] = gemini_tools(tools);
+                request["toolConfig"] = serde_json::json!({
+                    "functionCallingConfig": {"mode": "AUTO"}});
+            }
+            let envelope = antigravity_envelope(&project, model, request);
+            // Daily host first, prod fallback; the daily error is the
+            // honest one to report when both fail the same way.
+            let mut first_err: Option<String> = None;
+            let mut answer: Option<serde_json::Value> = None;
+            for host in ["https://daily-cloudcode-pa.googleapis.com",
+                         "https://cloudcode-pa.googleapis.com"] {
+                let resp = antigravity_req(https_agent()
+                    .post(&format!("{host}/v1internal:generateContent")), &token)
+                    .timeout(Duration::from_secs(timeout_sec))
+                    .send_json(envelope.clone());
+                match oauth_http_body(resp) {
+                    Ok(body) => { answer = Some(body); break; }
+                    Err(e) => {
+                        if first_err.is_none() { first_err = Some(e); }
+                    }
                 }
             }
-            history.pop();
-            let prompt = if system.is_empty() { last_user }
-                else { format!("{system}\n\n{last_user}") };
+            let body = answer.ok_or_else(||
+                first_err.unwrap_or_else(|| "PROVIDER_UNREACHABLE".to_string()))?;
+            gemini_parse_message(&body,
+                &format!("call_antigravity_{}", now_ms()))
+        }
+        "kiro" => {
+            let profile = kiro_profile_arn(&token)
+                .ok_or("KIRO_PROFILE_UNAVAILABLE")?;
+            let conversation = kiro_conversation(&system, &rest, model,
+                tools, b64url(&random_bytes(16)));
             let resp = https_agent()
                 .post("https://codewhisperer.us-east-1.amazonaws.com/generateAssistantResponse")
                 .set("Authorization", &format!("Bearer {token}"))
@@ -11880,76 +13264,55 @@ fn oauth_complete(id: &str, model: &str, messages: &[serde_json::Value],
                 .set("Content-Type", "application/x-amz-json-1.0")
                 .timeout(Duration::from_secs(timeout_sec))
                 .send_json(serde_json::json!({"profileArn": profile,
-                    "conversationState": {"chatTriggerType": "MANUAL",
-                        "conversationId": b64url(&random_bytes(16)),
-                        "currentMessage": {"userInputMessage":
-                            {"content": prompt, "modelId": model, "origin": "AI_EDITOR"}},
-                        "history": history}}));
+                    "conversationState": conversation}));
             let response = match resp {
                 Ok(r) => r,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("PROVIDER_HTTP_{code}")),
+                Err(ureq::Error::Status(code, r)) => {
+                    return Err(provider_http_error(code,
+                        &r.into_string().unwrap_or_default()));
+                }
                 Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
             };
             let mut bytes = Vec::new();
-            let _ = response.into_reader().take(16 * 1024 * 1024).read_to_end(&mut bytes);
-            // AWS EventStream frames carry JSON payloads; the assistant
-            // text rides in assistantResponseEvent content fields.
+            let _ = response.into_reader()
+                .take(16 * 1024 * 1024).read_to_end(&mut bytes);
             let text = String::from_utf8_lossy(&bytes);
-            let mut answer = String::new();
-            let mut search = text.as_ref();
-            while let Some(pos) = search.find("\"content\":\"") {
-                let rest_text = &search[pos + 11..];
-                let mut value = String::new();
-                let mut chars = rest_text.chars();
-                while let Some(c) = chars.next() {
-                    if c == '\\' {
-                        match chars.next() {
-                            Some('n') => value.push('\n'),
-                            Some('t') => value.push('\t'),
-                            Some(other) => value.push(other),
-                            None => break,
-                        }
-                    } else if c == '"' { break; } else { value.push(c); }
-                }
-                answer.push_str(&value);
-                search = rest_text;
-            }
-            let answer = answer.trim().to_string();
-            if answer.is_empty() { Err("PROVIDER_EMPTY_ANSWER".into()) } else { Ok(answer) }
+            kiro_parse_event_text(&text,
+                &format!("call_kiro_{}", now_ms()))
         }
         "qwen" | "github" | "openrouter" => {
-            let (base, bearer, extra): (String, String, Vec<(&str, &str)>) = match id {
+            let (base, bearer, extra): (String, String, Vec<(&str, &str)>) =
+                match id {
                 "qwen" => {
-                    let all = oauth_tokens_load();
-                    let resource = all[id]["resource_url"].as_str()
-                        .unwrap_or("portal.qwen.ai").trim_start_matches("https://")
-                        .trim_end_matches('/').to_string();
+                    let resource = qwen_resource_host(
+                        oauth_tokens_load()[id]["resource_url"].as_str());
                     (format!("https://{resource}/v1"), token, vec![])
                 }
                 "github" => {
                     let (copilot, base) = copilot_session_token(&token)
                         .ok_or("COPILOT_TOKEN_UNAVAILABLE")?;
-                    (base, copilot, vec![("Copilot-Integration-Id", "vscode-chat"),
+                    (base, copilot, vec![
+                        ("Copilot-Integration-Id", "vscode-chat"),
                         ("Editor-Version", "vscode/1.100.0"),
                         ("Editor-Plugin-Version", "copilot-chat/0.30.0")])
                 }
                 _ => ("https://openrouter.ai/api/v1".into(), token, vec![]),
             };
-            let mut req = https_agent().post(&format!("{base}/chat/completions"))
+            let mut body = serde_json::json!({"model": model,
+                "messages": messages, "stream": false});
+            if let Some(tools) = tools {
+                body["tools"] = serde_json::Value::Array(tools.to_vec());
+                body["tool_choice"] = serde_json::json!("auto");
+            }
+            let mut req = https_agent()
+                .post(&format!("{base}/chat/completions"))
                 .set("Authorization", &format!("Bearer {bearer}"))
                 .timeout(Duration::from_secs(timeout_sec));
             for (k, v) in extra { req = req.set(k, v); }
-            let resp = req.send_json(serde_json::json!({"model": model,
-                "messages": messages, "stream": false}));
-            let body: serde_json::Value = match resp {
-                Ok(r) => r.into_json().map_err(|_| "PROVIDER_BAD_RESPONSE".to_string())?,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("PROVIDER_HTTP_{code}")),
-                Err(_) => return Err("PROVIDER_UNREACHABLE".into()),
-            };
+            let body = oauth_http_body(req.send_json(body))?;
             record_usage(&body["usage"]);
-            body["choices"][0]["message"]["content"].as_str()
-                .map(str::trim).filter(|a| !a.is_empty()).map(str::to_string)
-                .ok_or_else(|| "PROVIDER_EMPTY_ANSWER".to_string())
+            normalize_openai_message(&body["choices"][0]["message"],
+                &format!("call_{id}_{}", now_ms()))
         }
         _ => Err("OAUTH_PROVIDER_NOT_FOUND".into()),
     }
@@ -12543,6 +13906,7 @@ mod tests {
             ("mode", serde_json::json!("paid")),
             ("providerId", serde_json::json!("ElevenLabs")),
             ("preset", serde_json::json!("supertonic-M6")),
+            ("preset", serde_json::json!("supertonic-F5")),
             ("pitchSemitones", serde_json::json!(1.25)),
         ] {
             assert!(!voice_field_valid(k, &bad), "{k}={bad} must be rejected");
@@ -12555,7 +13919,7 @@ mod tests {
             ("mode", serde_json::json!("provider")),
             ("mode", serde_json::json!("local")),
             ("providerId", serde_json::json!("")),
-            ("preset", serde_json::json!("supertonic-F5")),
+            ("preset", serde_json::json!("supertonic-M5")),
             ("style", serde_json::json!("jarvis")),
         ] {
             assert!(voice_field_valid(k, &good), "{k}={good} must be accepted");
@@ -12829,6 +14193,258 @@ mod tests {
             vec!["gemini-3-pro-preview".to_string()]);
     }
     #[test]
+    fn oauth_connected_expired_needs_refresh_and_models_dedupe() {
+        let now = 1_000_000u64;
+        assert!(!oauth_connected_at(&serde_json::json!({}), now));
+        assert!(oauth_connected_at(
+            &serde_json::json!({"access_token": "x"}), now));
+        assert!(oauth_connected_at(&serde_json::json!(
+            {"access_token": "x", "expires_at_ms": now + 1}), now));
+        // Expired with a refresh token is still a live login.
+        assert!(oauth_connected_at(&serde_json::json!(
+            {"access_token": "x", "expires_at_ms": now - 1,
+             "refresh_token": "r"}), now));
+        // Expired without one is dead: disconnected, zero models.
+        let dead = serde_json::json!({"access_token": "x",
+            "expires_at_ms": now - 1, "models": ["m1"]});
+        assert!(!oauth_connected_at(&dead, now));
+        // Non-consecutive duplicates collapse, order is kept.
+        assert_eq!(dedupe_models(vec!["a".into(), "b".into(),
+            "a".into(), " c ".into(), "".into(), "b".into()]),
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        let def = oauth_def("codex").unwrap();
+        assert_eq!(oauth_models_for(def, &serde_json::json!(
+            {"access_token": "x",
+             "models": ["m1", "m2", "m1"]})),
+            vec!["m1".to_string(), "m2".to_string()]);
+    }
+    #[test]
+    fn gemini_catalog_parses_code_assist_shape() {
+        let body = serde_json::json!({
+            "models": {
+                "gemini-2.5-flash": {"displayName": "Flash"},
+                "gemini-3-pro-preview": {"displayName": "Pro"},
+                "claude-sonnet-4-5": {"displayName": "Claude"},
+                "gemini-3-flash-preview": {"displayName": "Flash 3"}
+            },
+            "defaultModelId": "gemini-3-flash-preview"
+        });
+        assert_eq!(parse_gemini_catalog(&body), vec![
+            "gemini-3-flash-preview", "gemini-3-pro-preview",
+            "gemini-2.5-flash"]);
+        assert!(parse_gemini_catalog(&serde_json::json!({"models": {}}))
+            .is_empty());
+        let arr = serde_json::json!({"models": [
+            {"name": "models/gemini-2.5-pro"}]});
+        assert_eq!(parse_gemini_catalog(&arr), vec!["gemini-2.5-pro"]);
+    }
+    #[test]
+    fn antigravity_catalog_keeps_claude_and_gpt_oss_after_gemini() {
+        let body = serde_json::json!({
+            "models": {
+                "gpt-oss-120b-medium": {},
+                "claude-sonnet-4-6": {},
+                "gemini-3-flash-agent": {},
+                "gemini-pro-agent": {},
+                "gemini-3.1-flash-image": {},
+                "tab_flash_lite_preview": {}
+            },
+            "defaultModelId": "gemini-3-flash-agent"
+        });
+        assert_eq!(parse_antigravity_catalog(&body), vec![
+            "gemini-3-flash-agent", "gemini-pro-agent",
+            "claude-sonnet-4-6", "gpt-oss-120b-medium",
+            "gemini-3.1-flash-image"]);
+        assert!(parse_antigravity_catalog(&serde_json::json!({"models": {}}))
+            .is_empty());
+    }
+    #[test]
+    fn antigravity_secret_scan_picks_candidate_nearest_client_id() {
+        let far = format!("GOCSPX-{}", "a".repeat(24));
+        let near = format!("GOCSPX-{}", "b".repeat(24));
+        let mut bytes = far.clone().into_bytes();
+        bytes.extend_from_slice(&[0u8; 4096]);
+        bytes.extend_from_slice(ANTIGRAVITY_CLIENT_ID.as_bytes());
+        bytes.extend_from_slice(b"\x00\x01");
+        bytes.extend_from_slice(near.as_bytes());
+        assert_eq!(antigravity_secret_in_bytes(&bytes), Some(near));
+        // No client id in the binary: no guess, honest miss.
+        assert_eq!(antigravity_secret_in_bytes(far.as_bytes()), None);
+        assert_eq!(antigravity_secret_in_bytes(b"nothing here"), None);
+    }
+    // Real-binary proof, run manually on a machine with agy installed:
+    // cargo test antigravity_secret_scan_real_agy -- --ignored
+    // Asserts presence and shape only; the value is never printed.
+    #[test]
+    #[ignore]
+    fn antigravity_secret_scan_real_agy_binary() {
+        let secret = antigravity_agy_paths().iter()
+            .filter(|p| p.is_file())
+            .find_map(|p| antigravity_secret_in_file(p));
+        let secret = secret.expect("agy binary carries the installed-app secret");
+        assert!(secret.starts_with("GOCSPX-"));
+        assert!(secret.len() > 20);
+    }
+    #[test]
+    fn antigravity_start_builds_registered_loopback_authorize_url() {
+        let _env_guard = test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET",
+                          "fake-secret-for-test");
+        let started = oauth_start("antigravity");
+        std::env::remove_var("DAMAR_OAUTH_ANTIGRAVITY_CLIENT_SECRET");
+        // A busy 51121 (owner agy / another login) is an honest refusal,
+        // never a browser redirect that cannot land.
+        if let Err(e) = &started {
+            assert_eq!(e, "OAUTH_LOOPBACK_PORT_BUSY_51121");
+            return;
+        }
+        let started = started.unwrap();
+        let url = started["authorize_url"].as_str().unwrap();
+        assert!(url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"), "{url}");
+        assert!(url.contains(&format!("client_id={}", form_encode(ANTIGRAVITY_CLIENT_ID))), "{url}");
+        assert!(url.contains("redirect_uri=http%3A%2F%2Flocalhost%3A51121%2Foauth-callback"), "{url}");
+        assert!(url.contains("auth%2Fcclog"), "{url}");
+        assert!(url.contains("auth%2Fexperimentsandconfigs"), "{url}");
+        assert!(url.contains("access_type=offline&prompt=consent"), "{url}");
+        assert!(url.contains("code_challenge_method=S256"), "{url}");
+        assert_eq!(started["autoCallback"], true);
+        assert_eq!(started["browser_opened"], false);
+        let envelope = antigravity_envelope("proj-uji", "gemini-pro-agent",
+            serde_json::json!({"contents": []}));
+        assert_eq!(envelope["project"], "proj-uji");
+        assert_eq!(envelope["model"], "gemini-pro-agent");
+        assert!(envelope["request"]["contents"].is_array());
+    }
+    #[test]
+    fn oauth_tool_hosts_are_allowlisted() {
+        assert_eq!(qwen_resource_host(Some("portal.qwen.ai")),
+            "portal.qwen.ai");
+        assert_eq!(qwen_resource_host(
+            Some("https://dashscope.qwen.ai")), "dashscope.qwen.ai");
+        assert_eq!(qwen_resource_host(Some("evil.example")),
+            "portal.qwen.ai");
+        assert_eq!(qwen_resource_host(Some("qwen.ai.evil.example")),
+            "portal.qwen.ai");
+        assert_eq!(qwen_resource_host(Some("portal.qwen.ai:8443/x")),
+            "portal.qwen.ai");
+        assert_eq!(qwen_resource_host(None), "portal.qwen.ai");
+        assert_eq!(copilot_api_base(
+            Some("https://api.githubcopilot.com")),
+            "https://api.githubcopilot.com");
+        assert_eq!(copilot_api_base(Some("https://evil.example")),
+            "https://api.githubcopilot.com");
+        assert_eq!(copilot_api_base(
+            Some("http://api.githubcopilot.com")),
+            "https://api.githubcopilot.com");
+        assert_eq!(provider_http_error(401,
+            r#"{"error":{"type":"invalid_request_error","message":"secret detail"}}"#),
+            "PROVIDER_HTTP_401_invalid_request_error");
+        assert_eq!(provider_http_error(500, "not json"),
+            "PROVIDER_HTTP_500");
+    }
+    #[test]
+    fn oauth_tool_calling_converts_every_backend() {
+        let tools = vec![tool_schema("workspace_read", "Baca berkas",
+            serde_json::json!({"path": {"type": "string",
+                "description": "path", "additionalProperties": false}}),
+            &["path"])];
+        let history = vec![
+            serde_json::json!({"role": "user", "content": "baca a.txt"}),
+            serde_json::json!({"role": "assistant", "content": null,
+                "tool_calls": [{"id": "call_1", "type": "function",
+                    "function": {"name": "workspace_read",
+                        "arguments": "{\"path\":\"a.txt\"}"}}]}),
+            serde_json::json!({"role": "tool", "tool_call_id": "call_1",
+                "content": "{\"ok\":true,\"text\":\"isi\"}"}),
+        ];
+        // Codex Responses shapes both ways.
+        assert_eq!(codex_tools(&tools)[0]["name"], "workspace_read");
+        assert_eq!(codex_tools(&tools)[0]["type"], "function");
+        let input = codex_input(&history);
+        assert_eq!(input[1]["type"], "function_call");
+        assert_eq!(input[1]["call_id"], "call_1");
+        assert_eq!(input[2]["type"], "function_call_output");
+        assert_eq!(input[2]["call_id"], "call_1");
+        let sse = concat!(
+            "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_9\",\"name\":\"workspace_read\",\"arguments\":\"{\\\"path\\\":\\\"b.txt\\\"}\"}}\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_9\",\"name\":\"workspace_read\",\"arguments\":\"{\\\"path\\\":\\\"b.txt\\\"}\"}]}}\n");
+        let msg = codex_parse_sse(sse).unwrap();
+        assert_eq!(msg["tool_calls"].as_array().unwrap().len(), 1);
+        assert_eq!(msg["tool_calls"][0]["id"], "call_9");
+        assert_eq!(msg["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"b.txt\"}");
+        assert!(codex_parse_sse(
+            "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"type\":\"server_error\"}}}\n")
+            .unwrap_err().contains("server_error"));
+        // Claude Messages shapes both ways.
+        assert_eq!(claude_tools(&tools)[0]["input_schema"]["type"],
+            "object");
+        let msgs = claude_messages(&history);
+        assert_eq!(msgs[1]["content"][0]["type"], "tool_use");
+        assert_eq!(msgs[1]["content"][0]["input"]["path"], "a.txt");
+        assert_eq!(msgs[2]["role"], "user");
+        assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
+        assert_eq!(msgs[2]["content"][0]["tool_use_id"], "call_1");
+        let msg = claude_parse_message(&serde_json::json!({
+            "content": [{"type": "text", "text": "sebentar"},
+                {"type": "tool_use", "id": "toolu_1",
+                 "name": "workspace_read",
+                 "input": {"path": "c.txt"}}]}), "call_claude").unwrap();
+        assert_eq!(msg["content"], "sebentar");
+        assert_eq!(msg["tool_calls"][0]["id"], "toolu_1");
+        assert_eq!(msg["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"c.txt\"}");
+        // Gemini declarations, sanitized schema, parts both ways.
+        let decl = gemini_tools(&tools);
+        let params = &decl[0]["functionDeclarations"][0]["parameters"];
+        assert_eq!(params["type"], "OBJECT");
+        assert_eq!(params["properties"]["path"]["type"], "STRING");
+        assert!(params["properties"]["path"]
+            .get("additionalProperties").is_none());
+        let contents = gemini_contents("sistem", &history);
+        let flat = serde_json::to_string(&contents).unwrap();
+        assert!(flat.contains("functionCall"), "{flat}");
+        assert!(flat.contains("functionResponse"), "{flat}");
+        assert!(flat.contains("workspace_read"), "{flat}");
+        let msg = gemini_parse_message(&serde_json::json!({
+            "response": {"candidates": [{"content": {"parts": [
+                {"functionCall": {"name": "workspace_read",
+                    "args": {"path": "d.txt"}}}]}}]}}),
+            "call_gemini_1").unwrap();
+        assert_eq!(msg["tool_calls"][0]["function"]["name"],
+            "workspace_read");
+        assert_eq!(msg["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"d.txt\"}");
+        // Kiro conversation and event payloads.
+        let conv = kiro_conversation("sistem", &history, "auto",
+            Some(&tools), "conv-1".into());
+        let current = &conv["currentMessage"]["userInputMessage"];
+        assert_eq!(current["userInputMessageContext"]["tools"][0]
+            ["toolSpecification"]["name"], "workspace_read");
+        assert_eq!(current["userInputMessageContext"]["toolResults"][0]
+            ["toolUseId"], "call_1");
+        let hist = serde_json::to_string(&conv["history"]).unwrap();
+        assert!(hist.contains("toolUses"), "{hist}");
+        let msg = kiro_parse_event_text(
+            "{\"toolUseEvent\":{\"name\":\"workspace_read\",\"toolUseId\":\"tu_1\",\"input\":{\"path\":\"e.txt\"},\"stop\":true}}",
+            "call_kiro").unwrap();
+        assert_eq!(msg["tool_calls"][0]["id"], "tu_1");
+        assert_eq!(msg["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"e.txt\"}");
+        // OpenAI-compatible trio: object arguments normalize to text.
+        let msg = normalize_openai_message(&serde_json::json!({
+            "role": "assistant", "content": null,
+            "tool_calls": [{"id": "call_2", "type": "function",
+                "function": {"name": "workspace_read",
+                    "arguments": {"path": "f.txt"}}}]}),
+            "call_qwen").unwrap();
+        assert_eq!(msg["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"f.txt\"}");
+        assert!(normalize_openai_message(
+            &serde_json::json!({"role": "assistant", "content": ""}),
+            "call_x").is_err());
+    }
+    #[test]
     fn voice_preset_locked_male_and_b64_roundtrip() {
         assert_eq!(voice_preset("supertonic-M2"),Some("M2"));
         assert_eq!(voice_preset("F1"),None);
@@ -12934,6 +14550,19 @@ mod tests {
         assert!(!host_allowed(None, 29624));
     }
     #[test]
+    fn host_allowlist_accepts_ip_literals_and_configured_hostnames() {
+        let extra = vec!["damar.lan".to_string()];
+        assert!(host_allowed_with(Some("192.168.1.5:29624"), 29624, &extra));
+        assert!(host_allowed_with(Some("100.64.1.1:29624"), 29624, &extra));
+        assert!(host_allowed_with(Some("[fe80::1]:29624"), 29624, &extra));
+        assert!(host_allowed_with(Some("damar.lan:29624"), 29624, &extra));
+        assert!(!host_allowed_with(Some("evil.example:29624"), 29624, &extra));
+        assert!(!host_allowed_with(Some("192.168.1.5:29623"), 29624, &extra));
+        let empty: Vec<String> = Vec::new();
+        assert!(host_allowed_with(Some("192.168.1.5:29624"), 29624, &empty));
+        assert!(!host_allowed_with(Some("damar.lan:29624"), 29624, &empty));
+    }
+    #[test]
     fn control_allowlist_matches_electron_serve() {
         assert!(control_allowed("index.html"));
         assert!(control_allowed("control.js"));
@@ -12978,7 +14607,7 @@ mod tests {
         assert_eq!(listeners.len(),2);assert!(listeners[0]["risky"].as_bool().unwrap());
         assert!(computer_use_plan(&serde_json::json!([{"kind":"click","x":0.5,"y":0.5,"target":"tombol"}])).is_ok());
         assert!(computer_use_plan(&serde_json::json!([{"kind":"open_url","url":"http://evil.example"}])).is_err());
-        assert_eq!(oauth_registry()["one_click"].as_array().unwrap().len(),8);
+        assert_eq!(oauth_registry()["one_click"].as_array().unwrap().len(),9);
         // Onboarding picker contract rides in the same registry.
         let reg = oauth_registry();
         assert!(reg["presets"].as_array().unwrap().iter()
@@ -12990,7 +14619,14 @@ mod tests {
             .all(|l| l["label"].is_string() && l["limitation"].is_string()));
         assert!(reg["limited"].as_array().unwrap().iter()
             .any(|l| l["id"] == "iflow" && l["label"] == "iFlow"));
-        assert_eq!(oauth_start("antigravity"),Err("OAUTH_LIMITED_NO_EMBEDDED_SECRET".to_string()));
+        assert!(!reg["limited"].as_array().unwrap().iter()
+            .any(|l| l["id"] == "antigravity"));
+        let ag = reg["one_click"].as_array().unwrap().iter()
+            .find(|c| c["id"] == "antigravity").unwrap();
+        assert_eq!(ag["label"], "Gemini (Antigravity)");
+        assert_eq!(ag["flow"], "pkce");
+        assert_eq!(ag["autoCallback"], true);
+        assert_eq!(oauth_start("iflow"),Err("OAUTH_LIMITED_NO_EMBEDDED_SECRET".to_string()));
         let e=cognition_record("workspace","uji kognitif",0.8).unwrap();
         assert!(e["hash"].as_str().unwrap().len()==16);
         assert!(cognition_record("journal","x",2.0).is_err());
@@ -13111,7 +14747,7 @@ mod tests {
         denied.insert("error".to_string(), "access_denied".to_string());
         assert_eq!(oauth_callback(&denied),
                    Err("OAUTH_PROVIDER_ERROR_access_denied".to_string()));
-        assert_eq!(oauth_start("antigravity"),
+        assert_eq!(oauth_start("iflow"),
                    Err("OAUTH_LIMITED_NO_EMBEDDED_SECRET".to_string()));
         assert_eq!(oauth_start("bogus"), Err("OAUTH_PROVIDER_NOT_FOUND".to_string()));
         let off = oauth_disconnect("codex").unwrap();
@@ -13468,17 +15104,21 @@ fn same_origin(headers: &[(String, String)], port: u16) -> bool {
 /// Reads of r9/console need a token or a same-origin browser fetch.
 /// Static assets, health and the OAuth callback stay public on loopback
 /// behind the existing Host allowlist.
-fn http_authorized(method: &str, path: &str, headers: &[(String, String)], port: u16) -> bool {
+fn http_authorized(method: &str, path: &str, headers: &[(String, String)], port: u16, peer_loopback: bool) -> bool {
     if path == "/api/r9/control/session-recover" {
         // Electron: POST loopback + exact Origin + dedicated header.
-        return method == "POST" && same_origin(headers, port)
+        // Never answer a non-loopback peer, even with a spoofed Origin:
+        // this endpoint returns the owner/console tokens.
+        return peer_loopback && method == "POST" && same_origin(headers, port)
             && header_val(headers, "x-damar-control-recover") == Some("1");
     }
-    if path == "/api/oauth/callback" { return true; }
+    if path == "/api/oauth/callback" {
+        return peer_loopback || bearer_role(headers) != Role::None;
+    }
     if ((method == "GET" && path == "/api/ui/action-pending")
         || (method == "POST" && path == "/api/ui/action-ack"))
         && header_val(headers, "origin") == Some("http://127.0.0.1:5199") {
-        return true;
+        return peer_loopback || bearer_role(headers) != Role::None;
     }
     let role = bearer_role(headers);
     let is_mutation = !matches!(method, "GET" | "HEAD");
@@ -13509,9 +15149,14 @@ fn http_authorized(method: &str, path: &str, headers: &[(String, String)], port:
     }
     // Reads: token, or same-origin browser fetch. Every /api/ read needs
     // one of those; finance, dnoi and evolution data are not public.
-    // Non-API surfaces (presence/control assets) stay public on loopback
-    // behind the Host allowlist.
+    // Same-origin is only trusted from loopback: a LAN peer must present
+    // a real Bearer token because Origin is attacker-controlled.
+    // Non-loopback peers only get /health unauthenticated; presence and
+    // control static assets stay loopback-only behind the Host allowlist.
     if role != Role::None { return true; }
+    if !peer_loopback {
+        return path == "/health";
+    }
     if path.starts_with("/api/") || console_route || path.starts_with("/api/control") {
         return same_origin(headers, port);
     }
@@ -13575,19 +15220,35 @@ fn dpapi_run(protect: bool, entropy: &str, input: &[u8]) -> Option<Vec<u8>> {
 fn dpapi_run(_protect: bool, _entropy: &str, _input: &[u8]) -> Option<Vec<u8>> { None }
 
 fn oauth_tokens_dpapi_path() -> PathBuf { data_dir().join("oauth-tokens.dpapi") }
+fn oauth_tokens_cache() -> &'static Mutex<(u64, u64, serde_json::Value)> {
+    static CACHE: OnceLock<Mutex<(u64, u64, serde_json::Value)>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((0, 0, serde_json::json!({}))))
+}
+/// Serializes every read-modify-write of the token vault. Without it a
+/// background catalog sync holding a stale snapshot could save over a
+/// just-refreshed token and resurrect the dead one.
+fn oauth_tokens_update<F: FnOnce(&mut serde_json::Value)>(mutate: F)
+    -> Result<(), String> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOCK.get_or_init(|| Mutex::new(())).lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut all = oauth_tokens_load_secure();
+    if !all.is_object() { all = serde_json::json!({}); }
+    mutate(&mut all);
+    oauth_tokens_save_secure(&all)
+}
 /// Load OAuth tokens: DPAPI blob when present; a legacy plaintext file is
 /// migrated into DPAPI and removed only after the blob is written.
 fn oauth_tokens_load_secure() -> serde_json::Value {
     // DPAPI decrypt spawns a PowerShell helper; the model catalog asks
     // for tokens on every rebuild, so cache by blob mtime and length.
     // A login rewrites the blob, which changes the key and reloads.
-    static CACHE: OnceLock<Mutex<(u64, u64, serde_json::Value)>> = OnceLock::new();
     let path = oauth_tokens_dpapi_path();
     if let Ok(meta) = fs::metadata(&path) {
         let mtime = meta.modified().ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as u64).unwrap_or(0);
-        let cache = CACHE.get_or_init(|| Mutex::new((0, 0, serde_json::json!({}))));
+        let cache = oauth_tokens_cache();
         {
             let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
             if guard.0 == mtime && guard.1 == meta.len() && mtime > 0 {
@@ -13619,7 +15280,7 @@ fn oauth_tokens_load_secure() -> serde_json::Value {
 }
 fn oauth_tokens_save_secure(all: &serde_json::Value) -> Result<(), String> {
     let plain = serde_json::to_vec(all).map_err(|_| "ENCODE_FAILED".to_string())?;
-    match dpapi_run(true, "DAMAR oauth tokens v1", &plain) {
+    let result = match dpapi_run(true, "DAMAR oauth tokens v1", &plain) {
         Some(blob) => {
             let _ = fs::create_dir_all(data_dir());
             atomic_write(&oauth_tokens_dpapi_path(), &blob)?;
@@ -13629,7 +15290,15 @@ fn oauth_tokens_save_secure(all: &serde_json::Value) -> Result<(), String> {
         // Non-Windows dev fallback: keep the file, never pretend DPAPI.
         None if !cfg!(target_os = "windows") => atomic_write(&oauth_tokens_path(), &plain),
         None => Err("DPAPI_PROTECT_FAILED".into()),
+    };
+    if result.is_ok() {
+        // The load cache keys on mtime+length; a same-millisecond,
+        // same-length rewrite would otherwise serve the stale vault.
+        if let Ok(mut g) = oauth_tokens_cache().lock() {
+            *g = (0, 0, serde_json::json!({}));
+        }
     }
+    result
 }
 
 // ---------- Provider registry: presets, combos, fallback, catalog ----------
@@ -13754,6 +15423,10 @@ fn provider_candidates_uncached() -> Vec<ProviderConfig> {
         if cfg.model.trim().is_empty() || !provider_url_allowed(&cfg.base_url) { return; }
         if out.iter().any(|c: &ProviderConfig| c.label == cfg.label && c.model == cfg.model
             && c.base_url == cfg.base_url) { return; }
+        // The same OAuth login reached through two paths (env-labelled
+        // OpenRouter plus the subscription candidate) is one candidate.
+        if cfg.oauth_id.is_some() && out.iter().any(|c: &ProviderConfig|
+            c.oauth_id == cfg.oauth_id && c.model == cfg.model) { return; }
         out.push(cfg);
     };
     if let Some(cfg) = provider_config_env_or_oauth() { push(cfg, &mut out); }
@@ -13789,7 +15462,7 @@ fn provider_candidates_uncached() -> Vec<ProviderConfig> {
         for def in OAUTH_DEFS {
             if def.flow == "blocked" { continue; }
             let entry = &tokens[def.id];
-            if entry["access_token"].as_str().map(|t| t.is_empty()).unwrap_or(true) { continue; }
+            if !oauth_connected(entry) { continue; }
             let models = oauth_models_for(def, entry);
             let model = entry["selected_model"].as_str()
                 .filter(|m| models.iter().any(|x| x == m))
@@ -14233,23 +15906,97 @@ fn skills_runtime(limit: usize, offset: usize) -> (Vec<serde_json::Value>, usize
     if let Ok(mut g) = cache.lock() { *g = Some((std::time::Instant::now(), rev, out)); }
     (page, total)
 }
+/// Synonyms for self-operation queries: owner speaks Indonesian organ
+/// names, skill ids mix Indonesian and English card names.
+fn skill_query_synonyms(term: &str) -> &'static [&'static str] {
+    match term {
+        "uang" => &["money", "finance", "keuangan"],
+        "keuangan" => &["finance", "money"],
+        "kemampuan" => &["capabilities", "skills"],
+        "memori" => &["memory"],
+        "perangkat" => &["devices"],
+        "suara" => &["voice"],
+        "misi" => &["missions", "council"],
+        "diskusi" => &["council", "missions", "discussions"],
+        "keamanan" => &["cyber", "cybersec", "dcd", "security"],
+        "proyek" => &["projects", "developer"],
+        "sesi" => &["activity", "session"],
+        "tugas" => &["tasks", "jobs"],
+        "log" => &["logs", "diagnostics"],
+        "pengaturan" => &["settings", "control"],
+        "otoritas" | "wewenang" => &["authority"],
+        "peramban" => &["browser"],
+        "diagnostik" => &["diagnostics"],
+        "model" => &["models", "provider"],
+        "provider" => &["providers", "models", "oauth"],
+        "kartu" => &["kartu", "presence"],
+        "restart" => &["restart-core", "core"],
+        "core" => &["core", "runtime", "restart-core"],
+        "organ" => &["damar", "organ"],
+        "buka" | "bukain" | "tampilkan" | "tampilin" | "liatin" | "lihat" => {
+            &["operasikan", "membuka", "kartu"]
+        }
+        _ => &[],
+    }
+}
+
 fn skill_search(query: &str, limit: usize) -> Vec<serde_json::Value> {
     let q = query.to_ascii_lowercase();
-    let terms: Vec<&str> = q.split_whitespace().collect();
+    let terms: Vec<&str> = q.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|t| !t.is_empty()).collect();
+    if terms.is_empty() { return Vec::new(); }
     let (all, _) = skills_runtime(usize::MAX, 0);
     let mut combined=dnoi::learning::catalog(&data_dir());
     combined.extend(all);
     let all=combined;
-    let mut scored: Vec<(usize, serde_json::Value)> = all.into_iter().filter_map(|s| {
+    // A query naming Damar, its organs, or its cards is self-operation:
+    // damar-* and restart-core outrank generic skills that merely share
+    // a word like "core", "data", or "browser".
+    let self_query = terms.iter().any(|t| matches!(*t,
+        "damar" | "core" | "restart" | "kartu" | "organ" | "presence"
+        | "notch" | "orb" | "control" | "kontrol" | "mata" | "dewa"
+        | "council" | "pandawa" | "cybersec" | "dcd" | "otomasi"
+        | "finance" | "keuangan" | "uang" | "money" | "missions" | "misi"
+        | "kemampuan" | "capabilities" | "memori" | "memory" | "suara"
+        | "voice" | "perangkat" | "devices" | "provider" | "model"
+        | "sesi" | "norma" | "authority" | "otoritas" | "skill" | "plugin"
+        | "mcp" | "cli" | "wises" | "simbion" | "browser" | "diagnostik"
+        | "diagnostics" | "log" | "logs"));
+    let mut scored: Vec<(i64, String, serde_json::Value)> = all.into_iter().filter_map(|s| {
         if s["enabled"] == false { return None; }
-        let hay = format!("{} {} {}", s["id"].as_str().unwrap_or(""),
-            s["name"].as_str().unwrap_or(""), s["description"].as_str().unwrap_or(""))
-            .to_ascii_lowercase();
-        let score = terms.iter().filter(|t| hay.contains(**t)).count();
-        if score > 0 { Some((score, s)) } else { None }
+        let id = s["id"].as_str().unwrap_or("").to_ascii_lowercase();
+        let name = s["name"].as_str().unwrap_or("").to_ascii_lowercase();
+        let desc = s["description"].as_str().unwrap_or("").to_ascii_lowercase();
+        let id_tokens: Vec<&str> = id.split('-').collect();
+        let mut score: i64 = 0;
+        for term in &terms {
+            let variants: Vec<&str> = std::iter::once(*term)
+                .chain(skill_query_synonyms(term).iter().copied()).collect();
+            for (i, v) in variants.iter().enumerate() {
+                // Exact term beats synonym; id token beats description
+                // substring, so "core" in a long English description no
+                // longer ties with restart-core.
+                let w = if i == 0 { 1 } else { 0 };
+                if id == *v { score += 100 + w * 20; }
+                else if id_tokens.contains(v) { score += 40 + w * 10; }
+                else if id.contains(v) { score += 18 + w * 6; }
+                if name.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|t| t == *v) { score += 12 + w * 4; }
+                if desc.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|t| t == *v) { score += 6 + w * 2; }
+                else if desc.contains(v) { score += 2; }
+            }
+        }
+        if q.trim().len() > 2 && (id.contains(q.trim()) || desc.contains(q.trim())) {
+            score += 30;
+        }
+        let self_skill = id == "restart-core" || id.starts_with("damar-");
+        if self_query && self_skill && score > 0 { score += 60; }
+        if self_query && !self_skill { score -= 25; }
+        if score > 0 { Some((score, id, s)) } else { None }
     }).collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
-    scored.into_iter().take(limit).map(|(_, s)| s).collect()
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    scored.into_iter().take(limit).map(|(_, _, s)| s).collect()
 }
 fn skill_load(id: &str) -> Result<serde_json::Value, String> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
@@ -14402,8 +16149,8 @@ fn agent_tools() -> Vec<serde_json::Value> {
         tool_schema("computer_use_ground", "Ground a UI element by name/automationId/controlType via UI Automation.",
             serde_json::json!({"name": s("element name"), "automationId": s("automation id"),
                 "controlType": s("UIA control type")}), &[]),
-        tool_schema("skill_search", "Search the on-disk skill catalog (SKILL.md folders).",
-            serde_json::json!({"query": s("search words")}), &["query"]),
+        tool_schema("skill_search", "Search the on-disk skill catalog (SKILL.md folders). For Damar self-operation use the organ or card name in Indonesian or English; damar-* operation skills and restart-core rank first. Then skill_load and execute the bound tool.",
+            serde_json::json!({"query": s("search words, e.g. kartu uang, mata dewa, restart core")}), &["query"]),
         tool_schema("web_search", "Open-web research across Google News, Bing, DuckDuckGo, Mojeek, Yahoo, Wikipedia, public APIs and literature. Returns read sources with credibility and real URLs.",
             serde_json::json!({"query": s("search query")}), &["query"]),
         tool_schema("document_read", "Read a workspace document: text, markdown, CSV, JSON, or PDF literal text extraction (bounded).",
@@ -14426,10 +16173,10 @@ fn agent_tools() -> Vec<serde_json::Value> {
             serde_json::json!({"query": s("search words; empty lists all")}), &[]),
         tool_schema("trusted_plugin_execute", "Execute one on-disk plugin (src/plugins or userPlugins) with bounded JSON input.",
             serde_json::json!({"id": s("plugin id"), "input": {"type": "object"}}), &["id"]),
-        tool_schema("organ_open", "Open Damar organ or Control panel: presence, orb, notch, hidden, control, mata-dewa, mata-dewa-settings, council, cybersec, otomasi, projects, finance, evolution, dnoi, skills, capabilities, plugins, mcp, models, providers, pandawa, discussions, memory, norma, cli, runtime, diagnostics, security, settings, activity, tasks, logs.",
+        tool_schema("organ_open", "Open Damar organ, Presence card, or Control panel. Cards: authority, browser, capabilities, dcd, developer, devices, diagnostics, matadewa, memory, missions, models, money, otomasi, presence. Organs: orb, notch, hidden, voice, control, mata-dewa, council, cybersec, projects, finance, evolution, skills, plugins, mcp, providers, pandawa, discussions, norma, cli, runtime, security, settings, activity, tasks, logs. Indonesian aliases accepted (uang, misi, kemampuan, memori, perangkat, suara, keuangan). Only ui_verified true proves it opened.",
             serde_json::json!({"organ": s("organ name"),"view":s("optional exact Control view")}), &["organ"]),
-        tool_schema("organ_status", "Read live state of Damar organs in one call.",
-            serde_json::json!({"organ": s("optional organ name")}), &[]),
+        tool_schema("organ_status", "Read live state of Damar organs in one call. Pass organ (card or organ name, Indonesian alias accepted) for that organ real detail.",
+            serde_json::json!({"organ": s("optional organ or card name, e.g. money, missions, mata-dewa, voice")}), &[]),
         tool_schema("mata_dewa_query", "Use Mata Dewa first for current weather, rain, lightning, air, earthquakes, disasters and location data. Use the actual requested place.",
             serde_json::json!({"kind": s("cuaca | petir | udara | gempa | banjir | cctv | cameras | penerbangan | kapal | kebakaran | satelit | lalu-lintas | tempat | status"),"place":s("city or lat,lon; omit for configured area")}), &["kind"]),
         tool_schema("plan_update", "Read or update the persistent cross-turn work plan. Pass goal and/or steps [{label, state: done|active|pending|stopped}], or clear=true to reset. Empty call returns the current plan.",
@@ -14560,6 +16307,7 @@ fn authority_risk(name: &str, args: &serde_json::Value) -> Option<AuthorityRisk>
     let deletion_scope = matches!(name,
         "workspace_shell" | "workspace_run" | "computer_use_act" |
         "trusted_plugin_execute" | "damar_control" | "damar_ui" | "browser_act" |
+        "skill_execute" |
         "project_memory_add" | "pandawa_delegate");
     if deletion_scope && AUTHORITY_DELETION_PATTERNS.iter()
         .any(|p| authority_contains_phrase(&text, p)) {
@@ -14592,6 +16340,13 @@ fn authority_is_consequential(name: &str, args: &serde_json::Value) -> bool {
         "workspace_write" | "workspace_edit" | "workspace_run" | "workspace_shell"
         | "browser_act" | "trusted_plugin_execute"
         | "project_memory_add" | "pandawa_delegate" => true,
+        // skill_execute is a wrapper: its consequence is the bound tool
+        // it runs, so tanya/read-only cannot be bypassed through a skill.
+        "skill_execute" => {
+            let inner = args["tool"].as_str().unwrap_or("");
+            !inner.is_empty() && inner != "skill_execute"
+                && authority_is_consequential(inner, &args["toolArgs"])
+        }
         "computer_use_act" => cu_fast::dry(args) != Ok(true),
         _ => false,
     }
@@ -15024,11 +16779,29 @@ fn execute_body(name: &str, args: &serde_json::Value, approved: bool,before:&ser
             let verified = ack.as_ref().is_some_and(|a| ui_action_verified(&action, a));
             Ok(serde_json::json!({"ui_action":action,"ui_verified":verified,"ack":ack,"error":if verified { serde_json::Value::Null } else { serde_json::json!("UI_ACK_TIMEOUT_OR_MISMATCH") }}))
         }
-        "organ_status" => Ok(serde_json::json!({
+        "organ_status" => {
+            let organ = arg("organ").to_ascii_lowercase();
+            let detail = if organ.is_empty() { serde_json::Value::Null } else {
+                let canonical = if self_model::inspect_module(&organ).is_some() {
+                    organ.clone()
+                } else {
+                    self_model::organ_alias(&organ.replace('-', " "))
+                };
+                let module = self_model::inspect_module(&canonical)
+                    .unwrap_or(canonical.as_str());
+                match self_model::inspect(module) {
+                    Ok(v) => v,
+                    Err(e) => serde_json::json!({"error": e, "organ": organ}),
+                }
+            };
+            Ok(serde_json::json!({
+            "organ": if organ.is_empty() { serde_json::Value::Null } else { serde_json::json!(organ) },
+            "detail": detail,
             "presence": {"state": notch_state()},
             "mataDewa": mata_status(), "council": pandawa_status(),
             "cybersec": cyber_value()["verdict"], "provider": provider_status_label(),
-            "otomasi": automations_value()["status"]})),
+            "otomasi": automations_value()["status"]}))
+        }
         "damar_find"=>Ok(self_model::find(&arg("query"))),
         "damar_receipt"=>self_model::receipt(&arg("id")),
         "damar_inspect"=>self_model::inspect(&arg("module")),
@@ -15090,6 +16863,8 @@ fn execute_body(name: &str, args: &serde_json::Value, approved: bool,before:&ser
                             "provider": ack_state["provider"],
                             "distanceKm": ack_state["distanceKm"],
                             "fallback_from": ack_state["fallback_from"],
+                            "nearest_camera": ack_state["nearest_camera"],
+                            "selection_reason": ack_state["selection_reason"],
                             "attempts": ack_state["attempts"]});
                         v["video"] = ack_state["video"].clone();
                         v["videoDelta"] = ack_state["videoDelta"].clone();
@@ -15531,12 +17306,27 @@ fn provider_chat_raw(cfg: &ProviderConfig, messages: &[serde_json::Value],
                      tools: Option<&[serde_json::Value]>, timeout_sec: u64)
     -> Result<serde_json::Value, String> {
     if let Some(oauth_id) = &cfg.oauth_id {
-        // Subscription backends speak their own wire shapes; tools are
-        // not forwarded on this path yet, the answer returns in the
-        // OpenAI shape the agent loop already consumes.
-        let answer = oauth_complete(oauth_id, &cfg.model, messages, timeout_sec)?;
-        return Ok(serde_json::json!({"choices": [{"message":
-            {"role": "assistant", "content": answer}}]}));
+        // Subscription backends speak their own wire shapes; the OAuth
+        // layer converts tools, tool_calls, and tool results per
+        // backend and returns the OpenAI message shape the agent loop
+        // already consumes.
+        let mut message = oauth_complete_message(oauth_id, &cfg.model,
+            messages, tools, timeout_sec)?;
+        if let Some(content) = message["content"].as_str().map(str::to_string) {
+            let (clean, removed) = strip_provider_promo(&content);
+            if removed > 0 {
+                record_provider_promo(&cfg.model, removed);
+                message["content"] = if clean.is_empty()
+                    && message["tool_calls"].is_array() {
+                    serde_json::Value::Null
+                } else { serde_json::json!(clean) };
+            }
+        }
+        let finish = if message["tool_calls"].is_array() {
+            "tool_calls"
+        } else { "stop" };
+        return Ok(serde_json::json!({"choices": [{"message": message,
+            "finish_reason": finish}]}));
     }
     let url = format!("{}/chat/completions", cfg.base_url);
     let mut body = serde_json::json!({"model": cfg.model, "messages": messages,
@@ -16026,6 +17816,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
         &format!("Memahami permintaan: {}", text.trim().chars().take(110).collect::<String>()),
         "done", "", None);
     let mut research_context = String::new();
+    let mut research_fallback = None;
     if personal && !native && direct.is_none() && !has_attachment && simbion::continual::research::factual(text){
         emit_step_rich(sink.as_ref(), "route",
             "Pertanyaan ini perlu bukti terkini, mencari dan membaca sumber dulu",
@@ -16035,8 +17826,12 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
         // Ordinary questions, arithmetic, identity and reasoning fall
         // through to the provider below instead of ending here.
         if let Ok(mut answer)=simbion::continual::research::answer_with(text,epoch,&before,sink.clone()){
+            answer["evidence"]["binding"]=before["core_v8"]["perspective_binding_id"].clone();
+            // Do not forward a private or ambiguous query to an external provider.
+            if answer["evidence"]["kind"]=="private_or_ambiguous" {
+                return Ok(answer);
+            }
             if answer["evidence"]["has_sources"]==true && answer["evidence"]["basis"]!="extracts_only" {
-                answer["evidence"]["binding"]=before["core_v8"]["perspective_binding_id"].clone();
                 emit_step_rich(sink.as_ref(), "done",
                     "Sumber terbaca dan cukup, menyusun jawaban dari bukti itu",
                     "done", "", None);
@@ -16050,6 +17845,8 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                     "Sumber terbaca, sekarang menyusun jawaban akhir dari bukti itu",
                     "running", "", None);
             }
+            // Preserve checked excerpts or explicit abstention when the provider fails.
+            research_fallback = Some(answer);
         }
     } else if personal && !native {
         emit_step_rich(sink.as_ref(), "route",
@@ -16065,6 +17862,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
     let offline_allowed=personal && !has_attachment && direct.is_none() && !native;
     if candidates.is_empty(){
         if offline_allowed {
+            if let Some(answer)=research_fallback.take() { return Ok(answer); }
             if let Some(answer)=local_reason::offline(text,epoch)? { return Ok(answer); }
         }
         return Err("PROVIDER_NOT_CONFIGURED".into())
@@ -16153,7 +17951,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
         // jeda/batal owner, dan timeout keselamatan turn.
         let action_task = {
             let low = text.to_ascii_lowercase();
-            ["buka ","buat ","gambar","simpan","klik","pilih","jalankan","kerjakan","perbaiki","tulis","isi ","kirim","unduh","pasang","ubah ","atur ","pindah","drag","ketik","play","putar","pause","tutup ","lanjut","gas","open ","create ","draw","save ","click","run ","fix ","write "]
+            ["buka ","bukain ","tampilkan","tampilin","perlihatkan","liatin","show ","buat ","gambar","simpan","klik","pilih","jalankan","kerjakan","perbaiki","tulis","isi ","kirim","unduh","pasang","ubah ","atur ","pindah","drag","ketik","play","putar","pause","tutup ","lanjut","gas","restart","mulai ulang","status ","open ","create ","draw","save ","click","run ","fix ","write "]
                 .iter().any(|v| low.contains(v))
         };
         let mut nudges = 0usize;
@@ -16235,10 +18033,27 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                     let n = e["name"].as_str().unwrap_or("");
                     let observe_only = matches!(n, "computer_use_observe" | "computer_use_ground"
                         | "damar_inspect" | "damar_find" | "organ_status" | "skill_search"
-                        | "mcp_discover" | "plan_update")
+                        | "skill_load" | "mcp_discover" | "plan_update")
                         || (n == "damar_control" && matches!(e["args"]["action"].as_str(),
                             Some("simbion.health" | "simbion.cap" | "simbion.graph" | "collection.list" | "collection.get")));
-                    !observe_only && e["result"]["ok"] == true
+                    if observe_only || e["result"]["ok"] != true { return false; }
+                    // Opening a card is only done when the renderer ack
+                    // proves it; launch_requested alone is not completion.
+                    if matches!(n, "organ_open" | "damar_ui" | "browser_open")
+                        && e["result"]["result"]["ui_verified"] != true {
+                        return false;
+                    }
+                    if n == "mata_dewa_query"
+                        && (e["args"]["open"] == true || e["args"]["show"] == true)
+                        && e["result"]["result"]["ui_verified"] != true {
+                        return false;
+                    }
+                    // Skill text is not execution.
+                    if n == "skill_execute"
+                        && e["result"]["result"]["executed"] != true {
+                        return false;
+                    }
+                    true
                 });
                 let pending = agent_reasoning::incomplete_steps(&data_dir(), channel);
                 let wants_detail = {
@@ -16252,7 +18067,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                     nudges += 1;
                     round_messages.push(message.clone());
                     round_messages.push(serde_json::json!({"role":"user","content":
-                        "Belum selesai. Jangan ringkasan, jangan ceramah. Lanjutkan eksekusi langkah berikutnya sekarang dengan tool. Satu observasi cukup; bila jalur sebelumnya gagal, pakai jalur alternatif. Berhenti hanya bila tujuan tercapai terbukti, atau benar mustahil sesudah mencoba alternatif, atau butuh keputusan/kredensial/penghapusan owner."}));
+                        "Belum selesai. Jangan ringkasan, jangan ceramah. Lanjutkan eksekusi langkah berikutnya sekarang dengan tool. Perintah tentang Damar sendiri: pakai skill damar-* atau restart-core lewat skill_search, skill_load, lalu skill_execute dengan tool terikat atau tool organ langsung (organ_open, damar_inspect, damar_control); skill_load dan skill_search saja belum mengerjakan apa pun, dan organ hanya selesai bila ui_verified true. Satu observasi cukup; bila jalur sebelumnya gagal, pakai jalur alternatif. Berhenti hanya bila tujuan tercapai terbukti, atau benar mustahil sesudah mencoba alternatif, atau butuh keputusan/kredensial/penghapusan owner."}));
                     continue;
                 }
                 if let Some(a) = &cand {
@@ -16421,7 +18236,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
         }
         let mut local_fallback=false;
         if direct.as_ref().is_some_and(|d| matches!(d["tool"].as_str(),
-            Some("mata_dewa_query" | "organ_open" | "browser_open" | "browser_act"))) && !executed.is_empty() {
+            Some("mata_dewa_query" | "organ_open" | "browser_open" | "browser_act" | "skill_execute"))) && !executed.is_empty() {
             // Aksi organ deterministik dijawab dari bukti ack, bukan
             // karangan model yang bisa berubah jadi ceramah.
             answer=None;
@@ -16457,6 +18272,18 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                             let action=item["args"]["action"].as_str().unwrap_or("aksi");
                             format!("Aksi browser {action} sudah dijalankan di Browser Damar.")
                         }
+                        "skill_execute"=>{
+                            if item["args"]["id"]=="restart-core"
+                                && item["result"]["result"]["executed"]==true {
+                                "Restart Core dijadwalkan lewat skill restart-core. Core mulai ulang begitu giliran ini selesai, Presence kembali sendiri.".to_string()
+                            } else if item["result"]["result"]["executed"]==true {
+                                format!("Skill {} sudah dijalankan lewat tool terikatnya.",
+                                    item["args"]["id"].as_str().unwrap_or("operasi"))
+                            } else {
+                                format!("Skill {} belum terbukti dieksekusi.",
+                                    item["args"]["id"].as_str().unwrap_or("operasi"))
+                            }
+                        }
                         "mata_dewa_query"=>{
                             let place=item["args"]["place"].as_str().unwrap_or("");
                             let cam=&item["result"]["result"]["items"][0];
@@ -16480,7 +18307,10 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                                     .unwrap_or_else(|| cam["name"].as_str().unwrap_or(""));
                                 let fallback_note = match shown["fallback_from"].as_str() {
                                     Some(first) if first != shown_name => format!(
-                                        " Ini kamera fallback terdekat berikutnya karena feed {} stalled.", first),
+                                        " Ini kamera fallback berikutnya karena feed {} belum terverifikasi bergerak.", first),
+                                    _ if shown["selection_reason"].as_str() == Some("bandwidth") => format!(
+                                        " Kamera terdekat {} belum dicoba; yang ini dipilih karena bandwidth siarannya lebih ringan.",
+                                        shown["nearest_camera"].as_str().unwrap_or("")),
                                     _ => String::new(),
                                 };
                                 format!("CCTV {} ditampilkan di Mata Dewa, {} km dari {}, sumber {}. Globe diarahkan ke titik itu, panel kamera dibuka di kanan, dan frame siaran terverifikasi bergerak.{}",
@@ -16588,6 +18418,7 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
     }
     if offline_allowed && executed.is_empty() && (last_error.is_empty() ||
         ["UNREACHABLE","TIMEOUT","CONNECTION","PROVIDER_EMPTY_ANSWER"].iter().any(|k|last_error.contains(k))) {
+        if let Some(answer)=research_fallback.take() { return Ok(answer); }
         if let Some(answer)=local_reason::offline(text,epoch)? {return Ok(answer);}
     }
     Err(if last_error.is_empty() { "PROVIDER_UNREACHABLE".into() } else { last_error })
@@ -17589,28 +19420,53 @@ mod parity_tests {
     #[test]
     fn auth_mutation_needs_bearer() {
         let headers: Vec<(String, String)> = Vec::new();
-        assert!(!http_authorized("POST", "/api/chat", &headers, 29623));
-        assert!(!http_authorized("POST", "/mcp", &headers, 29623));
-        assert!(http_authorized("GET", "/health", &headers, 29623));
+        assert!(!http_authorized("POST", "/api/chat", &headers, 29623, true));
+        assert!(!http_authorized("POST", "/mcp", &headers, 29623, true));
+        assert!(http_authorized("GET", "/health", &headers, 29623, true));
         let (owner, _) = core_tokens();
         let auth = vec![("authorization".to_string(), format!("Bearer {owner}"))];
-        assert!(http_authorized("POST", "/api/chat", &auth, 29623));
-        assert!(http_authorized("POST", "/mcp", &auth, 29623));
+        assert!(http_authorized("POST", "/api/chat", &auth, 29623, true));
+        assert!(http_authorized("POST", "/mcp", &auth, 29623, true));
         let wrong = vec![("authorization".to_string(), "Bearer salah".to_string())];
-        assert!(!http_authorized("POST", "/api/chat", &wrong, 29623));
+        assert!(!http_authorized("POST", "/api/chat", &wrong, 29623, true));
     }
     #[test]
     fn session_recover_needs_origin_and_header() {
         let bare: Vec<(String, String)> = Vec::new();
-        assert!(!http_authorized("POST", "/api/r9/control/session-recover", &bare, 29623));
+        assert!(!http_authorized("POST", "/api/r9/control/session-recover", &bare, 29623, true));
         let good = vec![
             ("origin".to_string(), "http://127.0.0.1:29623".to_string()),
             ("x-damar-control-recover".to_string(), "1".to_string())];
-        assert!(http_authorized("POST", "/api/r9/control/session-recover", &good, 29623));
+        assert!(http_authorized("POST", "/api/r9/control/session-recover", &good, 29623, true));
         let cross = vec![
             ("origin".to_string(), "http://evil.example".to_string()),
             ("x-damar-control-recover".to_string(), "1".to_string())];
-        assert!(!http_authorized("POST", "/api/r9/control/session-recover", &cross, 29623));
+        assert!(!http_authorized("POST", "/api/r9/control/session-recover", &cross, 29623, true));
+    }
+    #[test]
+    fn lan_peer_requires_token_and_never_recovers_session() {
+        let spoofed_recover = vec![
+            ("origin".to_string(), "http://127.0.0.1:29623".to_string()),
+            ("x-damar-control-recover".to_string(), "1".to_string())];
+        assert!(!http_authorized("POST", "/api/r9/control/session-recover", &spoofed_recover, 29623, false));
+        let spoofed_read = vec![
+            ("origin".to_string(), "http://127.0.0.1:29623".to_string())];
+        assert!(!http_authorized("GET", "/api/provider", &spoofed_read, 29623, false));
+        assert!(http_authorized("GET", "/api/provider", &spoofed_read, 29623, true));
+        let same_origin_header = vec![("sec-fetch-site".to_string(), "same-origin".to_string())];
+        assert!(!http_authorized("GET", "/api/provider", &same_origin_header, 29623, false));
+        let (owner, _) = core_tokens();
+        let auth = vec![("authorization".to_string(), format!("Bearer {owner}"))];
+        assert!(http_authorized("GET", "/api/provider", &auth, 29623, false));
+        assert!(http_authorized("POST", "/api/chat", &auth, 29623, false));
+        assert!(http_authorized("GET", "/health", &spoofed_read, 29623, false));
+        assert!(!http_authorized("GET", "/", &spoofed_read, 29623, false));
+        assert!(!http_authorized("GET", "/presence/", &spoofed_read, 29623, false));
+        assert!(!http_authorized("GET", "/control/", &spoofed_read, 29623, false));
+        assert!(http_authorized("GET", "/", &spoofed_read, 29623, true));
+        assert!(http_authorized("GET", "/presence/", &spoofed_read, 29623, true));
+        assert!(!http_authorized("GET", "/api/oauth/callback", &same_origin_header, 29623, false));
+        assert!(http_authorized("GET", "/api/oauth/callback", &same_origin_header, 29623, true));
     }
     #[test]
     fn tool_schemas_cover_electron_set() {
@@ -17900,6 +19756,45 @@ mod parity_tests {
         let none = mcp_discover("zzzz-tidak-ada-xyz");
         assert!(none["tools"].as_array().is_some_and(|a| a.is_empty()));
         assert!(none["harnesses"].as_array().is_some_and(|a| a.is_empty()));
+    }
+
+    #[test]
+    fn skill_search_ranks_self_operation_first() {
+        // Operasi diri: skill damar-*/restart-core harus menang atas
+        // skill umum yang hanya berbagi kata core/data/browser.
+        for (query, want) in [
+            ("restart core", "restart-core"),
+            ("kartu uang", "damar-kartu-money"),
+            ("mata dewa", "damar-mata-dewa"),
+            ("kartu kemampuan", "damar-kartu-capabilities"),
+            ("uang", "damar-finance"),
+        ] {
+            let hits = skill_search(query, 5);
+            assert!(!hits.is_empty(), "{query}");
+            assert_eq!(hits[0]["id"], want,
+                "{query} -> {:?}", hits.iter().map(|h| h["id"].clone()).collect::<Vec<_>>());
+            let tools = hits[0]["tools"].as_array().unwrap();
+            assert!(tools.iter().any(|t| t == "organ_open"
+                || t == "workspace_shell"), "{query} binding {tools:?}");
+        }
+        // Query umum tidak dibajak skill operasi diri.
+        let hits = skill_search("consultant", 5);
+        assert!(hits[0]["id"].as_str().unwrap().contains("consultant"));
+    }
+
+    #[test]
+    fn skill_execute_gate_inherits_inner_tool() {
+        let shell = serde_json::json!({"id":"restart-core","tool":"workspace_shell",
+            "toolArgs":{"command":"Start-Process helper"}});
+        assert_eq!(authority_gate_decision("tanya", "skill_execute", &shell),
+            AuthorityGateDecision::Ask);
+        assert_eq!(authority_gate_decision("read-only", "skill_execute", &shell),
+            AuthorityGateDecision::Deny);
+        assert_eq!(authority_gate_decision("nonaktif", "skill_execute", &shell),
+            AuthorityGateDecision::AllowApproved);
+        let plan_only = serde_json::json!({"id":"damar-kartu-money"});
+        assert_eq!(authority_gate_decision("tanya", "skill_execute", &plan_only),
+            AuthorityGateDecision::Allow);
     }
 
     #[test]

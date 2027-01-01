@@ -1,0 +1,7 @@
+running 1 test
+test simbion::continual::continuity::tests::validation::strategy_benchmark has been running for over 60 seconds
+{"cold":[14,86,0,219],"columns":["all12","abstained","any_wrong","correct_cells"],"donor":[83,17,0,1152],"seed":20133390,"transfer":[73,27,0,938],"unique_chains":100}
+{"answered":[934,1163],"correct_cells":[934,1163],"expanded":[17,2,0],"frozen_to_adaptive":[[67,1,0],[21,11,0],[0,0,0]],"seed":20133390}
+test simbion::continual::continuity::tests::validation::strategy_benchmark ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 492 filtered out; finished in 61.96s

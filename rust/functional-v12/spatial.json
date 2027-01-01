@@ -1,0 +1,42 @@
+{
+  "scope": "synthetic_only",
+  "seed": 120314,
+  "groups": {
+    "translation": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "route": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "scale": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "vector": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "nearest_edges": {
+      "first": 20,
+      "top3": 20,
+      "cases": 20
+    },
+    "frame": {
+      "first": 19,
+      "top3": 20,
+      "cases": 20
+    },
+    "conditional_join": {
+      "first": 11,
+      "top3": 20,
+      "cases": 20
+    }
+  },
+  "sha256": "293c718d5820df407d9a947e28569234fd7847f006f7140d4d184616396ab541"
+}

@@ -2,6 +2,7 @@
 //! a file, never proof of who changed it or whether the contents are true.
 use super::*;
 mod repair;
+mod synthesis;
 use std::collections::{BTreeMap, BTreeSet};
 
 const SQL: &str = "CREATE TABLE IF NOT EXISTS cognitive_events(
@@ -226,7 +227,7 @@ pub(super) fn record(
             (0, 0, old)
         };
         let blocked = if missed > 0 {
-            trial = repair::Trial::default();
+            trial = trial.after_miss(&key, r, &fingerprint(&subject, &json!(turn)));
             now.saturating_add(MAX_AGE)
         } else {
             if !write
@@ -236,7 +237,13 @@ pub(super) fn record(
                         .as_array()
                         .is_none_or(Vec::is_empty))
             {
-                trial.advance(&key, r, &fingerprint(&subject, &json!(turn)));
+                let hints = if blocked > now {
+                    BTreeSet::new()
+                } else {
+                    synthesis::library(state, &key)
+                };
+                let diversify = blocked <= now && repair::prefer_diversity(state, &key);
+                trial.observe(&key, r, &fingerprint(&subject, &json!(turn)), hints, diversify);
             }
             blocked
         };
@@ -288,6 +295,18 @@ pub(super) fn read(db: &Connection, now: u64) -> Fallible<Value> {
                     "priority":if until>now{100}else{open},"dispatch":false}));
             }
             if let Some(status) = trial.status() {
+                // Forecasts in shadow mode are pending even before DNOI
+                // has a visible suggestion. Only an ordinary later read
+                // can settle the forecast. Scheduling never dispatches tools.
+                if let Some(row) = status["probe_row"].as_u64().filter(|_| until <= now) {
+                    agenda.push(json!({"artifact":id,"row":row,"priority":17,
+                        "objective":"distinguish_programs","dispatch":false}));
+                }
+                let shadow = status["pending"].as_u64().unwrap_or(0) as usize;
+                if shadow > 0 && status["ready"] != true && open == 0 && until <= now {
+                    agenda.push(json!({"artifact":id,"pending":shadow,"priority":shadow,
+                        "objective":"validate_discovery","dispatch":false}));
+                }
                 repairs[&id] = status;
             }
             if until > now {
@@ -350,7 +369,8 @@ pub(super) fn integrate(m: &mut Value, model: &Value, goal: &str, slots: &mut Ve
     }
     let blocked = x["blocked"].as_array().map_or(0, Vec::len);
     let pending = x["waiting"].as_u64().unwrap_or(0);
-    let active = blocked > 0 || pending > 0;
+    let active =
+        blocked > 0 || pending > 0 || x["agenda"].as_array().is_some_and(|a| !a.is_empty());
     let relevant = cognition::matches_goal(goal, "files")
         || goal
             .split(|c: char| !c.is_alphanumeric())
@@ -835,6 +855,10 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    mod validation {
+        include!("continuity/validation.rs");
     }
 
     #[test]

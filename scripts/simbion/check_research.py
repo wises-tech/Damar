@@ -19,10 +19,11 @@ fn main() {
 
 def check(root):
     exe = root / "research.exe"
+    debug = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug"
     subprocess.run(
         ["rustc", "+stable-x86_64-pc-windows-msvc", "--edition", "2021",
-         "--extern", "damar_core=target/debug/libdamar_core.rlib",
-         "-L", "dependency=target/debug/deps", "-o", exe, "-"],
+         "--extern", f"damar_core={debug / 'libdamar_core.rlib'}",
+         "-L", f"dependency={debug / 'deps'}", "-o", exe, "-"],
         input=DRIVER.encode(), cwd=RUST, check=True,
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith("DAMAR_")}

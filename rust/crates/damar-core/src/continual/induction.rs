@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 type Grid = Vec<Vec<u8>>;
 #[path = "induction_edits.rs"]
 mod edits;
+#[path = "induction_lattice.rs"]
+mod placement;
 #[path = "induction_structural.rs"]
 mod structural_search;
 #[path = "induction_synthesis.rs"]
@@ -1337,6 +1339,7 @@ fn replay(name: &str, xs: &[Grid], ys: &[Grid], test: &Grid) -> Option<Grid> {
         "palette_tree" => palette_tree(xs, ys, test),
         "augmented" => augmented(xs, ys, test),
         "relation_tree" => tree(xs, ys, test).map(|v| v.0),
+        "relative_placement" => placement::infer(xs, ys, test),
         "spatial_rule" => spatial(xs, ys, test).map(|v| v.0),
         _ => None,
     }
@@ -2191,7 +2194,7 @@ pub(crate) fn solve(task: &Value, depth: usize) -> Option<Value> {
                 choices.push(json!({"grid":pred,"program":[name],"origin":"inferred"}))
             }
         }
-        for name in ["patches", "palette_tree", "augmented"] {
+        for name in ["relative_placement", "patches", "palette_tree", "augmented"] {
             evaluated += 1;
             if let Some(pred) = replay(name, &xs, &ys, &test) {
                 fits += 1;
@@ -2234,7 +2237,7 @@ pub(crate) fn solve(task: &Value, depth: usize) -> Option<Value> {
                 let name = choice["program"][0].as_str().unwrap_or_default();
                 if !matches!(
                     name,
-                    "patches" | "palette_tree" | "augmented" | "relation_tree" | "spatial_rule"
+                    "relative_placement" | "patches" | "palette_tree" | "augmented" | "relation_tree" | "spatial_rule"
                 ) {
                     continue;
                 }
