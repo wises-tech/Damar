@@ -23,7 +23,8 @@ function createOfflineProvider({ id, model, models = [model] }) {
       const promptChars = messages.reduce((n, m) => n + String(m?.content ?? '').length, 0);
       const responseId = `${id}-${++seq}`;
       const turnId = /^turn-[a-f0-9-]{36}$/.test(req.headers['x-damar-turn'] || '') ? req.headers['x-damar-turn'] : null;
-      const entry = { responseId, turnId, provider: id, model: body.model || model, promptTokens: null, completionTokens: null, usageReported: false, status: 'PENDING', tools: Array.isArray(body.tools) ? body.tools.length : 0, lastUser: last.slice(-4000) };
+      const subagentRunId = /^run_[a-f0-9]{32}$/.test(req.headers['x-damar-run'] || '') ? req.headers['x-damar-run'] : null;
+      const entry = { responseId, turnId, subagentRunId, provider: id, model: body.model || model, promptTokens: null, completionTokens: null, usageReported: false, status: 'PENDING', tools: Array.isArray(body.tools) ? body.tools.length : 0, lastUser: last.slice(-4000) };
       ledger.push(entry);
       const slow = /\[fixture:slow:(\d{1,6})\]/.exec(last);
       let closed = false; res.on('close', () => { closed = true; if (entry.status === 'PENDING') entry.status = 'CLIENT_ABORTED'; });

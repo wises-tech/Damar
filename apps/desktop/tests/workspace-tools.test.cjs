@@ -37,10 +37,13 @@ test('only allowlisted commands run, and file arguments must stay inside the wor
   assert.equal(allowCommand(root, 'python', ['app.py'], exes).exe, exes.python);
   assert.equal(allowCommand(root, 'node', ['--check', 'app.js'], exes).exe, exes.node);
   assert.equal(allowCommand(root, 'node', ['--test'], exes).exe, exes.node);
-  for (const [cmd, args] of [['python', ['-c', 'print(1)']], ['python', ['-m', 'pip', 'install', 'x']], ['python', ['../x.py']], ['node', ['-e', '1']],
+  // Inline snippets are accepted only as sandbox input. Check validation and denial separately.
+  for (const [cmd, args] of [['python', ['-c', 'print(1)']], ['node', ['-e', '1']]])
+    assert.equal(allowCommand(root, cmd, args, exes).exe, exes[cmd]);
+  for (const [cmd, args] of [['python', ['-c', '']], ['python', ['-m', 'pip', 'install', 'x']], ['python', ['../x.py']], ['node', ['-e', '']],
     ['node', ['--check', '../x.js']], ['powershell', ['-c', 'dir']], ['cmd', ['/c', 'dir']], ['python', ['app.py\nrm']], ['python', 'app.py']])
     assert.throws(() => allowCommand(root, cmd, args, exes), /COMMAND_NOT_ALLOWED|OUTSIDE_WORKSPACE|NOT_FOUND/, `${cmd} ${args}`);
-  assert.throws(() => allowCommand(root, 'python', ['-m', 'unittest'], { node: exes.node }), /COMMAND_NOT_ALLOWED/);
+  assert.throws(() => allowCommand(root, 'python', ['-m', 'unittest'], { node: exes.node }), /PYTHON_UNAVAILABLE/);
 });
 
 test('lineDiff reports exact added/removed lines with line numbers', () => {
@@ -54,6 +57,7 @@ function harness(answer, settings = null, existingGrant = false) {
   const root = scratch(), calls = [];
   const authority = {
     granted: existingGrant,
+    recordAudit: a => calls.push(['audit', a.tool, a.outcome]),
     evaluate: async () => ({ allowed: authority.granted }),
     grant: async g => { calls.push(['grant', g.op, g.mode]); authority.granted = true; },
     execute: async ({ driver, verify, parameters }) => { calls.push(['execute']); const r = await driver({ parameters }); const v = await verify(parameters, r); return { outcome: v.checks.every(c => c.passed) ? 'EXECUTED_VERIFIED' : 'UNVERIFIED' }; },
@@ -72,7 +76,7 @@ function harness(answer, settings = null, existingGrant = false) {
   return { root, calls, events, byName, exec };
 }
 
-test('workspace_write: Deny writes nothing; Allow once grants, executes and consumes', async () => {
+test('workspace_write: Deny writes nothing; Allow once executes and verifies the write', async () => {
   const d = harness('deny');
   const r1 = JSON.parse(await d.byName.workspace_write.execute({ path: 'a.py', content: 'print(1)\n' }, d.exec));
   assert.equal(r1.error, 'DENIED_BY_OWNER'); assert.equal(fs.existsSync(path.join(d.root, 'a.py')), false);
@@ -80,7 +84,7 @@ test('workspace_write: Deny writes nothing; Allow once grants, executes and cons
   const o = harness('once');
   const r2 = JSON.parse(await o.byName.workspace_write.execute({ path: 'a.py', content: 'print(1)\n' }, o.exec));
   assert.equal(r2.ok, true); assert.equal(fs.readFileSync(path.join(o.root, 'a.py'), 'utf8'), 'print(1)\n');
-  assert.deepEqual(o.calls, [['card', 'workspace_write'], ['grant', 'write', 'once'], ['execute'], ['consume']]);
+  assert.deepEqual(o.calls, [['card', 'workspace_write'], ['audit', 'workspace_write', 'EXECUTED_VERIFIED']]);
   assert.equal(o.events.find(e => e.type === 'diff').badge, 'CREATE');
 });
 test('read-only profile fences a previously granted write and extra roots require explicit authorization', async () => {
@@ -99,7 +103,7 @@ test('protected and escaping paths are refused before any permission card', asyn
     const r = JSON.parse(await h.byName.workspace_write.execute({ path: p, content: 'x' }, h.exec));
     assert.equal(r.ok, false); assert.match(r.error, /PROTECTED_PATH|OUTSIDE_WORKSPACE/);
   }
-  const run = JSON.parse(await h.byName.workspace_run.execute({ command: 'node', args: ['-e', 'require("fs").writeFileSync("pwn","")'] }, h.exec));
+  const run = JSON.parse(await h.byName.workspace_run.execute({ command: 'cmd', args: ['-e', 'require("fs").writeFileSync("pwn","")'] }, h.exec));
   assert.equal(run.ok, false); assert.match(run.error, /COMMAND_NOT_ALLOWED/);
   assert.deepEqual(h.calls, []);
 });
@@ -108,4 +112,11 @@ test('tools refuse to run without an active turn', async () => {
   class AITool { constructor(spec) { Object.assign(this, spec); } }
   const tools = createWorkspaceTools({ AITool, authority: {}, broker: { context: () => null }, protectedRoots: [], exes: {}, childEnv: {} });
   for (const t of tools) assert.match(JSON.parse(await t.execute({ path: '.' }, { ingress: { sessionId: 'cli-y' } })).error, /NO_ACTIVE_TURN/);
+});
+
+test('a denied inline sandbox command never invokes the driver', async () => {
+  const h = harness('deny');
+  const result = JSON.parse(await h.byName.workspace_run.execute({ command: 'node', args: ['-e', 'console.log(1)'] }, h.exec));
+  assert.equal(result.error, 'DENIED_BY_OWNER');
+  assert.deepEqual(h.calls, [['card', 'workspace_run']]);
 });

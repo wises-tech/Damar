@@ -530,6 +530,7 @@
     presence: '/api/r9/presence/settings', cliSettings: '/api/r9/cli/settings', discussions: '/api/r9/pandawa/discussions', councilProjects: '/api/r9/pandawa/projects', councilProposals: '/api/r9/pandawa/proposals', agents: '/api/v1/console/agents', safety: '/api/v1/console/safety', memoryStats: '/api/v1/console/memory/stats', context: '/api/v1/console/context', activityFeed: '/api/r9/activity?approvals=1'
   };
   var UNAVAILABLE = {
+    evolution: { title: 'Evolusi', kicker: 'DAMAR CORE', why: 'Tampilan evolusi belum termuat. Muat ulang halaman untuk mencoba lagi.' },
     matadewa: { title: 'Mata Dewa', kicker: 'DAMAR INTELLIGENCE • SYSTEM OBSERVABILITY', why: 'Tampilan Mata Dewa belum termuat. Data Mata Dewa disajikan Core lewat tampilannya sendiri; muat ulang halaman ini.' },
     cyber: { title: 'Damar Cyber', kicker: 'DAMAR INTELLIGENCE • SECURITY POSTURE', why: 'Mesin deteksi siber Damar (DCD) ada di Core, tetapi data posturnya belum terhubung ke Control. Saat ini tidak ada data insiden yang mengalir ke halaman ini.' },
     automations: { title: 'Otomasi', kicker: 'WORKSPACE • SCHEDULED WORK', why: 'Core belum memiliki rute otomasi untuk Control. Penjadwalan yang berjalan saat ini hanya brief harian di layanan daemon, dan belum terhubung ke halaman ini.' },

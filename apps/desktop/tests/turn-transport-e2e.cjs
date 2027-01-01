@@ -7,20 +7,21 @@
 // no duplicate receipt ids, no second permission card, nothing re-run.
 // Usage: node tests/turn-transport-e2e.cjs <out.jsonl>
 const fs = require('node:fs'), path = require('node:path'), net = require('node:net'), assert = require('node:assert/strict'), { spawn } = require('node:child_process');
+const root = path.resolve(__dirname, '..'), out = process.argv[2];
+const { base, env, dir, port } = require('./isolated-core.cjs')();
+process.env.DAMAR_CORE_URL = base;
 const { ServiceClient } = require('../src/cli/service.cjs');
-const root = path.resolve(__dirname, '..'), out = process.argv[2], base = 'http://127.0.0.1:29623';
 // Optional case filter (comma-separated names) for focused runs, e.g. the safety mutation of the heartbeat.
 const ONLY = process.argv[3] ? process.argv[3].split(',') : null, want = name => !ONLY || ONLY.includes(name);
 const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
-const dir = `D:/Damar/R9_WORK/r7r3-scratch/claude-transport-${stamp}`, ws = `D:/Damar/R9_WORK/r7r3-scratch/claude-transport-ws-${stamp}`;
+const ws = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'damar-workspace-'));
 const rows = []; const record = (step, data) => { const r = { t: new Date().toISOString(), step, ...data }; rows.push(r); console.log(JSON.stringify(r)); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function launch(resume) {
-  const env = { ...process.env, DAMAR_CORE_TEST_FIXTURES: '1' }; delete env.DAMAR_TOKEN; delete env.NODE_OPTIONS;
   const c = spawn(path.join(root, 'inherited-v53/node.exe'), [path.join(root, 'src/core-host/core-host.cjs'), dir, ...(resume ? ['--resume'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  let so = ''; c.stdout.on('data', d => so += d);
-  const ready = new Promise((res, rej) => { const t = setTimeout(() => rej(Error('READY_TIMEOUT')), 120000); c.stdout.on('data', () => { if (so.includes('{"status":"READY"')) { clearTimeout(t); res(); } }); c.on('exit', code => rej(Error('EXIT_' + code))); });
+  let so = '', se = ''; c.stderr.on('data', d => { se = (se + d).slice(-1024); }); c.stdout.on('data', d => so += d);
+  const ready = new Promise((res, rej) => { const t = setTimeout(() => rej(Error('READY_TIMEOUT')), 120000); c.stdout.on('data', () => { if (so.includes('{"status":"READY"')) { clearTimeout(t); res(); } }); c.on('exit', code => { clearTimeout(t); rej(Error('EXIT_' + code + ' ' + (se.match(/Error: [A-Z_]+/)?.[0] || ''))); }); });
   const exited = new Promise(r => c.on('exit', r));
   return { ready, stop: () => { if (c.connected) c.send({ type: 'R7R3_STOP' }); return exited; } };
 }
@@ -30,13 +31,13 @@ function launch(resume) {
 let relayMode = { kind: 'pass' }, relayEventConns = 0;
 const relay = net.createServer(client => {
   if (relayMode.kind === 'outage' && relayMode.until && Date.now() < relayMode.until && relayEventConns >= 1) { client.destroy(); return; }
-  const upstream = net.connect(29623, '127.0.0.1'); let isEvents = false, cut = false, requestIndex = 0;
+  const upstream = net.connect(port, '127.0.0.1'); let isEvents = false, cut = false, requestIndex = 0;
   // A transparent network path: the request reaches Core with Core's own Host header (Core refuses any other host).
   client.on('data', d => {
     let text = String(d);
     // Counted per request (keep-alive sockets carry several requests).
     if (/GET \/api\/r9\/turns\/turn-[a-f0-9-]{36}\/events/.test(text)) { isEvents = true; requestIndex = ++relayEventConns; }
-    if (/\r\nhost: 127\.0\.0\.1:\d+\r\n/i.test(text)) { text = text.replace(/\r\nhost: 127\.0\.0\.1:\d+\r\n/i, '\r\nhost: 127.0.0.1:29623\r\n'); d = Buffer.from(text, 'latin1'); }
+    if (/\r\nhost: 127\.0\.0\.1:\d+\r\n/i.test(text)) { text = text.replace(/\r\nhost: 127\.0\.0\.1:\d+\r\n/i, '\r\nhost: 127.0.0.1:' + port + '\r\n'); d = Buffer.from(text, 'latin1'); }
     upstream.write(d);
   });
   upstream.on('data', d => {
@@ -68,7 +69,7 @@ const relay = net.createServer(client => {
     assert.equal(s.status, 201); cliSession = s.body.data.sessionId;
     // The CLI's own client; its event streams go through the relay, everything else straight to Core.
     client = new ServiceClient({ sessionDirectory: dir, intentDirectory: path.join(dir, 'cli-intents'),
-      transport: (url, opts) => fetch(/\/events\?from=/.test(String(url)) ? String(url).replace('127.0.0.1:29623', '127.0.0.1:' + relayPort) : url, opts) });
+      transport: (url, opts) => fetch(/\/events\?from=/.test(String(url)) ? String(url).replace('127.0.0.1:' + port, '127.0.0.1:' + relayPort) : url, opts) });
     // Lease heartbeat for the current session, as the CLI does every 5 s (a turn stops when its CLI loses the lease).
     beat = setInterval(() => call('POST', `/api/r9/sessions/${cliSession}/events`, 'requester', { client: owner, events: [] }).catch(() => {}), 4000);
     const receipts = () => { try { return fs.readFileSync(path.join(dir, 'usage-receipts.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch { return []; } };
@@ -114,8 +115,11 @@ const relay = net.createServer(client => {
     r = await follow('completed-during-outage', 'Explain this project [fixture:slow:1500]', { mode: { kind: 'outage', ms: 10000 } });
     r && ok(r, { completed: r.final?.status === 'COMPLETED', sound: sound(r), reconnected: r.reconnects.length >= 2, receiptsEqualCalls: r.receipts === r.final?.modelCalls });
     // 6. Permission card across a dropped connection: shown once, answered once, never shown again after the resume.
+    // Default autonomy is 'mandat' (ordinary writes run without a card), so this case explicitly uses 'tanya'.
+    await call('POST', '/api/r9/settings', 'owner', { action: 'update', cliSession, client: owner, values: { autonomy: 'tanya' } });
     r = await follow('permission-across-drop', 'Create a python script hello.py', { mode: { kind: 'cut' }, answers: ['deny'] });
     r && ok(r, { ended: !!r.final, sound: sound(r), oneCard: r.permissionCards === 1, reconnected: r.relayEventConnections >= 2 });
+    await call('POST', '/api/r9/settings', 'owner', { action: 'update', cliSession, client: owner, values: { autonomy: 'mandat' } });
     // 7. Cancellation while the stream is down: Core ends the turn CANCELLED; the resumed stream delivers that once.
     r = await follow('cancel-during-reconnect', 'Explain this project [fixture:slow:6000]', { mode: { kind: 'outage', ms: 4000 },
       beforeFollow: async id => { setTimeout(() => call('POST', `/api/r9/turns/${id}/cancel`, 'owner', {}), 1500); } });

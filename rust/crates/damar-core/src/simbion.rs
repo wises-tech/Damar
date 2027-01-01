@@ -34,11 +34,14 @@ mod honeypot;
 mod hostgraph;
 mod instinct;
 mod intent;
+mod knowledge;
 pub(super) mod host;
 mod meme;
 mod pack;
 mod proc;
 mod redteam;
+mod robotics;
+mod sandbox;
 mod remote;
 mod rhythm;
 mod sense;
@@ -123,6 +126,9 @@ pub(crate) fn action_observational(a: &Value) -> bool {
         "simbion.skill" => op == "list",
         "simbion.twin" => matches!(op, "status" | "list" | "diff" | "replay" | "drift"),
         "simbion.companion" => op == "status",
+        "simbion.memory" => matches!(op, "status" | "query" | "search" | "dreams" | "list"),
+        "simbion.robotics" => op == "status",
+        "simbion.sandbox" => op == "status",
         "simbion.instinct" => op != "reset",
         "simbion.undo" => op == "list",
         "simbion.redteam" => matches!(op, "status" | "report" | "list" | "checks"),
@@ -369,6 +375,71 @@ pub(crate) fn presence_drift() -> Option<Value> {
     twin::presence_drift()
 }
 
+pub(crate) fn history_answer(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    if !(lower.starts_with("riwayat ") || lower.starts_with("apa yang terjadi ")
+        || lower.starts_with("minggu lalu di folder ")) { return None; }
+    knowledge::parse_folder(text)?;
+    let v = knowledge::control(&json!({"op":"query","text":text})).ok()?;
+    Some(firewall(v["answer"].as_str()?).0)
+}
+
+/// Mandatory prompt firewall for external text before it reaches the planner.
+pub(crate) fn firewall(text: &str) -> (String, Value) {
+    taint::firewall(text)
+}
+
+/// MCP-facing `simbion.*` tool descriptors. External MCP clients can call
+/// any of these names directly; they route to `damar_control` with the same
+/// authority and observational/mutation split as chat.
+pub(crate) fn mcp_tools() -> Vec<Value> {
+    let entries: [(&str, &str); 26] = [
+        ("simbion.health", "Self-check of every Simbion host organ"),
+        ("simbion.cap", "List Simbion capabilities"),
+        ("simbion.graph", "Query the durable HostGraph"),
+        ("simbion.attach", "Autostart/attach status"),
+        ("simbion.av", "Host protection (AV exclusion) status"),
+        ("simbion.sense", "Host sensing (screen, keys) status and controls"),
+        ("simbion.proc", "Grounded procedure list/record/replay"),
+        ("simbion.taint", "Prompt firewall scan/sanitize/firewall/status"),
+        ("simbion.remote", "Remote host fleet and A2A JSON-RPC"),
+        ("simbion.browser", "Local browser CDP control"),
+        ("simbion.meme", "Durable outbound payloads"),
+        ("simbion.wire", "Installed app wiring status"),
+        ("simbion.intent", "Intent compiler (compile/run)"),
+        ("simbion.pack", "Procedure packages (.simbionpack)"),
+        ("simbion.skill", "Compile grounded procedures to local skills"),
+        ("simbion.twin", "Digital twin snapshot/diff/replay/restart/drift"),
+        ("simbion.instinct", "Anomaly baseline score/reset"),
+        ("simbion.undo", "File version list/restore"),
+        ("simbion.redteam", "Self-red-team run/report/list/checks"),
+        ("simbion.honeypot", "Honeypot listener status/events/start/stop"),
+        ("simbion.companion", "Phone companion HTTP presence surface"),
+        ("simbion.memory", "Personal knowledge graph query/dream/events"),
+        ("simbion.robotics", "MQTT 3.1.1 robotics/IoT bridge"),
+        ("simbion.sandbox", "Zero-trust AppContainer sandbox status/ensure/run"),
+        ("simbion.act", "Grounded host action (grant + receipt + rate gate)"),
+        ("simbion.mode", "Session mode status/configuration"),
+    ];
+    entries
+        .iter()
+        .map(|(name, desc)| {
+            json!({
+                "name": name,
+                "description": desc,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "op": {"type": "string"},
+                        "action": {"type": "string"},
+                    }
+                }
+            })
+        })
+        .collect()
+}
+
 /// `simbion.health`: one read-only view of every host organ.
 pub(crate) fn self_check() -> Value {
     let session = state().ok();
@@ -380,7 +451,7 @@ pub(crate) fn self_check() -> Value {
         "attach": attach::status(),
         "workers": workers::list(),
         "sense": sense::status_value(),
-        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health","intent","pack","skill","twin","instinct","undo","redteam","honeypot","companion"],
+        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health","intent","pack","skill","twin","instinct","undo","redteam","honeypot","companion","memory","robotics","firewall","sandbox","offline"],
     })
 }
 
@@ -635,6 +706,9 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         "simbion.redteam" => return redteam::control(a),
         "simbion.honeypot" => return honeypot::control(a),
         "simbion.companion" => return crate::companion::control(a),
+        "simbion.memory" => return knowledge::control(a),
+        "simbion.robotics" => return robotics::control(a),
+        "simbion.sandbox" => return sandbox::control(a),
         "simbion.health" => return Ok(self_check()),
         _ => {}
     }

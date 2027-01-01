@@ -5,13 +5,10 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), assert = require('node:assert/strict'), { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const out = process.argv[2];
-const base = 'http://127.0.0.1:29623';
-const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
-const dir = `D:/Damar/R9_WORK/r7r3-scratch/claude-pandawa-${stamp}`;
+const { base, dir, env } = require('./isolated-core.cjs')();
 const rows = [], launched = [];
 const record = (step, data) => { const r = { t: new Date().toISOString(), step, ...data }; rows.push(r); console.log(JSON.stringify(r)); };
 function launch(resume) {
-  const env = { ...process.env, DAMAR_CORE_TEST_FIXTURES: '1' }; delete env.DAMAR_TOKEN; delete env.NODE_OPTIONS;
   const c = spawn(path.join(root, 'inherited-v53/node.exe'), [path.join(root, 'src/core-host/core-host.cjs'), dir, ...(resume ? ['--resume'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   launched.push(c); let so = '', se = '';
   c.stdout.on('data', d => so += d); c.stderr.on('data', d => se += d);
@@ -86,7 +83,8 @@ const usage = async s => (await call('GET', '/api/r9/usage?cliSession=' + s, { w
 
   const slow = (await call('POST', '/api/r9/pandawa/runs', { body: { requestId: rid(), cliSession: Y, worker: 'janaka', task: '[fixture:slow:1500] Synthetic long task' } })).body.data;
   // Up to 3 runs execute in parallel: two more slow runs fill the pool so the next one really waits in the queue.
-  for (const w of ['nakula', 'sadewa']) await call('POST', '/api/r9/pandawa/runs', { body: { requestId: rid(), cliSession: Y, worker: w, task: '[fixture:slow:1500] Synthetic long task ' + w } });
+  const parallel = [];
+  for (const w of ['nakula', 'sadewa']) parallel.push((await call('POST', '/api/r9/pandawa/runs', { body: { requestId: rid(), cliSession: Y, worker: w, task: '[fixture:slow:1500] Synthetic long task ' + w } })).body.data.runId);
   const queued = (await call('POST', '/api/r9/pandawa/runs', { body: { requestId: rid(), cliSession: Y, worker: 'puntadewa', task: 'Synthetic queued task' } })).body.data;
   await waitRun(slow.runId, r => r.state === 'RUNNING');
   const cq = await call('POST', `/api/r9/pandawa/runs/${queued.runId}/cancel`, { body: {} });
@@ -98,8 +96,11 @@ const usage = async s => (await call('GET', '/api/r9/usage?cliSession=' + s, { w
   assert.equal((await call('POST', `/api/r9/pandawa/runs/${slow.runId}/cancel`, { body: {} })).status, 409);
   record('cancellation', { queued: rq.state, queuedReason: rq.reason, running: rs.state, runningCancelRequested: rs.cancelRequested, terminalCancel: 409 });
 
+  for (const id of parallel) assert.equal((await waitRun(id)).state, 'COMPLETED');
   const canon = (await usage(X)).canonicalUsageToday;
   const all = fs.readFileSync(path.join(dir, 'usage-receipts.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(all.some(r => r.status === 'NO_USAGE_PENDING'), false);
+  for (const id of parallel) assert.equal(all.filter(r => r.runId === id && r.status === 'CONFIRMED').length, 1);
   const conf = all.filter(r => r.status === 'CONFIRMED');
   const custom = canon?.custom || canon?.providers?.custom || Object.values(canon?.providers || canon || {})[0];
   const sumIn = conf.reduce((n, r) => n + r.inputTokens, 0), sumOut = conf.reduce((n, r) => n + r.outputTokens, 0);

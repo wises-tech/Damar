@@ -1,0 +1,30 @@
+ls = open(r"C:\Workspace\Damar\rust\crates\damar-core\src\lib.rs", encoding="utf-8", errors="replace").read().splitlines()
+needles = [
+    "fn shell_refused",
+    "fn authority_action_text",
+    "fn authority_risk(",
+    "fn authority_name_is_high_consequence",
+    "fn authority_is_consequential",
+    "fn authority_gate_decision",
+    "fn authority_approval_detail",
+    "let gate_decision =",
+    'turn_event(t, "permission"',
+    "fn execute_tool_approved",
+    "if !approved",
+    "fn mcp_tools",
+    "fn mcp_body",
+    'execute_tool(&name, &args)',
+    "fn automation_run",
+    "Otomasi/run\" => Some(automation_run",
+    "fn approval_history()",
+    "fn approval_history_snapshot",
+    "fn request_permission",
+    "fn decide_permission_inner",
+    "if history.len() > 100",
+    "fn logs_value",
+    '"approvals": []',
+    "fn emit_turn_event",
+    "fn session_approvals",
+]
+for needle in needles:
+    print(needle, "->", [(i + 1, l.strip()[:130]) for i, l in enumerate(ls) if needle in l][:4])

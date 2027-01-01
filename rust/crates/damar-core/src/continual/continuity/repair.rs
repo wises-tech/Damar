@@ -32,7 +32,9 @@ impl Batch {
     }
 }
 
+#[derive(Clone)]
 struct Table {
+    product: Option<(usize, usize)>,
     names: Vec<String>,
     target: String,
     examples: Vec<(Vec<i128>, i128)>,
@@ -89,6 +91,7 @@ impl Table {
             return None;
         }
         Some(Self {
+            product: None,
             names,
             target: target.into(),
             examples,
@@ -97,8 +100,48 @@ impl Table {
     }
     // Checked fraction-free elimination. The four final rows can veto
     // a proposal, but cannot fix a rank-deficient training prefix.
-    fn fit(&self) -> Option<Vec<i128>> {
-        let n = self.names.len() + 1;
+    fn fit(mut self) -> Option<(Self, Vec<i128>)> {
+        // Fit a single extra interaction only if no affine rule fits the prefix.
+        // Never try another candidate in response to a holdout failure.
+        let mut best = self.fit_prefix();
+        if best.is_none() {
+            let mut choice = None;
+            for i in 1..=self.names.len() {
+                for j in i + 1..=self.names.len() {
+                    let mut t = self.clone();
+                    t.product = Some((i, j));
+                    for (x, _) in &mut t.examples {
+                        x.push(x[i].checked_mul(x[j])?);
+                    }
+                    for (_, x) in &mut t.missing {
+                        x.push(x[i].checked_mul(x[j])?);
+                    }
+                    if let Some(w) = t.fit_prefix() {
+                        if choice.is_some() {
+                            return None;
+                        }
+                        choice = Some((t, w));
+                    }
+                }
+            }
+            let (t, w) = choice?;
+            self = t;
+            best = Some(w);
+        }
+        let w = best?;
+        if self
+            .examples
+            .iter()
+            .rev()
+            .take(4)
+            .any(|(x, y)| eval(&w, x) != Some(*y))
+        {
+            return None;
+        }
+        Some((self, w))
+    }
+    fn fit_prefix(&self) -> Option<Vec<i128>> {
+        let n = self.names.len() + 1 + usize::from(self.product.is_some());
         let mut a: Vec<_> = self.examples[..self.examples.len() - 4]
             .iter()
             .map(|(x, y)| {
@@ -136,15 +179,24 @@ impl Table {
                 return None;
             }
         }
-        if w[1..].iter().filter(|&&v| v != 0).count() < 2 {
+        if self.product.is_some() && w[n - 1] == 0 {
             return None;
         }
-        if !self.examples.iter().all(|(x, y)| eval(&w, x) == Some(*y)) {
+        if self.product.is_none() && w[1..].iter().filter(|&&v| v != 0).count() < 2 {
+            return None;
+        }
+        if !self.examples[..self.examples.len() - 4]
+            .iter()
+            .all(|(x, y)| eval(&w, x) == Some(*y))
+        {
             return None;
         }
         Some(w)
     }
     fn model(&self, key: &str, w: &[i128]) -> String {
+        if let Some(pair) = self.product {
+            return fingerprint(key, &json!([self.target, self.names, pair, w]));
+        }
         fingerprint(key, &json!([self.target, self.names, w]))
     }
 }
@@ -162,8 +214,7 @@ fn candidate(rows: &[Value]) -> Option<(Table, Vec<i128>)> {
         .flat_map(|o| o.iter())
         .find_map(|(k, v)| v.is_null().then_some(k))?;
     let table = Table::parse(rows, field)?;
-    let weights = table.fit()?;
-    Some((table, weights))
+    table.fit()
 }
 
 impl Trial {
@@ -181,7 +232,7 @@ impl Trial {
             };
             let current = first.keys().find_map(|target| {
                 let t = Table::parse(&rows, target)?;
-                let w = t.fit()?;
+                let (t, w) = t.fit()?;
                 (t.model(key, &w) == self.model).then_some(t)
             });
             if let Some(t) = current {
@@ -267,6 +318,14 @@ pub(super) fn restore(key: &str, r: &Value, approved: &Value) -> Option<Value> {
     for (i, x) in &t.missing {
         let value = i64::try_from(eval(&w, x)?).ok()?;
         guesses.push(json!({"row":i,"field":t.target,"candidate":value}));
+    }
+    if let Some((i, j)) = t.product {
+        return Some(
+            json!({"scope":"validated_local_interaction","inputs":t.names,"intercept":w[0],
+            "weights":w[1..=t.names.len()].to_vec(),
+            "product":{"left":t.names[i-1],"right":t.names[j-1],"weight":w.last()},
+            "suggestions":guesses,"abstained":0,"modified":false}),
+        );
     }
     Some(
         json!({"scope":"validated_local_affine","inputs":t.names,"intercept":w[0],

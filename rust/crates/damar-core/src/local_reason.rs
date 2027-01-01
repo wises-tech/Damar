@@ -595,6 +595,8 @@ fn no_provider_integration() {
         let status = cmd_new(std::env::current_exe().unwrap())
             .args(["--exact", "local_reason::no_provider_integration"])
             .env("DAMAR_REASON_CHILD", "1")
+            .env_remove("DAMAR_LLAMA_CLI")
+            .env_remove("DAMAR_WISES_DIR")
             .env("DAMAR_RUST_DATA_DIR", &dir)
             .env_remove("DAMAR_PROVIDER_MODEL")
             .env_remove("DAMAR_PROVIDER_API_KEY")
@@ -633,4 +635,75 @@ fn no_provider_integration() {
     let refusal = chat_turn("cli", "lokal buat cerita").unwrap();
     assert!(refusal["toolCalls"].as_array().unwrap().is_empty());
     assert!(chat_turn("cli", "buat cerita").is_err());
+    #[cfg(windows)]
+    {
+        // Exercise routing only. A synthetic header and a constant response
+        // cannot establish availability or quality of an installed model.
+        let root = data_dir();
+        let weights = root.join("bromo.gguf");
+        let mut header = b"GGUF".to_vec();
+        header.extend_from_slice(&3u32.to_le_bytes());
+        header.extend_from_slice(&291u64.to_le_bytes());
+        header.extend_from_slice(&42u64.to_le_bytes());
+        fs::write(&weights, header).unwrap();
+        let cli = root.join("llama-cli.bat");
+        fs::write(&cli, "@echo off\r\necho cerita uji lokal\r\n").unwrap();
+        std::env::set_var("DAMAR_LLAMA_CLI", &cli);
+        std::env::set_var("WISES_BROMO_GGUF", &weights);
+        assert!(wises_runtime::model_status(wises_runtime::WisesModel::Bromo).engine_ready);
+        let answer = chat_turn("cli", "buat cerita").unwrap();
+        assert_eq!(answer["provider"], "local-llama.cpp");
+        assert!(answer["answer"].as_str().unwrap().contains("cerita uji lokal"));
+        assert_eq!(answer["evidence"]["has_sources"], false);
+        assert_eq!(answer["toolCalls"], json!([]));
+    }
+}
+
+// A local text response cannot schedule retries, dispatch tools or assert evidence.
+pub(super) fn offline(text: &str, epoch: u64) -> Result<Option<Value>, String> {
+    if wises_runtime::llama_cli_path().is_none() || text.chars().count()>7500 {
+        return Ok(None);
+    }
+    let Some(model) = wises_runtime::WisesModel::all().into_iter()
+        .find(|m| wises_runtime::model_status(*m).engine_ready) else {return Ok(None)};
+    cognition_v5::guard(&data_dir(),Some(epoch))?;
+    let prompt = format!("Jawab sebagai asisten teks lokal tanpa akses alat atau internet. Jangan mengaku menjalankan tindakan. Nyatakan jika bukti kurang. Permintaan pengguna — {text}");
+    let Ok(result) = wises_generate(model.name(), &prompt) else {return Ok(None)};
+    cognition_v5::guard(&data_dir(),Some(epoch))?;
+    let Some(answer)=result["answer"].as_str().filter(|x| !x.trim().is_empty()) else {return Ok(None)};
+    let mut v=reply(format!("Mode lokal tanpa verifikasi eksternal.\n{answer}"));
+    v["provider"]=json!("local-llama.cpp");
+    v["model"]=json!(model.name());
+    v["evidence"]=json!({"has_sources":false,"basis":"no_external_verification"});
+    Ok(Some(v))
+}
+
+// End-to-end S11 offline fallback with real llama.cpp + GGUF weights (env:
+// DAMAR_LLAMA_CLI or DAMAR_WISES_DIR, WISES_BROMO_GGUF). Ignored by default
+// so the normal suite needs no model download.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires DAMAR_LLAMA_CLI/DAMAR_WISES_DIR and WISES_BROMO_GGUF with real llama.cpp and GGUF weights"]
+fn real_gguf_offline_fallback_answers_without_provider() {
+    let dir = std::env::temp_dir().join(format!("damar-offline-{}", hex_bytes(&random_bytes(8))));
+    fs::create_dir_all(&dir).unwrap();
+    let prev = std::env::var_os("DAMAR_RUST_DATA_DIR");
+    std::env::set_var("DAMAR_RUST_DATA_DIR", &dir);
+    let result = offline("Sebutkan satu warna dalam satu kata.", 0);
+    match prev {
+        Some(v) => std::env::set_var("DAMAR_RUST_DATA_DIR", v),
+        None => std::env::remove_var("DAMAR_RUST_DATA_DIR"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+    let answer = result.unwrap().expect("offline answer from real GGUF weights");
+    assert_eq!(answer["provider"], "local-llama.cpp");
+    assert_eq!(answer["model"], "Bromo");
+    assert_eq!(answer["evidence"], json!({"has_sources":false,"basis":"no_external_verification"}));
+    assert_eq!(answer["toolCalls"], json!([]));
+    let text = answer["answer"].as_str().unwrap();
+    assert!(text.starts_with("Mode lokal tanpa verifikasi eksternal.\n"));
+    assert!(!text.contains("[end of text]"));
+    assert!(!text.contains("available commands:"));
+    assert!(!text.contains("Loading model..."));
+    println!("REAL_OFFLINE_ANSWER_START\n{text}\nREAL_OFFLINE_ANSWER_END");
 }

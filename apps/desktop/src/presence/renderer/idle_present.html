@@ -1709,7 +1709,7 @@
         window.damarDesktop.setHitRegions(shapes);
       };
       window.addEventListener('load', collect);
-      window.damarDesktop.on('damar-hit-regions-reset', () => { lastSent = ''; collect(); });
+      window.damarDesktop?.on?.('damar-hit-regions-reset', () => { lastSent = ''; collect(); });
       window.addEventListener('resize', () => requestAnimationFrame(collect));
       // Coalesce the many card properties that settle on the same frame.
       let pending = false;
@@ -3598,7 +3598,7 @@
       playOrbIgnitionIntro();
     });
 
-    if (window.damarDesktop) {
+    if (typeof window.damarDesktop?.on === 'function') {
         window.damarDesktop.on('play-outro-before-close', () => playOrbCollapseOutro());
         window.damarDesktop.on('window-restored', () => {
           lastIgnoreState = false;
@@ -4848,7 +4848,7 @@
       streamEl.textContent = '\u2026';
       if (!keepWs) capsule0.classList.add('visible'); syncGreetingVisibility();
       const onDelta = e => {
-        if (turnClosed) return;
+        if (turnClosed && window.__turnCloseKind !== 'timeout') return;
         if (typeof e.detail === 'string' && e.detail) {
           streamEl.textContent = capsuleDisplayText(e.detail); streamEl.scrollTop = streamEl.scrollHeight;
           opts?.onDelta?.(capsuleDisplayText(e.detail)); setVoicePhase('menjawab');
@@ -4890,7 +4890,7 @@
         setStreamStepStatus(active ? active.text + elapsed : '', stepLines.length);
       };
       const stepTicker = setInterval(() => { if (!turnClosed && stepLines.some(x => x.status === 'running')) renderSteps(false); }, 500);
-      const onStep = e => { if (turnClosed) return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return;
+      const onStep = e => { if (turnClosed && window.__turnCloseKind !== 'timeout') return; const d = e.detail || {}; if (typeof d.step !== 'string' || !d.step) return;
         const prev = d.key ? stepLines.find(x => x.key === d.key) : null;
         const item = { key: d.key || null, text: d.step, sources: d.sources, detail: d.detail || '',
           status: d.status || 'done', fail: d.status === 'fail',
@@ -4898,7 +4898,7 @@
         if (prev) stepLines[stepLines.indexOf(prev)] = item; else stepLines.push(item);
         renderSteps(false); resetIdleTimer(); armSilence(); };
       const onPhase = e => {
-        if (turnClosed) return;
+        if (turnClosed && window.__turnCloseKind !== 'timeout') return;
         if (e.detail === 'berpikir') {
           setVoicePhase('berpikir');
           resetIdleTimer(); armSilence();
@@ -4908,27 +4908,30 @@
           resetIdleTimer(); armSilence();
         }
       };
-      // Bounded turn watchdog (Owner 2026-11-28): 180 s without ANY progress
-      // signal ends the UI turn with an honest in-conversation note; the x on
-      // the capsule clears it to idle at once. The Core turn is never killed
-      // from the surface; a late answer lands in Core history.
+      // Bounded turn watchdog: 30 minutes without ANY progress signal ends
+      // the UI wait with an honest in-conversation note. Long tool work
+      // legitimately exceeds 3 minutes, so the old 180 s watchdog falsely
+      // declared live turns dead. The Core turn is never killed from the
+      // surface, and a late final answer still renders in the capsule.
       let turnClosed = false, silenceTimer = 0;
-      function armSilence() { clearTimeout(silenceTimer); silenceTimer = setTimeout(() => closeTurn('timeout'), 180000); }
+      function armSilence() { clearTimeout(silenceTimer); silenceTimer = setTimeout(() => closeTurn('timeout'), 1800000); }
       function closeTurn(kind) {
         if (turnClosed) return; turnClosed = true;
         window.__turnCloseKind = kind;
-        clearTimeout(silenceTimer); clearInterval(stepTicker);
-        window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep);
+        clearTimeout(silenceTimer);
+        if (kind !== 'timeout') {
+          clearInterval(stepTicker);
+          window.removeEventListener('damar-chat-delta', onDelta); window.removeEventListener('damar-chat-phase', onPhase); window.removeEventListener('damar-chat-step', onStep);
+        }
         window.__damarCancelTurn = null; turnInFlight = false;
         window.__damarTurnControl.running = false; window.__damarTurnControl.paused = false; renderTurnControl();
-        if (kind === 'cancel' || voice) {
+        if (kind === 'cancel') {
           try { canonicalAdapter.request('/api/ui/conversations/cancel', 'POST', voice ? {turnId: voice.id} : {}).catch(() => {}); } catch {}
         }
         if (voice) voiceMetricsFinish({ ok: false, error: kind });
         currentVoiceRequest = null;
         if (kind === 'timeout') {
-          opts?.onAnswer?.('Belum ada respons setelah 3 menit. Permintaan mungkin masih diproses di latar dan jawaban akhirnya tercatat di riwayat percakapan.');
-          streamEl.textContent = 'Belum ada respons setelah 3 menit. Permintaan mungkin masih diproses di latar dan jawaban akhirnya tercatat di riwayat percakapan. Kamu bisa mengirim pesan baru.';
+          streamEl.textContent = 'Belum ada sinyal progres selama 30 menit. Permintaan masih ditunggu dan jawaban akhirnya akan tampil di sini begitu selesai.';
           if (!keepWs) capsule0.classList.add('visible'); setDamarState('DONE', 'Selesai'); syncGreetingVisibility();
           clearTimeout(window._doneTimer); window._doneTimer = setTimeout(() => { if (damarState === 'DONE') setDamarState('IDLE'); }, 2400);
         } else { dismissDialogueCapsule(true); setDamarState('IDLE'); }
@@ -4992,7 +4995,7 @@
           if (voice) stopCallBargeMonitor();
         }
       }
-      if (seq !== voiceRequestSeq || turnClosed || (voice && (liveMicActive || voiceTranscribing))) return;
+      if (seq !== voiceRequestSeq || (turnClosed && window.__turnCloseKind !== 'timeout') || (voice && (liveMicActive || voiceTranscribing))) return;
       if (!result.ok) {
         const err = result.error || {};
         if (voice) voiceMetricsFinish({ ok: false, error: err.code || err.kind || 'TURN_FAILED' });

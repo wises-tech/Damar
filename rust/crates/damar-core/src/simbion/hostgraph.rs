@@ -1,4 +1,4 @@
-//! HostGraph: durable model of the machine Simbion lives on.
+﻿//! HostGraph: durable model of the machine Simbion lives on.
 //!
 //! Phase 1 of the "Inang" plan. The in-memory registry in host.rs is a
 //! snapshot; this module is the part that survives a restart: nodes
@@ -39,10 +39,160 @@ fn conn() -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS procedures(
            id TEXT PRIMARY KEY, goal TEXT, steps TEXT,
            ok_count INTEGER NOT NULL DEFAULT 0,
-           created_ms INTEGER, last_ok_ms INTEGER);",
+           created_ms INTEGER, last_ok_ms INTEGER);
+         CREATE TABLE IF NOT EXISTS events(
+           seq INTEGER PRIMARY KEY AUTOINCREMENT,
+           at_ms INTEGER NOT NULL, kind TEXT NOT NULL,
+           subject TEXT, detail TEXT);
+         CREATE INDEX IF NOT EXISTS events_at ON events(at_ms);
+         CREATE INDEX IF NOT EXISTS nodes_seen ON nodes(seen_ms);",
     )
     .map_err(|_| "GRAPH_SCHEMA")?;
     Ok(db)
+}
+
+fn insert_event(
+    db: &Connection,
+    at_ms: i64,
+    kind: &str,
+    subject: &str,
+    detail: &str,
+) -> Result<i64> {
+    db.execute(
+        "INSERT INTO events(at_ms,kind,subject,detail) VALUES(?1,?2,?3,?4)",
+        params![at_ms, kind, subject, detail],
+    )
+    .map_err(|_| "GRAPH_EVENT")?;
+    Ok(db.last_insert_rowid())
+}
+
+/// Append one durable activity event (HostGraph timeline).
+pub(crate) fn add_event(kind: &str, subject: &str, detail: &Value) -> Result<i64> {
+    let db = conn()?;
+    insert_event(&db, now_ms() as i64, kind, subject, &detail.to_string())
+}
+
+/// Append one activity event at an explicit timestamp (imports, tests).
+pub(crate) fn add_event_at(
+    at_ms: i64,
+    kind: &str,
+    subject: &str,
+    detail: &Value,
+) -> Result<i64> {
+    let db = conn()?;
+    insert_event(&db, at_ms, kind, subject, &detail.to_string())
+}
+
+/// Events in `[from_ms, to_ms]` (newest last), optionally filtered by a
+/// case-insensitive substring on subject or detail.
+pub(crate) fn events_between(
+    from_ms: i64,
+    to_ms: i64,
+    needle: Option<&str>,
+    limit: usize,
+) -> Vec<Value> {
+    let Ok(db) = conn() else { return Vec::new() };
+    let limit = limit.clamp(1, 2000) as i64;
+    let mut out = Vec::new();
+    let needle = needle.map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+    // detail column index is 4
+    let sql = "SELECT seq,at_ms,kind,subject,detail FROM events
+               WHERE at_ms BETWEEN ?1 AND ?2 ORDER BY at_ms DESC, seq DESC";
+    if let Ok(mut stmt) = db.prepare(sql) {
+        if let Ok(rows) = stmt.query_map(params![from_ms, to_ms], |r| {
+            Ok(json!({
+                "seq": r.get::<_, i64>(0)?,
+                "at_ms": r.get::<_, i64>(1)?,
+                "kind": r.get::<_, String>(2)?,
+                "subject": r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                "detail": r.get::<_, Option<String>>(4)?
+                    .as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()),
+            }))
+        }) {
+            for row in rows.flatten() {
+                if out.len()>=limit as usize {break;}
+                if needle.is_empty() {
+                    out.push(row);
+                } else {
+                    let hay = format!(
+                        "{} {}", row["subject"].as_str().unwrap_or(""),
+                        if row["detail"].is_null() { String::new() } else { row["detail"].to_string() }
+                    ).to_ascii_lowercase();
+                    if hay.contains(&needle) { out.push(row); }
+                }
+            }
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// Nodes whose `seen_ms` is inside the window, optionally by kind prefix and
+/// substring on id/label/data.
+pub(crate) fn nodes_between(
+    from_ms: i64,
+    to_ms: i64,
+    kind: Option<&str>,
+    needle: Option<&str>,
+    limit: usize,
+) -> Vec<Value> {
+    let Ok(db) = conn() else { return Vec::new() };
+    let limit = limit.clamp(1, 2000) as i64;
+    let mut out = Vec::new();
+    let sql = "SELECT id,kind,label,data,revision,seen_ms FROM nodes
+               WHERE seen_ms BETWEEN ?1 AND ?2 ORDER BY seen_ms DESC, id";
+    if let Ok(mut stmt) = db.prepare(sql) {
+        if let Ok(rows) = stmt.query_map(params![from_ms, to_ms], |r| {
+            let data: Option<String> = r.get(3)?;
+            Ok(json!({
+                "id": r.get::<_, String>(0)?, "kind": r.get::<_, String>(1)?,
+                "label": r.get::<_, Option<String>>(2)?,
+                "data": data.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()),
+                "revision": r.get::<_, Option<String>>(4)?,
+                "seen_ms": r.get::<_, Option<i64>>(5)?,
+            }))
+        }) {
+            let needle = needle.map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+            for row in rows.flatten() {
+                if out.len()>=limit as usize {break;}
+                if let Some(k) = kind {
+                    if row["kind"].as_str().map(|v| v.starts_with(k)).unwrap_or(false) == false {
+                        continue;
+                    }
+                }
+                if !needle.is_empty() {
+                    let hay = format!(
+                        "{} {} {}", row["id"].as_str().unwrap_or(""),
+                        row["label"].as_str().unwrap_or(""),
+                        if row["data"].is_null() { String::new() } else { row["data"].to_string() }
+                    ).to_ascii_lowercase();
+                    if !hay.contains(&needle) { continue; }
+                }
+                out.push(row);
+            }
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// Procedures last replayed inside the window.
+pub(crate) fn procedures_between(from_ms: i64, to_ms: i64, limit: usize) -> Vec<Value> {
+    let Ok(db) = conn() else { return Vec::new() };
+    let limit = limit.clamp(1, 500) as i64;
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT id,goal,ok_count,last_ok_ms FROM procedures
+         WHERE last_ok_ms BETWEEN ?1 AND ?2 ORDER BY last_ok_ms ASC LIMIT ?3",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![from_ms, to_ms, limit], |r| {
+            Ok(json!({"id": r.get::<_, String>(0)?, "goal": r.get::<_, Option<String>>(1)?,
+                "ok_count": r.get::<_, i64>(2)?, "last_ok_ms": r.get::<_, Option<i64>>(3)?}))
+        }) {
+            out = rows.flatten().collect();
+        }
+    }
+    out
 }
 
 fn label_of(n: &Value) -> String {
@@ -178,6 +328,14 @@ pub(crate) fn sync(snap: &Value) -> Result<()> {
     let mut db = conn()?;
     let now = now_ms() as i64;
     let tx = db.transaction().map_err(|_| "GRAPH_TX")?;
+    // Remember which nodes already existed so newly appeared files/apps/startup
+    // entries become durable timeline events (S9 knowledge graph).
+    let mut existed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Ok(mut stmt) = tx.prepare("SELECT id FROM nodes") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for id in rows.flatten() { existed.insert(id); }
+        }
+    }
     upsert_node(
         &tx,
         "core:damar",
@@ -195,7 +353,13 @@ pub(crate) fn sync(snap: &Value) -> Result<()> {
                 continue;
             }
             let kind = n["kind"].as_str().unwrap_or(key);
-            upsert_node(&tx, id, kind, &label_of(n), n, now)?;
+            let label = label_of(n);
+            upsert_node(&tx, id, kind, &label, n, now)?;
+            let tracked = id.starts_with("file:") || matches!(kind, "app" | "startup");
+            if tracked && !existed.contains(id) {
+                let _ = insert_event(&tx, now, "node.appeared", id,
+                    &json!({"kind": kind, "label": label}).to_string());
+            }
         }
     }
     for w in snap["windows"].as_array().into_iter().flatten() {
@@ -269,6 +433,7 @@ pub(crate) fn proc_save(id: &str, goal: &str, steps: &Value) -> Result<()> {
         params![id, goal, steps.to_string(), now],
     )
     .map_err(|_| "PROC_SAVE")?;
+    let _ = insert_event(&db, now, "procedure.saved", id, &json!({"goal": goal}).to_string());
     Ok(())
 }
 
@@ -293,10 +458,12 @@ pub(crate) fn proc_get(id: &str) -> Option<Value> {
 
 pub(crate) fn proc_bump(id: &str) {
     if let Ok(db) = conn() {
+        let now = now_ms() as i64;
         let _ = db.execute(
             "UPDATE procedures SET ok_count=ok_count+1, last_ok_ms=?2 WHERE id=?1",
-            params![id, now_ms() as i64],
+            params![id, now],
         );
+        let _ = insert_event(&db, now, "procedure.replayed", id, &json!({}).to_string());
     }
 }
 
@@ -340,6 +507,7 @@ pub(crate) fn summary() -> Value {
         }
     }
     let last: Option<i64> = db.query_row("SELECT MAX(seen_ms) FROM nodes", [], |r| r.get(0)).ok();
+    let last_event: Option<i64> = db.query_row("SELECT MAX(at_ms) FROM events", [], |r| r.get(0)).ok();
     json!({
         "available": true,
         "path": db_path().to_string_lossy(),
@@ -347,9 +515,11 @@ pub(crate) fn summary() -> Value {
         "edges": count("SELECT COUNT(*) FROM edges"),
         "grants": count("SELECT COUNT(*) FROM grants"),
         "procedures": count("SELECT COUNT(*) FROM procedures"),
+        "events": count("SELECT COUNT(*) FROM events"),
         "active_grants": count("SELECT COUNT(*) FROM grants WHERE expires_ms > (strftime('%s','now')*1000)"),
         "kinds": kinds,
         "last_sync_ms": last,
+        "last_event_ms": last_event,
         "auto_grant_after": AUTO_GRANT_AFTER,
     })
 }

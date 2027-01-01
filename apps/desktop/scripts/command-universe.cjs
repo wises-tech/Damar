@@ -5,7 +5,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const registry = require('../src/cli/command-registry.cjs');
 const HTML = require('node:path').join(__dirname, '../../../ui-prototypes/uix-w5-visual-prototype') + '/cli_damar/damar_cli_live_hud_tui_preview.html';
-const ORIGINAL = path.join(__dirname, '../evidence/completion-20261114-105027/ORIGINAL_COMMAND_DISPOSITION_POST_TOOLS.json');
+const ORIGINAL = process.env.DAMAR_W5_ARCHIVE || path.join(__dirname, '../evidence/completion-20261114-105027/ORIGINAL_COMMAND_DISPOSITION_POST_TOOLS.json');
 
 const AVAILABLE = 'AVAILABLE', READ_ONLY = 'READ_ONLY', OWNER_GATED = 'OWNER_GATED', UNAVAILABLE = 'UNAVAILABLE', PROTOTYPE_ONLY = 'PROTOTYPE_ONLY', OUT = 'FUTURE_OUT_OF_SCOPE';
 const html = {
@@ -44,8 +44,12 @@ const html = {
 const htmlText = fs.readFileSync(HTML, 'utf8');
 const block = htmlText.slice(htmlText.indexOf('const COMMANDS = ['), htmlText.indexOf('];', htmlText.indexOf('const COMMANDS = [')));
 const htmlCommands = [...block.matchAll(/\["(\/[a-z][a-z0-9-]*)"/g)].map(m => m[1]);
-const original = JSON.parse(fs.readFileSync(ORIGINAL, 'utf8'));
+const archive = fs.existsSync(ORIGINAL) ? fs.readFileSync(ORIGINAL) : null;
+const original = archive ? JSON.parse(archive.toString('utf8').replace(/^\uFEFF/, '')) :
+  { registeredStaticCommands: null, hiddenStaticCommands: null, rows: [] };
 const errors = [];
+if (htmlCommands.length !== 31 || new Set(htmlCommands).size !== 31) errors.push('HUD_COUNT_OR_DUPLICATE');
+if (registry.entries.length !== 52) errors.push('CURRENT_REGISTRY_COUNT');
 for (const c of htmlCommands) if (!html[c]) errors.push('HTML_COMMAND_WITHOUT_DISPOSITION ' + c);
 for (const c of Object.keys(html)) if (!htmlCommands.includes(c)) errors.push('DISPOSITION_NOT_IN_HTML ' + c);
 for (const [c, [status, op]] of Object.entries(html)) {
@@ -55,7 +59,15 @@ for (const [c, [status, op]] of Object.entries(html)) {
 const handlers = new Map();
 for (const e of registry.entries) { const k = e.handler + '|' + (e.api || e.name); handlers.set(k, (handlers.get(k) || []).concat(e.name)); }
 const duplicateEffects = [...handlers.values()].filter(v => v.length > 1);
+const currentPass = errors.length === 0 && duplicateEffects.length === 0;
+if (!archive) errors.push('ORIGINAL_W5_ARCHIVE_MISSING');
+else if (original.registeredStaticCommands !== 52 || !Number.isInteger(original.hiddenStaticCommands)
+    || original.hiddenStaticCommands < 0 || original.rows.length !== 52 + original.hiddenStaticCommands
+    || original.rows.some(r => !r.command || !r.disposition)
+    || new Set(original.rows.map(r => r.command)).size !== original.rows.length)
+  errors.push('INCOMPLETE_ORIGINAL_W5_ARCHIVE');
 const universe = {
+  currentPass, archiveSha256: archive && crypto.createHash('sha256').update(archive).digest('hex'),
   generatedUtc: new Date().toISOString(),
   sources: { html: { path: HTML, sha256: crypto.createHash('sha256').update(htmlText).digest('hex'), advertised: htmlCommands.length }, original: { path: ORIGINAL, staticRegistered: original.registeredStaticCommands, hidden: original.hiddenStaticCommands } },
   candidate: { canonical: registry.entries.length, aliases: Object.keys(registry.aliases).length, entries: registry.entries.map(e => ({ id: e.name, usage: e.usage, kind: e.kind, authorization: e.authorization, handler: e.handler, api: e.api, status: e.status, aliases: Object.keys(registry.aliases).filter(a => registry.aliases[a] === e.name) })) },
@@ -76,5 +88,5 @@ fs.writeFileSync(path.join(dir, 'COMMAND_REFERENCE.md'), ['# DAMAR CLI command r
 fs.writeFileSync(path.join(dir, 'MIGRATION_FROM_OLD_COMMANDS.md'), ['# Migration from Owner Live HUD / original W5 commands', '', '## Live HUD HTML palette (31 entries)', '', '| HTML command | status | DAMAR CLI operation | reason |', '|---|---|---|---|',
   ...universe.htmlDisposition.map(r => `| ${r.command} | ${r.status} | ${r.operation || '-'} | ${cell(r.justification)} |`), '', `## Original W5 static registry (${original.registeredStaticCommands} + ${original.hiddenStaticCommands} hidden)`, '', '| original | disposition | current |', '|---|---|---|',
   ...universe.originalDisposition.map(r => `| ${r.command} | ${r.disposition} | ${(r.currentCommands || []).join(', ') || '-'} |`), '', 'Dynamic plugin/tool/MCP namespaces are discovery-only: the CLI lists Core-projected IDs and never invokes them.', ''].join('\n'));
-console.log(JSON.stringify({ pass: universe.pass, canonical: universe.candidate.canonical, aliases: universe.candidate.aliases, html: htmlCommands.length, htmlCounts: universe.htmlCounts, originalCounts: universe.originalCounts, duplicateEffects: duplicateEffects.length, errors }));
+console.log(JSON.stringify({ pass: universe.pass, currentPass, canonical: universe.candidate.canonical, aliases: universe.candidate.aliases, html: htmlCommands.length, htmlCounts: universe.htmlCounts, originalCounts: universe.originalCounts, duplicateEffects: duplicateEffects.length, errors }));
 process.exitCode = universe.pass ? 0 : 1;

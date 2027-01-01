@@ -60,7 +60,7 @@ function loopbackStream(rawUrl, options, deadlines, turn) {
     let settled = false, response = null;
     const finish = (error, value) => { if (settled) return; settled = true; clearTimeout(headersTimer); error ? reject(error) : resolve(value); };
     const body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body || {});
-    const headers = { ...options.headers, 'content-type': 'application/json', ...(remote ? {} : { 'x-damar-turn': turn.id }) };
+    const headers = { ...options.headers, 'content-type': 'application/json', ...(remote ? {} : { 'x-damar-turn': turn.id, ...(turn.subagent?.runId ? { 'x-damar-run': turn.subagent.runId } : {}) }) };
     const req = (remote ? https : http).request(url, { method: 'POST', headers, signal: turn.signal }, res => {
       response = res; clearTimeout(headersTimer);
       if (res.statusCode < 200 || res.statusCode >= 300) { res.destroy(); return finish(Error(`${res.statusCode} ${res.statusMessage}`)); }

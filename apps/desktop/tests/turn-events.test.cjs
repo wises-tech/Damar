@@ -50,10 +50,15 @@ test('Core restarted after the turn ended: the final comes from its journal, del
   assert.equal(final.recovered, true); assert.equal(final.text, 'the answer'); assert.equal(got.length, 1); assert.equal(got[0].seq, 2);
 });
 
-test('retries are bounded (TURN_STREAM_LOST), an unknown turn stops at once (TURN_LOST), malformed events are not retried', async () => {
+test('retries are bounded (TURN_STREAM_LOST), an unknown turn stops at once (TURN_LOST), malformed events are not retried', { timeout: 35000 }, async () => {
   const down = makeClient(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); });
   const t0 = Date.now(); let error = null;
-  try { await down.client.turnEvents(ID, async () => {}); } catch (e) { error = e; }
+  // Deadline: if retries are unbounded (mutant M75) the client must still be aborted and fail the
+  // assertion above instead of hanging the test process on a timer forever.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), 30000);
+  try { await down.client.turnEvents(ID, async () => {}, { signal: deadline.signal }); } catch (e) { error = e; }
+  finally { clearTimeout(timer); }
   assert.equal(error.message, 'TURN_STREAM_LOST'); assert.ok(Date.now() - t0 < 30000);
   const unknown = makeClient(url => url.endsWith('/' + ID) ? json(404, { success: false, error: 'TURN_NOT_FOUND' }) : json(404, {}));
   await assert.rejects(unknown.client.turnEvents(ID, async () => {}), /TURN_LOST/);

@@ -144,7 +144,11 @@ pub fn parse_gguf_header(path: &Path) -> Option<GgufHeader> {
 }
 
 /// The llama.cpp CLI, from DAMAR_LLAMA_CLI or DAMAR_WISES_DIR. Nothing is
-/// downloaded silently and no path is baked in.
+/// downloaded silently and no path is baked in. `llama-completion` is
+/// preferred over `llama-cli`: current llama.cpp releases print the
+/// interactive banner and chat chrome on stdout from `llama-cli`, while
+/// `llama-completion` writes logs to stderr and only the generated text to
+/// stdout, so the answer can be consumed as-is.
 pub fn llama_cli_path() -> Option<PathBuf> {
     if let Ok(raw) = std::env::var("DAMAR_LLAMA_CLI") {
         let path = PathBuf::from(raw);
@@ -153,7 +157,12 @@ pub fn llama_cli_path() -> Option<PathBuf> {
         }
     }
     if let Ok(dir) = std::env::var("DAMAR_WISES_DIR") {
-        for name in ["llama-cli", "llama-cli.exe"] {
+        for name in [
+            "llama-completion",
+            "llama-completion.exe",
+            "llama-cli",
+            "llama-cli.exe",
+        ] {
             let path = PathBuf::from(&dir).join(name);
             if path.is_file() {
                 return Some(path);
@@ -261,9 +270,11 @@ pub fn generate(model: WisesModel, prompt: &str) -> Result<String, GenerateError
         return Err(GenerateError::WeightsInvalid);
     }
     let bin = llama_cli_path().ok_or(GenerateError::EngineMissing)?;
+    // `-st` (single turn) makes both llama-completion and llama-cli exit after
+    // the prompt instead of waiting for another line on stdin.
     let mut child = cmd_new(&bin)
         .args(["-m", &weights.to_string_lossy(), "-p", prompt,
-               "-n", "256", "--no-display-prompt", "--temp", "0.7"])
+               "-n", "256", "--no-display-prompt", "--temp", "0.7", "-st"])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn().map_err(|_| GenerateError::EngineFailed)?;
@@ -288,11 +299,56 @@ pub fn generate(model: WisesModel, prompt: &str) -> Result<String, GenerateError
     if !out.status.success() {
         return Err(GenerateError::EngineFailed);
     }
-    let answer = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if answer.is_empty() {
-        return Err(GenerateError::EngineFailed);
-    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let answer = extract_answer(&raw, prompt).ok_or(GenerateError::EngineFailed)?;
     Ok(answer)
+}
+
+/// Pull the generated text out of llama.cpp stdout.
+/// `llama-completion` writes only the completion to stdout (logs go to
+/// stderr), sometimes followed by llama.cpp's EOS marker `[end of text]`.
+/// `llama-cli` in current releases prints an interactive banner, echoes the
+/// prompt after `> `, then the answer, then timings / `>` / `Exiting...`.
+/// Both shapes are reduced to the bare answer, or `None` when no answer is
+/// present (an empty completion is never turned into a fabricated answer).
+pub(crate) fn extract_answer(raw: &str, prompt: &str) -> Option<String> {
+    let normalized = raw.replace("\r\n", "\n");
+    let mut text = normalized.as_str();
+    let is_cli_chrome = text.contains("available commands:") || text.contains("Loading model...");
+    if is_cli_chrome {
+        let prompt_normalized = prompt.replace("\r\n", "\n");
+        let marker = format!("\n> {}", prompt_normalized);
+        let start = match text.find(&marker) {
+            Some(i) => i + marker.len(),
+            None => return None,
+        };
+        let after_prompt = &text[start..];
+        let mut body = match after_prompt.find('\n') {
+            Some(nl) => &after_prompt[nl + 1..],
+            None => return None,
+        };
+        if let Some(end) = body.find("\n[ Prompt:") {
+            body = &body[..end];
+        } else if let Some(end) = body.find("\nExiting...") {
+            body = &body[..end];
+        } else if let Some(end) = body.find("\n> ") {
+            body = &body[..end];
+        }
+        text = body;
+    }
+    let mut cleaned = text.trim_end();
+    loop {
+        if let Some(rest) = cleaned.strip_suffix("[end of text]") {
+            cleaned = rest.trim_end();
+        } else {
+            break;
+        }
+    }
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -390,5 +446,71 @@ mod tests {
         std::env::remove_var("WISES_BROMO_GGUF");
         std::env::remove_var("DAMAR_LLAMA_CLI");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extract_answer_handles_completion_and_cli_stdout_shapes() {
+        // llama-completion stdout: answer plus llama.cpp EOS marker + blank lines.
+        assert_eq!(
+            extract_answer("Hi! How's everything? [end of text]\n\n\n", "Say hello."),
+            Some("Hi! How's everything?".to_string())
+        );
+        assert_eq!(
+            extract_answer("BANANAS is a Caribbean island.\n\n", "Name a fruit."),
+            Some("BANANAS is a Caribbean island.".to_string())
+        );
+        // llama-cli TUI stdout: banner, echoed prompt, answer, timing footer, exit prompt.
+        let cli = "\nLoading model...\n\nLOGO\n\nbuild      : b13879-9965d267d\n\
+                   \navailable commands:\n  /exit or Ctrl+C     stop or exit\n\n\
+                   > Say hello in one short sentence.\nHello there.\n\n\
+                   [ Prompt: 978.0 t/s | Generation: 106.5 t/s ]\n\n>\nExiting...\n";
+        assert_eq!(
+            extract_answer(cli, "Say hello in one short sentence."),
+            Some("Hello there.".to_string())
+        );
+        // llama-cli without timings ends with the exit prompt block.
+        let no_timings = "\nLoading model...\n\navailable commands:\n  /exit or Ctrl+C     stop or exit\n\n\
+                           > Write one word.\nBANANA\n\nExiting...\n";
+        assert_eq!(
+            extract_answer(no_timings, "Write one word."),
+            Some("BANANA".to_string())
+        );
+        // A multi-line prompt is echoed across lines; none of it may leak into the answer.
+        let multiline = "\nLoading model...\n\navailable commands:\n\n\
+                         > Line one\nLine two\nANSWER\n\nExiting...\n";
+        assert_eq!(
+            extract_answer(multiline, "Line one\nLine two"),
+            Some("ANSWER".to_string())
+        );
+        // No answer means no fabricated answer.
+        assert_eq!(extract_answer("\n\n", "hi"), None);
+        assert_eq!(extract_answer("[end of text]\n", "hi"), None);
+        // A TUI banner without the echoed prompt yields no answer instead of the banner.
+        assert_eq!(
+            extract_answer("Loading model...\navailable commands:\n", "hi"),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "requires DAMAR_LLAMA_CLI and WISES_BROMO_GGUF pointing at real llama.cpp and GGUF weights"]
+    fn real_llama_cli_generates_text_from_installed_weights() {
+        // Real end-to-end proof for S11: valid GGUF weights on disk plus a real
+        // llama.cpp binary, generating text through the packaged engine.
+        let status = model_status(WisesModel::Bromo);
+        assert!(status.weights_present, "{:?}", status.searched_paths);
+        assert!(status.weights_valid_gguf, "{}", status.reason);
+        assert!(status.engine_ready, "{}", status.reason);
+        let gguf = status.gguf.expect("GGUF header");
+        assert!(gguf.tensor_count > 0);
+        assert!(status.weights_bytes.unwrap_or(0) > 1024);
+        assert_eq!(status.engine, "llama.cpp");
+        let answer = generate(WisesModel::Bromo, "Reply with one short greeting.")
+            .expect("real llama.cpp generation");
+        assert!(!answer.trim().is_empty());
+        assert!(!answer.contains("[end of text]"), "EOS marker leaked: {answer}");
+        assert!(!answer.contains("available commands:"), "TUI chrome leaked: {answer}");
+        assert!(!answer.contains("Loading model..."), "TUI banner leaked: {answer}");
+        println!("REAL_GGUF_ANSWER_START\n{answer}\nREAL_GGUF_ANSWER_END");
     }
 }

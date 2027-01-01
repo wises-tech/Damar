@@ -72,7 +72,10 @@ function installTurnFetch(isLoopback) {
   const wrapped = (input, init = {}) => {
     const t = turnContext.getStore(); if (!t) return real(input, init);
     const url = String(input?.url ?? input), headers = new Headers(init.headers ?? input?.headers);
-    if (isLoopback(url)) headers.set(TURN_HEADER, t.id);
+    if (isLoopback(url)) {
+      headers.set(TURN_HEADER, t.id);
+      if (t.subagent?.runId) headers.set('x-damar-run', t.subagent.runId);
+    }
     return real(input, { ...init, headers, signal: init.signal ? AbortSignal.any([init.signal, t.signal]) : t.signal });
   };
   wrapped.__damarTurn = true; globalThis.fetch = wrapped;

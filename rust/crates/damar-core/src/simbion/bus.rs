@@ -603,6 +603,9 @@ pub(crate) fn act(a: &Value) -> Result<Value> {
     let dir = store().join(&id);
     let _ = fs::create_dir_all(&dir);
     let _ = create(&dir.join("result.json"), receipt.to_string().as_bytes());
+    let _ = hostgraph::add_event("action", target, &json!({
+        "verb": verb, "grant": source, "verified": verified, "receipt": id
+    }));
     if verified {
         hostgraph::record_success(target, verb);
     }

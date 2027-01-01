@@ -72,6 +72,10 @@ fn evidence() -> Fallible<(Value, Vec<Value>)> {
     let tx = db.transaction()?;
     let mut calibration = metrics(&tx)?;
     calibration["model"] = mind::read_model(&tx, now_ms())?;
+    // Local namespace rotates with journal erasure. Never include the key in the report.
+    calibration["file_namespace"] = json!(hash(
+        format!("inventory/{}/{}", identity(), generation(&tx)?).as_bytes()
+    ));
     calibration["effects"] = body::observed(&tx, now_ms())?;
     calibration["research"] = research::history(&tx, now_ms())?;
     calibration["reading"] = world::summary(&tx)?;
@@ -305,12 +309,12 @@ pub(crate) fn attach(root: &Path, v: &mut Value, goal: &str) {
     }
     mind["sequence_goals"] = json!(agenda);
     let alternatives = sequence_interventions(&slots);
-    let mut no_feedback=slots.clone();
-    no_feedback.retain(|s|s["reason"]!="MEMORY_REVIEW");
-    let replay=select(&mut no_feedback);
+    let mut no_feedback = slots.clone();
+    no_feedback.retain(|s| s["reason"] != "MEMORY_REVIEW");
+    let replay = select(&mut no_feedback);
     let mut selection = select(&mut slots);
     selection["sequence_interventions"] = alternatives;
-    selection["without_memory_slot"]=json!({"reason":replay["reason"],"probe":replay["probe"],
+    selection["without_memory_slot"] = json!({"reason":replay["reason"],"probe":replay["probe"],
         "focus_changed":no_feedback.first().map(|x|&x["id"])!=slots.first().map(|x|&x["id"]),"simulation":true});
     let mut without_focus = mind.clone();
     mind::focus(&mut without_focus, slots.get(1..).unwrap_or_default());
@@ -352,10 +356,14 @@ pub(crate) fn attach(root: &Path, v: &mut Value, goal: &str) {
         );
         state["research"] = plan;
     }
-    state["body"] = body::snapshot(&goal, &calibration["effects"]);
-    state["body"]["artifact_history"]=state["mind"]["continuity"]["recent"].clone();
+    state["body"] = body::snapshot(
+        &goal,
+        &calibration["effects"],
+        calibration["file_namespace"].as_str(),
+    );
+    state["body"]["artifact_history"] = state["mind"]["continuity"]["recent"].clone();
     if goal.starts_with("simulasi kognitif perspektif") {
-        state["mind"]["perspective_task"]=perspective::simulate(&goal)
+        state["mind"]["perspective_task"] = perspective::simulate(&goal)
             .unwrap_or_else(|| json!({"status":"invalid","dispatch":false}));
     }
     state["public_learning"] = calibration["reading"].clone();
@@ -429,7 +437,9 @@ pub(crate) fn report(v: &Value) -> String {
         return "Snapshot V9.0 tidak tersedia.".into();
     }
     let s = &v["core_v8"];
-    if let Some(answer)=perspective::describe(&s["mind"]["perspective_task"]){return answer;}
+    if let Some(answer) = perspective::describe(&s["mind"]["perspective_task"]) {
+        return answer;
+    }
     let p = &s["prediction"];
     let n = p["n"].as_u64().unwrap_or(0);
     let confidence=match p["brier"].as_f64(){
@@ -509,7 +519,6 @@ fn cause_of_focus_change() {
     }
 }
 
-
 #[test]
 fn observing_again_renews_desktop_focus_and_binding() {
     let mut v = json!({
@@ -529,7 +538,10 @@ fn observing_again_renews_desktop_focus_and_binding() {
     });
     v["core_v8"]["issued_digest"] = json!(bind(&v["issued"]));
     let mut state = v["core_v8"].clone();
-    state.as_object_mut().unwrap().remove("perspective_binding_id");
+    state
+        .as_object_mut()
+        .unwrap()
+        .remove("perspective_binding_id");
     v["core_v8"]["perspective_binding_id"] = json!(bind(&state));
     assert!(valid(&v));
     let old_binding = v["core_v8"]["perspective_binding_id"].clone();

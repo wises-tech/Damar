@@ -426,11 +426,13 @@ namespace DamarSandboxHost
                     return 3;
                 }
 
+                Dbg("main sid-ok=" + sidStr2a);
                 if (!GrantResources(o, sid2a))
                 {
                     Console.Error.WriteLine("SANDBOXHOST acl-failed");
                     return 4;
                 }
+                Dbg("main grant-done");
 
                 int code = Spawn(o, sid2a);
                 Console.Error.WriteLine("SANDBOXHOST exit=" + code + " morphed=1");
@@ -1106,6 +1108,14 @@ namespace DamarSandboxHost
             catch { return false; }
         }
 
+        private static void Dbg(string msg)
+        {
+            if (Environment.GetEnvironmentVariable("SANDBOX_HOST_DEBUG") == "1")
+            {
+                Console.Error.WriteLine("SANDBOXHOST DEBUG " + msg);
+            }
+        }
+
         private static bool GrantResources(Options o, IntPtr sid)
         {
             string sidStr = SidToString(sid);
@@ -1160,7 +1170,9 @@ namespace DamarSandboxHost
                             trimmed.Equals(pkgRootStop, StringComparison.OrdinalIgnoreCase)) break;
                         if (walked.Add(cur))
                         {
+                            Dbg("anc-start " + cur);
                             AclBestEffort(sidStr, cur, RightsTraverse, false, "anc:" + cur);
+                            Dbg("anc-done " + cur);
                         }
                         string parentDir = System.IO.Path.GetDirectoryName(cur);
                         if (parentDir == null) break;
@@ -1186,21 +1198,29 @@ namespace DamarSandboxHost
                 else if (System.IO.Directory.Exists(p)) ok &= AclDeny(sidStr, p, RightsWrite, true, "deny:" + p);
             }
 
+            Dbg("acl-start node=" + o.Node);
             if (System.IO.File.Exists(o.Node)) ok &= Acl(sidStr, o.Node, RightsReadExec, false, "node");
+            Dbg("acl-start entry=" + o.Entry);
             if (System.IO.File.Exists(o.Entry)) ok &= Acl(sidStr, o.Entry, RightsReadExec, false, "entry");
             foreach (var p in o.Read)
             {
                 bool dir = System.IO.Directory.Exists(p);
                 bool file = System.IO.File.Exists(p);
+                Dbg("acl-start read=" + p + " dir=" + dir + " file=" + file);
                 if (dir) ok &= Acl(sidStr, p, RightsReadExec, true, "read:" + p);
                 else if (file) ok &= Acl(sidStr, p, RightsReadExec, false, "read:" + p);
+                Dbg("acl-done read=" + p);
             }
             foreach (var p in o.Write)
             {
                 if (!System.IO.Directory.Exists(p)) { try { System.IO.Directory.CreateDirectory(p); } catch { } }
+                Dbg("acl-start write=" + p);
                 if (System.IO.Directory.Exists(p)) ok &= Acl(sidStr, p, RightsWrite, true, "write:" + p);
+                Dbg("acl-done write=" + p);
             }
+            Dbg("acl-start cwd=" + o.Cwd);
             if (System.IO.Directory.Exists(o.Cwd)) ok &= Acl(sidStr, o.Cwd, RightsReadExec, true, "cwd");
+            Dbg("acl-done cwd");
             // A writable temp location so the sandbox can create ephemeral files.
             foreach (var p in o.Write)
             {
@@ -1537,6 +1557,7 @@ namespace DamarSandboxHost
             IntPtr hWinSta = IntPtr.Zero, hDesk = IntPtr.Zero, hPrevWinSta = IntPtr.Zero;
             if (!o.Plain)
             {
+                Dbg("station-start");
                 string staName = SandboxStationName(o.AppContainer);
                 string actualStaName;
                 if (!CreatePrivateStation(staName, sid,
@@ -1547,6 +1568,7 @@ namespace DamarSandboxHost
                     return 102;
                 }
                 si.StartupInfo.lpDesktop = actualStaName + "\\Default";
+                Dbg("station-done " + actualStaName);
             }
 
             if (!o.Plain)
@@ -1625,7 +1647,9 @@ namespace DamarSandboxHost
             // allowlist is the final gate before tool code runs. No ambient
             // environment variable may weaken isolation: there is no runtime
             // switch that re-enables inheritance or secrets.
+            Dbg("env-start");
             IntPtr envPtr = BuildEnvPtr(o, true);
+            Dbg("env-done");
 
             Native.PROCESS_INFORMATION pi;
             bool ok = Native.CreateProcess(o.Plain ? o.Node : null, cmd, IntPtr.Zero, IntPtr.Zero, true,

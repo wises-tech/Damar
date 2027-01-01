@@ -102,8 +102,9 @@ test('Computer-Use: real desktop + browser control behind Owner authorization, s
        const pixelText = execSync(`powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Drawing; $b=[System.Drawing.Bitmap]::new('${obs.capture.path.replace(/'/g, "''")}'); $c=$b.GetPixel(10,100); $b.Dispose(); Write-Output ($c.R.ToString()+','+$c.G.ToString()+','+$c.B.ToString())"`, { encoding: 'utf8' }).trim();
        const [pr, pg, pb] = pixelText.split(',').map(Number);
        assert.ok(pr > 180 && pg > 180 && pb > 180, `captured RGB channels preserve a white fixture pixel (${pixelText})`);
-       assert.ok(Array.isArray(obs.analysis.ink) && obs.analysis.ink.length === 1296, 'analysis is the bounded 48x27 ink map');
-      assert.ok(obs.analysis.ink.every(v => v >= 0 && v <= 255), 'ink values are luminance bytes only');
+       assert.equal(obs.analysis.grid, '48x27', 'analysis is the bounded 48x27 summary');
+      assert.equal(typeof obs.analysis.mean, 'number', 'analysis keeps the mean luminance');
+      assert.equal('ink' in obs.analysis, false, 'the raw luminance grid stays inside Core');
       assert.equal(obs.visionAvailable, false, 'offline providers cannot accept images and the report says so');
        assert.match(obs.visionNote, /not verified/);
       assert.equal('pixelBuffer' in obs, false, 'no raw pixels ever leave the helper');
@@ -270,9 +271,10 @@ test('Computer-Use: real desktop + browser control behind Owner authorization, s
       assert.equal(read1.ok, true); assert.match(read1.text, /clicked-cu-web-42/);
 
       const mismatchExpect = JSON.parse(await run(webTool, { op: 'click', selector: '#go', expect: { kind: 'text', value: 'NEVER-PRESENT-XYZ' } }));
-      assert.equal(mismatchExpect.ok, true);
+      assert.equal(mismatchExpect.ok, false, 'ok means verified: an unmet expectation is not a success');
       assert.equal(mismatchExpect.outcome, 'VERIFICATION_FAILED', 'an unmet expectation is reported, never faked');
       assert.equal(mismatchExpect.verified, false);
+      assert.ok(mismatchExpect.failedChecks.includes('expect predicate (observed)'), 'the failed check is named');
 
       const redirected = JSON.parse(await run(webTool, { op: 'navigate', url: baseA + '/redirect' }));
       assert.equal(redirected.ok, false);

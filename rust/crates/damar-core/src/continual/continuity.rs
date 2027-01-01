@@ -211,7 +211,7 @@ pub(super) fn record(
             tickets: old,
             mut trial,
         } = repair::Batch::load(&old)?;
-        if write || blocked <= now {
+        if write || (blocked != 0 && blocked <= now) {
             trial = repair::Trial::default();
         }
         let (matched, missed, pending) = if write {
@@ -229,7 +229,13 @@ pub(super) fn record(
             trial = repair::Trial::default();
             now.saturating_add(MAX_AGE)
         } else {
-            if blocked > now && !write {
+            if !write
+                && (blocked > now
+                    || trial.status().is_some()
+                    || r["relations"]["suggestions"]
+                        .as_array()
+                        .is_none_or(Vec::is_empty))
+            {
                 trial.advance(&key, r, &fingerprint(&subject, &json!(turn)));
             }
             blocked
@@ -281,10 +287,10 @@ pub(super) fn read(db: &Connection, now: u64) -> Fallible<Value> {
                 agenda.push(json!({"artifact":id,"pending":open,"suspended_until":(until>now).then_some(until),
                     "priority":if until>now{100}else{open},"dispatch":false}));
             }
+            if let Some(status) = trial.status() {
+                repairs[&id] = status;
+            }
             if until > now {
-                if let Some(status) = trial.status() {
-                    repairs[&id] = status;
-                }
                 blocked.push(id);
             }
         }
@@ -298,7 +304,10 @@ pub(super) fn read(db: &Connection, now: u64) -> Fallible<Value> {
 }
 
 pub(crate) fn suppress(before: &Value, args: &Value, out: &mut Value) {
-    if !out["result"]["relations"]["suggestions"].is_array() {
+    if out["ok"] != true
+        || out["result"]["dnoi"]["verified"] != true
+        || out["result"]["dnoi"]["persisted"] != true
+    {
         return;
     }
     if !cognition::valid(before) {
@@ -309,14 +318,21 @@ pub(crate) fn suppress(before: &Value, args: &Value, out: &mut Value) {
         return;
     };
     let key = artifact(subject, path);
-    if m["continuity"]["blocked"]
+    let blocked = m["continuity"]["blocked"]
         .as_array()
-        .is_some_and(|a| a.iter().any(|x| x == &key))
+        .is_some_and(|a| a.iter().any(|x| x == &key));
+    if blocked
+        || out["result"]["relations"]["suggestions"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
     {
         if let Some(updated) =
             repair::restore(&key, &out["result"], &m["continuity"]["repairs"][&key])
         {
             out["result"]["relations"] = updated;
+            return;
+        }
+        if !blocked || !out["result"]["relations"].is_object() {
             return;
         }
         let r = &mut out["result"]["relations"];
@@ -754,6 +770,107 @@ mod tests {
             .collect();
         observation(json!(rows), false)
     }
+    #[test]
+    fn product_rule_survives_restart_without_a_developer_label() {
+        const STAGE: &str = "DAMAR_TEST_INTERACTION_STAGE";
+        if let Ok(stage) = std::env::var(STAGE) {
+            let epoch = cognition_v5::guard(&data_dir(), None).unwrap();
+            let mut before = cognition_v5::begin_task(&data_dir(), "periksa berkas tabel");
+            let args = json!({"path":"ledger.csv"});
+            let snapshot = before.clone();
+            let mut out = mind::scoped_turn(&snapshot, || {
+                crate::execute_with_snapshot("workspace_read", &args, false, &mut before)
+            });
+            crate::settle_workspace("workspace_read", &args, &mut out);
+            assert_eq!(out["result"]["dnoi"]["verified"], true);
+            suppress(&before, &args, &mut out);
+            let r = &out["result"]["relations"];
+            if stage == "apply" || stage == "transfer" {
+                let i: i64 = if stage == "apply" { 16 } else { 17 };
+                let z = i * i % 19;
+                assert_eq!(r["scope"], "validated_local_interaction", "{r}");
+                assert_eq!(
+                    r["suggestions"][0]["candidate"],
+                    5 * i * z - 8 * i + 11 * z + 9
+                );
+            } else {
+                assert!(r["suggestions"][0].is_null(), "{r}");
+            }
+            let call = json!({"name":"workspace_read","args":args,"result":out});
+            autonomy::record_bound(&stage, &[call], epoch, &before).unwrap();
+            return;
+        }
+        let root = std::env::temp_dir().join(hex_bytes(&random_bytes(16)));
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        for (stage, n, holes) in [
+            ("observe", 13, 2),
+            ("later", 15, 1),
+            ("check", 16, 0),
+            ("apply", 16, 1),
+            ("transfer", 17, 1),
+            ("drift", 18, 1),
+        ] {
+            let mut csv = String::from("u,v,result\n");
+            for i in 0..n + holes {
+                let z = i * i % 19;
+                let y: i64 = 5 * i * z - 8 * i + 11 * z + if stage == "drift" { 10 } else { 9 };
+                let label = if i < n { y.to_string() } else { String::new() };
+                csv.push_str(&format!("{i},{z},{label}\n"));
+            }
+            std::fs::write(work.join("ledger.csv"), &csv).unwrap();
+            let output=std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact","simbion::continual::continuity::tests::product_rule_survives_restart_without_a_developer_label","--nocapture"])
+                .env("DAMAR_WORKSPACE",&work).env("DAMAR_RUST_DATA_DIR",root.join("profile"))
+                .env(STAGE,stage).current_dir(&work).output().unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{stage} {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                std::fs::read_to_string(work.join("ledger.csv")).unwrap(),
+                csv
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn autonomous_product_learning_without_prior_failure() {
+        for seed in 1..=100i64 {
+            let db = db();
+            let cycle = |turn: u64, n: i64, missing: i64, bias: i64| {
+                let mut expected = 0;
+                let rows: Vec<_> = (0..n + missing)
+                    .map(|i| {
+                        let x = i - 5;
+                        let z = (i * i + seed) % 23;
+                        let value = x * z * (seed % 7 + 1) - 3 * x + z + bias;
+                        expected = value;
+                        json!({"left":x,"right":z,"total":(i<n).then_some(value)})
+                    })
+                    .collect();
+                let mut c = observation(json!(rows), false);
+                let state = frame(&db, turn);
+                let args = c["args"].clone();
+                suppress(&state, &args, &mut c["result"]);
+                record(&db, &turn.to_string(), &[c.clone()], &state, turn).unwrap();
+                (
+                    c["result"]["result"]["relations"]["suggestions"][0]["candidate"].as_i64(),
+                    expected,
+                )
+            };
+            assert_eq!(cycle(1, 13, 2, seed).0, None);
+            assert_eq!(cycle(2, 15, 1, seed).0, None);
+            cycle(3, 16, 0, seed);
+            let (guess, truth) = cycle(4, 16, 1, seed);
+            assert_eq!(guess, Some(truth), "seed {seed}");
+            assert_eq!(cycle(5, 17, 1, -seed).0, None);
+        }
+    }
+
     #[test]
     fn self_repair_needs_fresh_distinct_commitments() {
         let db = db();

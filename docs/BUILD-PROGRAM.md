@@ -123,6 +123,12 @@ Rencana integrasi:
 | S4 | selesai | `simbion.instinct` (score|reset) baseline startup/network/apps/processes; test `twin_snapshot_and_instinct_score_run` |
 | S5 | selesai | `simbion.remote` (exec|add|remove|list|fleet|a2a.start|stop|status|call); test `remote_fleet_and_a2a_roundtrip` |
 | S6 | selesai | `simbion.redteam` (status|run|report|list|checks) self-red-team host + gate probes + laporan bergradasi; `simbion.honeypot` (status|start|stop|events|clear, loopback default, LAN wajib `confirm_lan`); test `redteam_report_is_grounded_and_persisted`, `honeypot_logs_connections` |
-| S7-S12 | belum | lanjut sesuai tabel sprint di atas |
+| S7 | selesai | `simbion.twin` (status|snapshot|diff|replay|restart|drift): replay kronologis dry-run (`applied:false`), restart plan `twin/restart.json`, drift 24 jam (level `calm|notice|warn|alert`, timeline, persist `drift-*.json` + `drift-latest.json`), snapshot kosong diabaikan; `PresenceView.drift` + event `damar-presence-drift`; host loop snapshot tiap 600 tick dan drift tiap 300 tick; test `twin_snapshot_and_instinct_score_run` |
+| S8 | selesai | Companion HP HTTP presence (`companion.rs`): loopback default `127.0.0.1:29625`, LAN wajib `confirm_lan`, token minimal 16 karakter (disimpan di `simbion-v2/companion/companion.json`), endpoint publik `/health` + `/companion.html` + `/companion.js`, endpoint token `state|voice|say|speak|listen|token`, UI mobile `companion.html` + `companion.js`; test `companion_http_roundtrip_with_token`; live `GET /health` 200, halaman 200, tanpa token 401, dengan token 200 |
+| S9 | lulus lokal | Riwayat waktu dan folder, konsolidasi terjadwal. Lihat [bukti V12](../rust/COGNITION-V12.md). |
+| S10 | terpisah | Belum dievaluasi dalam pengujian ini. |
+| S11 | sebagian | Firewall dan jalur offline diuji. Model GGUF nyata dan cakupan sandbox penuh belum diverifikasi. |
+| S12 | sebagian | Pengujian Edge terisolasi lulus. Penerimaan empat aplikasi Windows masih terbuka. |
 
-Test terakhir: `cargo +stable-x86_64-pc-windows-msvc test -p damar-core --target x86_64-pc-windows-msvc simbion::` -> 228 passed; 0 failed; 9 ignored.
+Test terakhir: `cargo +stable-x86_64-pc-windows-msvc test -p damar-core --target x86_64-pc-windows-msvc simbion::` -> 228 passed; 0 failed; 9 ignored; `companion::` -> 1 passed; 0 failed.
+Live: core port 29623 `/health` READY; `GET /api/presence` memuat `view.drift`; Companion port 29625 `health=200`, `page=200`, `js=200`, `noauth=401`, `auth=200`, `token_check={"authorized":true,"ok":true}`.

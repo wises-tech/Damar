@@ -1081,13 +1081,8 @@ fn checked(v: &Value, sources: &[Value]) -> Option<String> {
         let evidence = sources.get(i)?["text"].as_str()?;
         let quote = claim["support"].as_str()?.trim();
         let raw = claim["claim"].as_str()?;
-        let overlap = {
-            let qw: Vec<&str> = quote.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3).collect();
-            let el = evidence.to_lowercase();
-            !qw.is_empty() && qw.iter().filter(|w| el.contains(&w.to_lowercase())).count() * 2 >= qw.len()
-        };
         if quote.chars().count() < 16
-            || !(evidence.contains(quote) || overlap)
+            || !evidence.contains(quote)
             || raw.contains(['[', ']', '<', '>', '\n'])
             || raw.contains("www.")
             || raw.len() > 600
@@ -1102,19 +1097,14 @@ fn checked(v: &Value, sources: &[Value]) -> Option<String> {
             return None;
         }
         let text = safe(raw, 600)?;
-        if claim["second_source"].as_u64().is_some() {
+        if !claim["second_source"].is_null() || !claim["second_support"].is_null() {
             let j = claim["second_source"].as_u64()?.checked_sub(1)? as usize;
             let second = sources.get(j)?;
             let other = claim["second_support"].as_str()?.trim();
-            let other_overlap = {
-                let ow: Vec<&str> = other.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3).collect();
-                let sl = second["text"].as_str().unwrap_or("").to_lowercase();
-                !ow.is_empty() && ow.iter().filter(|w| sl.contains(&w.to_lowercase())).count() * 2 >= ow.len()
-            };
             if i == j
                 || sources[i]["url"] == second["url"]
                 || other.chars().count() < 16
-                || !(second["text"].as_str()?.contains(other) || other_overlap)
+                || !second["text"].as_str()?.contains(other)
                 || quote.eq_ignore_ascii_case(other)
             {
                 return None;
@@ -1355,6 +1345,18 @@ mod tests {
         );
     }
     #[test]
+    fn evidence_replay_twenty_pairs() {
+        for n in 101..=120 {
+            let quote = format!("Study {n} enrolled {} participants.", n * 7);
+            let sources = [json!({"text":quote, "url":"https://fixture.invalid/study"})];
+            let mut v = json!({"claims":[{"claim":quote, "source":1, "support":quote}]});
+            assert!(checked(&v, &sources).is_some());
+            v["claims"][0]["support"] = json!(quote.replace("enrolled", "never enrolled"));
+            assert!(checked(&v, &sources).is_none());
+        }
+    }
+
+    #[test]
     fn corroboration_needs_distinct_sources_and_exact_quotes() {
         let a = "The experiment contained 23 samples.";
         let b = "All 23 specimens were analysed.";
@@ -1364,6 +1366,8 @@ mod tests {
         for (key, v) in [
             ("second_source", json!(1)),
             ("second_support", json!("Completely unrelated 23.")),
+            ("second_support", json!("All 23 specimens were never analysed.")),
+            ("second_source", json!("2")),
         ] {
             let old = claims["claims"][0][key].clone();
             claims["claims"][0][key] = v;
@@ -1449,6 +1453,8 @@ mod tests {
             ("claim", json!("Jumlah sampel 5.")),
             ("claim", json!("Baca [9]")),
             ("support", json!("An invented quote not on the page.")),
+            ("support", json!("A total of 35 samples were not observed.")),
+            ("support", json!("A total of 350 samples were observed.")),
         ] {
             let mut bad = v.clone();
             bad["claims"][0][key] = value;

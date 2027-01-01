@@ -1084,7 +1084,7 @@ function createOAuthLogin({ keyStore, fetch, now = Date.now, registrySync = null
           identity: st.identity,
           sync: st.syncNote,
           lastOutcome: st.lastOutcome,
-          models: P.models || [],
+          models: connState === 'connected' && Array.isArray(st.models) ? st.models : [],
         };
       }),
     };

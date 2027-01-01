@@ -134,11 +134,14 @@ function createR9Routes({ directory, deployment = null, diagnostics = null, read
       const go = () => require('./cognitive.cjs').runScope.run(scope, () => hub.run(run.worker, task, { exec, signal: ws?.ctxSignal || null }));
       result = exec.role === 'superadmin' && turnContext
         ? await turnContext.run({ id: ws.parentTurnId, signal: ws.ctxSignal, cliSession: ws.cliSession, sessionKey: ctxKey, root: ws.root, subagent: { worker: run.worker, runId } }, go)
-        : await go();
+        : turnContext
+          ? await turnContext.run({ id: runId, signal: new AbortController().signal,
+              subagent: { worker: run.worker, runId } }, go)
+          : await go();
     }
     catch { result = { ok: false, error: 'WORKER_EXCEPTION' }; }
     finally { if (ctxKey) toolContexts?.delete(ctxKey); workspaces.delete(runId); }
-    const mine = provider.ledger.slice(start).filter(e => !claimed.has(e.responseId) && (e.subagentRunId === runId || (!e.tools && !e.subagentRunId && String(e.lastUser || '').includes(run.task.slice(0, 120)))));
+    const mine = provider.ledger.slice(start).filter(e => !claimed.has(e.responseId) && (e.subagentRunId === runId || (!turnContext && !e.tools && !e.subagentRunId && e.status !== 'PENDING' && e.lastUser === run.task)));
     for (const e of mine) claimed.add(e.responseId);
     for (const e of mine) {
       const confirmed = e.usageReported && Number.isSafeInteger(e.promptTokens) && Number.isSafeInteger(e.completionTokens);

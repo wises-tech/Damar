@@ -1,7 +1,3 @@
-# Runtime-only public tree: no unit-test suites, prototypes, audit docs, or
-# owner data are published, so CI verifies exactly what a fresh clone ships:
-# tracked-file syntax, Finance-empty scan, and the Rust workspace tests on
-# the MSVC toolchain. `npm test` runs the same three checks locally.
 name: Fresh-clone gate
 
 on:
@@ -31,6 +27,12 @@ jobs:
 
     - name: Finance ships empty (tracked set scan)
       run: python scripts/scan-finance-public.py --tracked
+
+    - name: Desktop bridge and Presence state machine
+      run: node --test --test-concurrency=1 apps/desktop/tests/live-cli-bridge.test.cjs apps/desktop/tests/presence-fsm.test.cjs
+
+    - name: Cognitive profile controls
+      run: python -B -m unittest discover -s scripts/simbion -p "test_*profile.py"
 
     - name: Rust MSVC toolchain
       uses: dtolnay/rust-toolchain@stable

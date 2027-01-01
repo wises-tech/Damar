@@ -3,11 +3,9 @@
 // model switching reflected in receipts, user-defined connection connect/select, live selection refused without a grant (no inference),
 // /connect validation and API-key non-disclosure. Usage: node tests/core-provider-config.cjs <out.jsonl>
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), assert = require('node:assert/strict'), { spawn } = require('node:child_process');
-const root = path.resolve(__dirname, '..'), out = process.argv[2], base = 'http://127.0.0.1:29623';
-const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
-const dir = `D:/Damar/R9_WORK/r7r3-scratch/claude-provider-${stamp}`;
+const root = path.resolve(__dirname, '..'), out = process.argv[2];
+const { base, dir, env } = require('./isolated-core.cjs')();
 const rows = []; const record = (step, data) => { const r = { t: new Date().toISOString(), step, ...data }; rows.push(r); console.log(JSON.stringify(r)); };
-const env = { ...process.env, DAMAR_CORE_TEST_FIXTURES: '1' }; delete env.DAMAR_TOKEN; delete env.NODE_OPTIONS;
 const host = spawn(path.join(root, 'inherited-v53/node.exe'), [path.join(root, 'src/core-host/core-host.cjs'), dir], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
 let so = ''; const ready = new Promise((res, rej) => { host.stdout.on('data', d => { so += d; if (so.includes('{"status":"READY"')) res(); }); host.on('exit', c => rej(Error('HOST_EXIT_' + c))); setTimeout(() => rej(Error('READY_TIMEOUT')), 90000).unref(); });
 const exited = new Promise(r => host.on('exit', r));

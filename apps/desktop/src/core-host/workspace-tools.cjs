@@ -430,6 +430,12 @@ function createWorkspaceTools({ AITool, authority, broker, protectedRoots, exes,
   // Consequential calls on the same workspace run one at a time (no write/run interleaving across sessions).
   const locks = new Map();
   const serial = (root, fn) => { const key = lower(root), prev = locks.get(key) || Promise.resolve(); const next = prev.then(fn, fn); locks.set(key, next.catch(() => {})); return next; };
+  function organBase() {
+    if (process.env.NODE_ENV !== 'test' && process.env.DAMAR_CORE_TEST_FIXTURES !== '1') return 'http://127.0.0.1:29623';
+    const port = Number(process.env.DAMAR_CORE_PORT);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 29623) throw Error('ISOLATED_CORE_REQUIRED');
+    return 'http://127.0.0.1:' + port;
+  }
   const ctxOf = (execution, { councilReadAllowed = false } = {}) => {
     const sessionId = execution?.ingress?.sessionId ?? execution?.exec?.sessionId ?? null;
     const ctx = sessionId ? broker.context(sessionId) : null;
@@ -556,7 +562,7 @@ function createWorkspaceTools({ AITool, authority, broker, protectedRoots, exes,
         const action = organAction(String(args?.organ || ''), 'ui-' + crypto.randomUUID());
         if (!action) return fail(Error('ORGAN_UNKNOWN'));
         ctx.emit({ type: 'ui_action', ...action });
-        const base = 'http://127.0.0.1:29623';
+        const base = organBase();
         const rec = await fetch(base + '/api/r9/control/session-recover', { method: 'POST', headers: { Origin: base, 'x-damar-control-recover': '1', 'sec-fetch-site': 'same-origin' } });
         const token = (await rec.json().catch(() => null))?.data?.owner;
         if (!token) return fail(Error('CORE_SESSION_RECOVER_FAILED_' + rec.status));
@@ -573,9 +579,10 @@ function createWorkspaceTools({ AITool, authority, broker, protectedRoots, exes,
     // tool call and few tokens instead of wandering exploration.
     tool({ name: 'organ_status', description: 'Baca keadaan live organ Damar sendiri dalam satu panggilan: presence, orb, notch, cli, control, mata-dewa (lapisan aktif, CCTV, gempa BMKG+USGS), council (diskusi, ronde, proposal), cybersec, otomasi, finance, projects. Pakai ini dulu untuk demo/status organ apa pun.',
       parameters: { type: 'object', properties: { organ: { type: 'string', enum: ['presence', 'orb', 'notch', 'cli', 'control', 'mata-dewa', 'council', 'cybersec', 'otomasi', 'finance', 'projects'] } }, required: ['organ'] },
-      execute: async (args) => { try {
+      execute: async (args, execution) => { try {
+        ctxOf(execution);
         const organ = String(args?.organ || '');
-        const base = 'http://127.0.0.1:29623';
+        const base = organBase();
         const rec = await fetch(base + '/api/r9/control/session-recover', { method: 'POST', headers: { Origin: base, 'x-damar-control-recover': '1', 'sec-fetch-site': 'same-origin' } });
         const token = (await rec.json().catch(() => null))?.data?.owner;
         if (!token) return fail(Error('CORE_SESSION_RECOVER_FAILED_' + rec.status));
@@ -638,8 +645,9 @@ function createWorkspaceTools({ AITool, authority, broker, protectedRoots, exes,
         radiusKm: { type: 'number', description: 'Radius saring km (bawaan petir 100, lain 150).' },
         limit: { type: 'number' }, text: { type: 'string', description: 'WAJIB: pertanyaan owner apa adanya persis, untuk inferensi jenis/tempat.' },
       }, required: ['kind', 'place', 'text'] },
-      execute: async (args) => { try {
-        const base = 'http://127.0.0.1:29623';
+      execute: async (args, execution) => { try {
+        ctxOf(execution);
+        const base = organBase();
         const rec = await fetch(base + '/api/r9/control/session-recover', { method: 'POST', headers: { Origin: base, 'x-damar-control-recover': '1', 'sec-fetch-site': 'same-origin' } });
         const token = (await rec.json().catch(() => null))?.data?.owner;
         if (!token) return fail(Error('CORE_SESSION_RECOVER_FAILED_' + rec.status));

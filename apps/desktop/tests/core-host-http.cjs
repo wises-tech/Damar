@@ -1,5 +1,5 @@
 'use strict';
-// Live authenticated HTTP proof against the run-owned isolated Core host on 29623.
+// Live authenticated HTTP proof against the run-owned isolated Core host on a private port.
 // Usage: node tests/core-host-http.cjs <evidence.jsonl>
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +9,7 @@ const { CoreReadClient } = require('../src/cli/core-read-client.cjs');
 const { readCatalog } = require('../src/cli/core-catalog.cjs');
 
 const out = process.argv[2];
-const base = 'http://127.0.0.1:29623';
+const { base, env, port } = require('./isolated-core.cjs')();
 const host = path.join(__dirname, '../src/core-host/core-host.cjs');
 const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 const rows = [];
@@ -19,7 +19,6 @@ function cleanup() { for (const c of launched) if (c.exitCode === null) { if (c.
 const record = (step, data) => { const row = { t: new Date().toISOString(), step, ...data }; rows.push(row); console.log(JSON.stringify(row)); };
 
 function launch(directory) {
-  const env = { ...process.env, DAMAR_CORE_TEST_FIXTURES: '1' }; delete env.DAMAR_TOKEN; delete env.NODE_OPTIONS;
   const child = spawn(process.execPath, [host, directory], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', d => { stdout += d; }); child.stderr.on('data', d => { stderr += d; });
@@ -35,7 +34,7 @@ function launch(directory) {
 const raw = (route, opts = {}) => fetch(base + route, { redirect: 'error', signal: AbortSignal.timeout(5000), ...opts });
 
 (async () => {
-  const dirA = `D:/Damar/R9_WORK/r7r3-scratch/claude-core-${stamp}-a`;
+  const dirA = `${env.DAMAR_DATA_ROOT}/claude-core-${stamp}-a`;
   const t0 = performance.now();
   const a = launch(dirA);
   const readyA = await a.ready;
@@ -93,7 +92,7 @@ const raw = (route, opts = {}) => fetch(base + route, { redirect: 'error', signa
     ['POST', '/api/v1/console/tools', auth, 405],
     ['GET', '/api/v1/console/tools', { ...auth, origin: 'http://evil.example' }, 403],
     ['GET', '/v1/chat/completions', auth, 404],
-    ['GET', '/mcp', auth, 404],
+    ['GET', '/mcp', auth, 401],
   ];
   for (const [method, route, headers, expected] of negatives) {
     const r = await raw(route, { method, headers });
@@ -102,9 +101,9 @@ const raw = (route, opts = {}) => fetch(base + route, { redirect: 'error', signa
     record('route-negative', { method, path: route.replace(token, '<redacted>'), status: r.status });
   }
   // fetch() cannot override Host; use raw http for the DNS-rebinding style negative.
-  const hostStatus = await new Promise((resolve, reject) => require('node:http').get({ host: '127.0.0.1', port: 29623, path: '/api/v1/console/tools', headers: { ...auth, host: 'localhost:29623' } }, r => { r.resume(); resolve(r.statusCode); }).on('error', reject));
+  const hostStatus = await new Promise((resolve, reject) => require('node:http').get({ host: '127.0.0.1', port, path: '/api/v1/console/tools', headers: { ...auth, host: 'localhost:' + port } }, r => { r.resume(); resolve(r.statusCode); }).on('error', reject));
   assert.equal(hostStatus, 403);
-  record('route-negative', { method: 'GET', path: '/api/v1/console/tools', hostHeader: 'localhost:29623', status: hostStatus });
+  record('route-negative', { method: 'GET', path: '/api/v1/console/tools', hostHeader: 'localhost:' + port, status: hostStatus });
 
   // Produktivitas (MCP) mounts: reads reach Core with the real registry; writes are forwarded to the
   // canonical manager gate, which refuses them (the host itself never executes a console write).
@@ -129,7 +128,7 @@ const raw = (route, opts = {}) => fetch(base + route, { redirect: 'error', signa
   assert.equal(prodQuery.status, 404);
   record('route-negative', { method: 'GET', path: '/api/v1/console/mcp/productivity?x=1', status: prodQuery.status });
 
-  const dirB = `D:/Damar/R9_WORK/r7r3-scratch/claude-core-${stamp}-b`;
+  const dirB = `${env.DAMAR_DATA_ROOT}/claude-core-${stamp}-b`;
   const b = launch(dirB);
   const errB = await b.ready.then(() => 'UNEXPECTED_READY', e => e.message);
   assert.match(errB, /EXITED_1/); assert.match(b.stderr(), /CORE_ENDPOINT_IN_USE_NOT_TOUCHED|EADDRINUSE/);
@@ -144,7 +143,7 @@ const raw = (route, opts = {}) => fetch(base + route, { redirect: 'error', signa
   assert.equal(offline.state, 'UNAVAILABLE'); assert.equal(offline.httpStatus, 503);
   record('clean-stop-offline', { exitCode: codeA, finished: true, offlineState: offline.state, offlineStatus: offline.httpStatus });
 
-  const dirC = `D:/Damar/R9_WORK/r7r3-scratch/claude-core-${stamp}-c`;
+  const dirC = `${env.DAMAR_DATA_ROOT}/claude-core-${stamp}-c`;
   const t1 = performance.now();
   const c = launch(dirC); await c.ready;
   const ov2 = await (await raw('/api/r7r3/overview')).json();

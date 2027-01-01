@@ -92,7 +92,7 @@ pub(crate) fn frame_from(v: &Value) -> Value {
     frame(v)
 }
 // Metadata only. Never follow symlinks or open user file contents.
-fn scan(root: &Path) -> Value {
+fn scan(root: &Path, namespace: &str) -> Value {
     let Ok(items) = std::fs::read_dir(root) else {
         return json!({"observed":false});
     };
@@ -134,14 +134,14 @@ fn scan(root: &Path) -> Value {
             "dll" | "exe" | "so" | "dylib" => "binary",
             _ => "file",
         };
-        let id = hash(format!("{}:{:?}", life().0, p).as_bytes());
+        let id = hash(format!("{}:{:?}", namespace, item.file_name()).as_bytes());
         let stamp = hash(format!("{}:{}:{:?}", id, m.len(), m.modified().ok()).as_bytes());
         nodes.push(json!({"id":id,"kind":kind,"stamp":stamp}));
     }
     nodes.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     json!({"observed":true,"nodes":nodes,"observed_ms":now_ms(),"truncated":truncated,"skipped":skipped,"recursive":false})
 }
-pub(super) fn snapshot(goal: &str, history: &Value) -> Value {
+pub(super) fn snapshot(goal: &str, history: &Value, namespace: Option<&str>) -> Value {
     let tools = crate::agent_tools();
     let names = tools
         .iter()
@@ -158,7 +158,7 @@ pub(super) fn snapshot(goal: &str, history: &Value) -> Value {
         edges.push(json!({"from":process,"relation":"running_binary","to":hash(format!("{}:{:?}",life().0,path).as_bytes()),"at":now_ms()}))
     }
     let files = if cognition::matches_goal(goal, "files") || goal.contains("peta tubuh") {
-        scan(&crate::workspace_root())
+        scan(&crate::workspace_root(), namespace.unwrap_or(&life().0))
     } else {
         Value::Null
     };
@@ -203,6 +203,7 @@ mod tests {
         let graph = snapshot(
             "",
             &json!([{"app":"photo","effect":"e","binding":"b","origin":"disputed","at":100}]),
+            None,
         );
         assert!(graph["edges"]
             .as_array()
@@ -220,14 +221,18 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let p = root.join("private-name.rs");
         std::fs::write(&p, "private contents").unwrap();
-        let first = scan(&root);
+        let first = scan(&root, "session");
         assert!(!first.to_string().contains("private"));
+        assert_ne!(
+            first["nodes"][0]["id"],
+            scan(&root, "after-erase")["nodes"][0]["id"]
+        );
         std::fs::write(&p, "x").unwrap();
-        let next = scan(&root);
+        let next = scan(&root, "session");
         assert_eq!(first["nodes"][0]["id"], next["nodes"][0]["id"]);
         assert_ne!(first["nodes"][0]["stamp"], next["nodes"][0]["stamp"]);
         std::fs::remove_file(p).unwrap();
-        assert_eq!(scan(&root)["nodes"], json!([]));
+        assert_eq!(scan(&root, "session")["nodes"], json!([]));
         std::fs::remove_dir(root).unwrap()
     }
     #[test]

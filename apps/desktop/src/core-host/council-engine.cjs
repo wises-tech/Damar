@@ -181,7 +181,7 @@ function inferLegacyCaseSignature(record = {}) {
       source: 'cybersec',
       domain: 'Cyber Defense',
       actor: 'werkudara',
-      signalClass: 'cyber_alert',
+      signalClass: /port berisiko terbuka/i.test(txt) ? 'port_risk_open' : 'cyber_alert',
     });
   } else if (!cid && !record.autonomous) {
     return null;
@@ -829,7 +829,7 @@ function createCouncilEngine({
           id,
           source: 'cybersec',
           domain: 'Cyber Defense',
-          signalClass: a.category || a.type || a.ruleId || a.code || 'cyber_alert',
+          signalClass: /port berisiko terbuka/i.test(title) ? 'port_risk_open' : (a.category || a.type || a.ruleId || a.code || 'cyber_alert'),
           severity: clean(String(a.severity || 'TINGGI').toUpperCase(), 20),
           title,
           trigger: detail,

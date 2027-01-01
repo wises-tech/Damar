@@ -97,7 +97,7 @@ Bring your own model. Connect a subscription login or an OpenAI compatible provi
 | Mata Dewa | Public world data and official public camera feeds on one globe. |
 | Simbion | Live host discovery and capability map for grounded computer use. |
 
-The desktop shell is Rust and Tauri. The old Electron application has been removed from the live path.
+The supported desktop path uses Rust Core and Tauri. The CLI defaults to loopback port 29623. The Electron Presence entry point and Node Core host under `apps/desktop/src` remain for compatibility and test fixtures. The older daemon on port 3000 is a separate service. Run fixture hosts with their own temporary data directory and isolated port. See [functional evidence and release limits](rust/COGNITION-V12.md).
 
 <br />
 

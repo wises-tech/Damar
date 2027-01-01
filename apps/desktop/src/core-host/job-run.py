@@ -6,7 +6,7 @@ Two independent boundaries, both mandatory (fails closed with exit 125 if either
 1. Windows Job Object (resource and lifetime): the wrapper puts itself into a new job with KILL_ON_JOB_CLOSE, a
    32-process limit and a 1 GiB job memory limit; the command inherits the job, so when the wrapper exits (command
    finished, or the Core host killed it on timeout/cancel) Windows terminates every process still in it.
-2. AppContainer "DAMAR.Sandbox" with NO capabilities (authority): the command runs under a sandbox SID that has no
+2. AppContainer "DAMAR.Sandbox.v2" with NO capabilities (authority): the command runs under a sandbox SID that has no
    network access (internet and loopback) and can open only objects whose ACL names that SID (or ALL APPLICATION
    PACKAGES, e.g. read-only system folders). The wrapper grants exactly: Modify on the workspace, Read+Execute on the
    interpreter / script folders it needs. Writes anywhere else, including through a junction or symlink swapped into
@@ -27,7 +27,9 @@ KILL_ON_JOB_CLOSE, ACTIVE_PROCESS, JOB_MEMORY, DIE_ON_UNHANDLED_EXCEPTION = 0x20
 EXTENDED_LIMIT_INFORMATION = 9
 BASIC_UI_RESTRICTIONS = 4
 UI_RESTRICTIONS_ALL = 0x000000FF
-CONTAINER = "DAMAR.Sandbox"
+# Versioned container identity: a fresh profile starts with no legacy ACEs on ancestors (an
+# older build/experiment could have granted the previous SID read access outside the workspace).
+CONTAINER = "DAMAR.Sandbox.v2"
 PSID = ctypes.c_void_p
 
 
@@ -148,12 +150,14 @@ def has_acl_rights(path, sid_text, rights):
     for line in lines:
         upper = line.upper()
         is_deny = "(DENY)" in upper or "(N)" in upper
-        if sid_text in line:
+        # Match the exact SID token (icacls prints "<SID>:<rights>"), never a prefix: an unrelated
+        # AppContainer SID such as S-1-15-2-1236226241-... starts with the ALL APPLICATION PACKAGES text.
+        if sid_text + ":" in line:
             if is_deny:
                 return False
             if any(r in upper for r in want_sid):
                 sid_allow = True
-        if rights == "(RX)" and ("ALL APPLICATION PACKAGES" in upper or "ALL RESTRICTED APPLICATION PACKAGES" in upper or "S-1-15-2-1" in upper):
+        if rights == "(RX)" and ("ALL APPLICATION PACKAGES" in upper or "ALL RESTRICTED APPLICATION PACKAGES" in upper or "S-1-15-2-1:" in upper):
             if is_deny:
                 return False
             if any(r in upper for r in want_pkg):

@@ -763,6 +763,7 @@ pub(crate) fn spawn() {
                 // 144 kept) and refresh the drift report every 5 min.
                 if tick % 600 == 0 {
                     super::twin::scheduled_snapshot();
+                    let _ = super::knowledge::scheduled_dream();
                 }
                 if tick % 300 == 0 {
                     super::twin::scheduled_drift();
