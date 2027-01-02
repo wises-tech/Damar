@@ -250,6 +250,7 @@
   }
   clearVoiceOutputLevel();
   function stopVoiceLoop() {
+    window.DamarOrbCall?.stopSpeech?.();
     if (voiceRaf) { nativeCancel(voiceRaf); voiceRaf = 0; }
     clearVoiceOutputLevel();
   }
@@ -855,6 +856,9 @@
         window.__DAMAR_VOICE_LAST__ = session.telemetry();
         pumpPlayback(session);
       };
+      // Prepare the mouth track only for a visible call. A rig or alignment
+      // failure must never prevent speech playback.
+      try { window.DamarOrbCall?.bindSpeech?.(src, item.text); } catch {}
       src.start(0);
     } catch {
       item.state = 'failed';
@@ -868,7 +872,7 @@
     const trimmed = String(text || '').trim();
     if (!trimmed || session.cancelled || session.speechHeld) return;
     const idx = session.queue.length;
-    const steps = Number.isInteger(stepsOverride) ? stepsOverride : (Number.isInteger(session.opts.steps) ? session.opts.steps : (idx === 0 ? 3 : 5));
+    const steps = Number.isInteger(stepsOverride) ? stepsOverride : (Number.isInteger(session.opts.steps) ? session.opts.steps : 5);
     session.queue.push({ idx, text: trimmed, steps, retryCount: 0, state: 'queued', audioBuffer: null, wavBytes: 0, wavHash: null, synthMs: null, fxMs: 0, ipcMs: null, durationMs: null });
     pumpSynthesis(session);
   }
@@ -968,7 +972,7 @@
         return fresh.donePromise;
       }
       const chunks = splitFinalChunks(clean, false);
-      for (let i = 0; i < chunks.length; i++) enqueueSpeechChunk(s, chunks[i], i === 0 ? 3 : 5);
+      for (let i = 0; i < chunks.length; i++) enqueueSpeechChunk(s, chunks[i], 5);
       s.finalized = true;
       window.__DAMAR_VOICE_LAST__ = s.telemetry();
       finishSessionIfComplete(s);
@@ -979,7 +983,7 @@
     const session = createSpeechSession({ ...opts, t0: now, t2: now });
     const chunks = splitFinalChunks(clean, opts?.unchunked === true);
     for (let i = 0; i < chunks.length; i++) {
-      const steps = Number.isInteger(opts?.steps) ? opts.steps : (opts?.unchunked === true ? 5 : (i === 0 ? 3 : 5));
+      const steps = Number.isInteger(opts?.steps) ? opts.steps : 5;
       enqueueSpeechChunk(session, chunks[i], steps);
     }
     session.finalized = true;
@@ -988,7 +992,12 @@
   };
 
   function consumeStreamingTurnToken(delta) {
+    // One final answer, spoken once: streaming deltas are screen-only.
+    // Speaking early slices then re-speaking a summarized final made the
+    // voice change text mid-turn, so speech starts only from the final.
     const s = turnVoiceSession;
+    if (s && s.t1 == null && delta) s.t1 = performance.now();
+    return;
     if (!s || s.cancelled || s.finalized || s.streamingUnsafe) return;
     const d = String(delta || '');
     if (!d) return;

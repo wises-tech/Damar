@@ -14,7 +14,7 @@ function alwaysOnTopForStandby(standby) {
 //   - 'standby-orb': shrunk bottom-center Siri standby orb + toast footprint, alwaysOnTop: true
 //   - 'notch': shrunk top-center Notch + shadow + wake-strip footprint, alwaysOnTop: true
 const SURFACE_MODES = Object.freeze(['full', 'collapsed-orb', 'standby-orb', 'notch']);
-function computeWindowGeometryForSurface({ mode, workArea }) {
+function computeWindowGeometryForSurface({ mode, workArea, orbCall = false }) {
   const m = SURFACE_MODES.includes(mode) ? mode : 'full';
   const wa = workArea && Number.isFinite(workArea.width) && Number.isFinite(workArea.height)
     ? { x: Math.round(workArea.x || 0), y: Math.round(workArea.y || 0), width: Math.max(320, Math.round(workArea.width)), height: Math.max(240, Math.round(workArea.height)) }
@@ -27,8 +27,8 @@ function computeWindowGeometryForSurface({ mode, workArea }) {
     return { mode: m, bounds: { x, y, width, height }, alwaysOnTop: true, standby: true, focusable: false };
   }
   if (m === 'standby-orb') {
-    const width = Math.min(wa.width, 480);
-    const height = Math.min(wa.height, 180);
+    const width = orbCall ? wa.width : Math.min(wa.width, 480);
+    const height = orbCall ? wa.height : Math.min(wa.height, 180);
     const x = Math.round(wa.x + (wa.width - width) / 2);
     const y = Math.round(wa.y + wa.height - height);
     return { mode: m, bounds: { x, y, width, height }, alwaysOnTop: true, standby: true, focusable: false };

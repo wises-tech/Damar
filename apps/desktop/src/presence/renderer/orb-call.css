@@ -1,0 +1,248 @@
+/* The projection uses the bottom-centred Orb as its light source. */
+#orbHologram {
+  --gold-light: #ffdc90;
+
+  --anchor: 49px;
+  position: fixed;
+  inset: 0;
+  z-index: 481;
+  pointer-events: none;
+  color: white;
+  font:
+    13px 'Segoe UI',
+    sans-serif;
+  text-align: center;
+}
+#orbHologram[data-phase='thinking'] {
+  --gold-light: #ffc278;
+}
+#orbHologram[data-phase='speaking'] {
+  --gold-light: #fff2b6;
+}
+.oc-project {
+  position: absolute;
+  inset: 18px 0 0;
+}
+.oc-figure {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  display: flex;
+  justify-content: center;
+}
+.oc-figure canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+#orbHologram[data-model='ready'] .oc-figure {
+  opacity: 1;
+}
+#orbHologram[data-model='failed'] .oc-load {
+  opacity: 1;
+  animation: none;
+}
+#orbHologram[data-model='ready'] .oc-load {
+  display: none;
+}
+.oc-load,
+#orbCallNotice {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: linear-gradient(110deg, #241a10f7, #15110efa);
+  border: 1px solid #ffd99266;
+  border-radius: 24px;
+  color: #fff7e3;
+  box-shadow: 0 4px 16px #0003;
+  padding: 8px 15px;
+}
+.oc-load {
+  bottom: 45%;
+  opacity: 0;
+  animation: oc-delay 0.3s 2.5s forwards;
+}
+/* The live Orb remains in its native dock above the left slot. */
+body[data-orb-call='active'] #siriOrbDock {
+  transition: none !important;
+  left: calc(50% - min(158px, 48vw) + 34px) !important;
+  top: calc(100vh - 48px) !important;
+  z-index: 482;
+  transform: translate(-50%, -50%) scale(0.86) !important;
+  box-shadow: none;
+  pointer-events: none !important;
+}
+.oc-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(316px, 96vw);
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px 8px 63px;
+  border: 1px solid #e3c79747;
+  border-radius: 34px;
+  background:
+    radial-gradient(ellipse 120px 95px at 7% 20%, #75472180, transparent),
+    linear-gradient(160deg, #292624, #151518 73%);
+  box-shadow:
+    inset 0 1px #fff1,
+    0 6px 14px #0003;
+  color: #fffaf1;
+  text-align: left;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.oc-detail {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.oc-detail strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+}
+.oc-detail time {
+  font:
+    500 12px 'Segoe UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #ecc386;
+  margin-left: 9px;
+}
+.oc-detail span {
+  display: block;
+  font-size: 12px;
+  color: #d5d1cd;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-bar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 41px;
+  height: 41px;
+  border: 1px solid #ffffff20;
+  border-radius: 50%;
+  padding: 0;
+  color: #fff;
+  background: #ffffff10;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.14s;
+}
+.oc-bar button:hover {
+  background: #ffffff25;
+  transform: translateY(-1px);
+}
+.oc-bar button:active {
+  transform: scale(0.94);
+}
+.oc-bar button:focus-visible {
+  outline: 2px solid #ffce85;
+  outline-offset: 2px;
+}
+.oc-bar #orbHangup {
+  width: 48px;
+  border-radius: 23px;
+  background: linear-gradient(#ff635d, #d93843);
+  box-shadow: inset 0 1px #ffffff38;
+}
+.oc-bar #orbHangup:hover {
+  background: #ff5658;
+}
+.oc-bar button[aria-pressed='true'] {
+  color: #241f18;
+  background: #ffdc9e;
+}
+.oc-bar button[aria-pressed='false'] .oc-slash {
+  display: none;
+}
+#orbCallNotice {
+  position: fixed;
+  top: 8px;
+  z-index: 490;
+  font:
+    13px 'Segoe UI',
+    sans-serif;
+  pointer-events: none;
+}
+
+@keyframes oc-delay {
+  to {
+    opacity: 1;
+  }
+}
+.oc-touch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.oc-touch polygon {
+  fill: transparent;
+  pointer-events: all;
+  cursor: grab;
+}
+#orbHologram[data-action='picked'] .oc-touch polygon {
+  cursor: grabbing;
+}
+.oc-reaction,
+.oc-actions {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(130deg, #241b12f7, #14110ff7);
+  border: 1px solid #ecc37973;
+  box-shadow: 0 6px 18px #17090240;
+  color: #ffe8b1;
+}
+.oc-reaction {
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 14px;
+  white-space: nowrap;
+}
+.oc-actions:not([hidden]) {
+  top: 10px;
+  padding: 8px;
+  border-radius: 18px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: min(394px, 95vw);
+  gap: 4px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.oc-actions button {
+  font:
+    600 12px 'Segoe UI',
+    sans-serif;
+  padding: 8px 2px;
+  color: #ffedcf;
+  border: 1px solid #ffdf9a24;
+  background: #ffe2a20b;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.oc-actions button:hover {
+  background: #ffd289;
+  color: #211605;
+}
+#orbHologram .oc-actions[hidden],
+#orbHologram .oc-reaction[hidden] {
+  display: none;
+}

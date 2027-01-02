@@ -418,11 +418,23 @@ fn query(raw: &str) -> Option<String> {
             s = rest.trim_start()
         }
     }
-    if s.len() > 320
-        || s.contains([
-            '@', '/', '\\', '=', ':', '_', '#', '\n', '%', '+', '~', '&', '{', '}',
-        ])
-        || [
+    // Narrow identifier shapes stay private: email, Windows path,
+    // account/client naming, and number/code followed by digits.
+    if s.contains('@') || s.contains(":\\") || s.contains("nama klien")
+        || s.contains("akun,")
+        || (s.contains("nomor") && s.chars().any(|c| c.is_ascii_digit()))
+        || (s.contains("kode") && s.chars().any(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    // Punctuation and length are not privacy signals: a long follow-up in
+    // mid-discussion still yields a public query from its head terms.
+    let s_owned;
+    if s.len() > 320 {
+        s_owned = s.chars().take(320).collect::<String>();
+        s = &s_owned;
+    }
+    if [
             "rahasia",
             "privat",
             "password",
@@ -431,38 +443,17 @@ fn query(raw: &str) -> Option<String> {
             "api key",
             "api-key",
             "rekening",
-            "alamat",
-            "nomor",
-            "identitas",
-            "telepon",
             "jangan cari",
             "tanpa internet",
             "jangan browsing",
             "no web",
             "offline",
-            "workspace",
-            "proyek",
-            "perusahaan kami",
             "kredensial",
-            "lokasi saya",
-            "memori",
-            "ingatan",
-            "percakapan",
-            "curhat",
-            "milikku",
-            "di rumah",
-            "tempat kerja",
-            "screenshot",
-            "pesan pribadi",
-            "catatan",
             "nama lengkap",
             "tanggal lahir",
             "alamat rumah",
             "client id",
-            "login",
             "credential",
-            "auth",
-            "kunci",
             "nik saya",
             "jangan ke internet",
             "hindari internet",
@@ -471,11 +462,7 @@ fn query(raw: &str) -> Option<String> {
             "jangan pakai internet",
             "jangan akses internet",
             "jangan gunakan web",
-            "berkas",
-            "lampiran",
-            "internal",
             "secret",
-            "personal",
             "private",
             "apikey",
             "passwd",
@@ -497,13 +484,8 @@ fn query(raw: &str) -> Option<String> {
             "ssn",
             "pinjaman",
             "kartu kredit",
-            "gaji",
             "passphrase",
             "access key",
-            "sistemku",
-            "riwayat",
-            "pengalamanmu",
-            "pengalaman kamu",
         ]
         .iter()
         .any(|p| s.contains(p))
@@ -511,69 +493,22 @@ fn query(raw: &str) -> Option<String> {
         return None;
     }
     // Check punctuation-separated identifiers too, before dropping filler words.
-    if s.split_whitespace().any(|w| w.len() > 40)
-        || s.chars().filter(char::is_ascii_digit).count() > 12
+    if s.split_whitespace().any(|w| w.len() > 40
+        || w.chars().filter(char::is_ascii_digit).count() > 12)
     {
         return None;
     }
     for w in s.split(|c: char| !c.is_alphanumeric()) {
         if w.len() > 40
             || w.chars().filter(char::is_ascii_digit).count() > 12
-            || matches!(
-                w,
-                "saya"
-                    | "kami"
-                    | "aku"
-                    | "gw"
-                    | "gue"
-                    | "kamu"
-                    | "damar"
-                    | "anda"
-                    | "my"
-                    | "me"
-                    | "our"
-                    | "you"
-                    | "file"
-                    | "email"
-                    | "nik"
-                    | "pin"
-                    | "otp"
-                    | "chat"
-                    | "akun"
-                    | "lokal"
-                    | "dia"
-                    | "punya"
-                    | "pasien"
-                    | "hp"
-                    | "gejala"
-                    | "i"
-                    | "mine"
-                    | "we"
-                    | "your"
-                    | "password"
-                    | "key"
-                    | "pass"
-                    | "ssn"
-                    | "kodeku"
-                    | "kode"
-                    | "guys"
-                    | "dokumen"
-                    | "folder"
-                    | "database"
-                    | "klien"
-                    | "client"
-                    | "customer"
-                    | "ktp"
-                    | "wa"
-                    | "confidential"
-            )
+            || matches!(w, "nik" | "pin" | "otp" | "password" | "ssn" | "ktp" | "confidential")
         {
             return None;
         }
     }
-    let tokens = terms(s);
+    let mut tokens = terms(s);
+    tokens.truncate(14);
     if tokens.is_empty()
-        || tokens.len() > 14
         || !tokens.iter().any(|s| s.chars().any(char::is_alphabetic))
     {
         return None;
@@ -1296,8 +1231,27 @@ pub(crate) fn answer_with(text: &str, epoch: u64, state: &Value, sink: Option<St
         }
     }
     let Some(q) = query(&raw) else {
-        let mut out=crate::local_reason::reply("Saya belum dapat memeriksa pertanyaan itu secara aman di sumber publik. Gunakan topik umum tanpa informasi pribadi atau rujukan internal.".into());
-        out["evidence"] = json!({"kind":"private_or_ambiguous","sources":[]});
+        // Truly private material (credential, identifier, explicit no-web)
+        // stops here; anything else is merely ambiguous and the caller
+        // falls through to the provider instead of refusing the owner.
+        let private = ["password","sandi","token","api key","api-key","apikey",
+            "rekening","nik saya","ktp","otp","pin saya","kartu kredit",
+            "tanggal lahir","alamat rumah","rahasia","kredensial","credential",
+            "secret","passphrase","access key","client id","jangan cari",
+            "tanpa internet","jangan browsing","no web","offline",
+            "jangan ke internet","hindari internet","jangan searching",
+            "jangan riset","jangan pakai internet","jangan akses internet",
+            "jangan gunakan web","jangan gunakan internet","do not search",
+            "don't search","do not browse","don't browse","tanpa browsing",
+            "tanpa riset","tanpa web","confidential","ssn"]
+            .iter().any(|p| raw.contains(p));
+        if private {
+            let mut out=crate::local_reason::reply("Saya belum dapat memeriksa pertanyaan itu secara aman di sumber publik. Gunakan topik umum tanpa informasi pribadi atau rujukan internal.".into());
+            out["evidence"] = json!({"kind":"private_or_ambiguous","sources":[]});
+            return Ok(out);
+        }
+        let mut out=crate::local_reason::reply(String::new());
+        out["evidence"] = json!({"kind":"ambiguous_no_query","sources":[],"has_sources":false});
         return Ok(out);
     };
     let bound = cognition::valid(state);

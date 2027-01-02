@@ -59,9 +59,10 @@ test('every full-Presence entry point converges on one shared opener', () => {
   assert.doesNotMatch(page, /mode === 'presence'\) \{ if \(uiSurfaceMode !== 'DASHBOARD'\)/);
   // Already-dashboard branch hides the island before syncing full.
   assert.match(page, /callIslandMode\('hide', \{ source: 'wakeFromMiniOrb-already'/);
-  // Orb gesture map stays: left = voice, right 1x = Presence, right 2x = Notch.
-  assert.match(page, /orbRightClickTimer = setTimeout\(\(\) => \{ orbRightClickTimer = null; wakeFromMiniOrb\(\); \}, 500\)/);
-  assert.match(page, /callIslandMode\('reveal', \{ source: 'orb-double-right-click'/);
+  // Left navigates. Only a right double-click starts a projected call.
+  assert.match(page, /orbLeftTimer = setTimeout/);
+  assert.match(page, /callIslandMode\('reveal', \{ source: 'orb-double-left-click'/);
+  assert.match(page, /now - last <= 500\) toggleOrbCall\(\)/);
 
   const island = read('src/presence/renderer/damar-island.js');
   assert.match(island, /function openPresence\(source\)/);

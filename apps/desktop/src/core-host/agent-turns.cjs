@@ -20,7 +20,7 @@ const TURN_HEADER = 'x-damar-turn';
 //   (1) credentials, (2) mass/irreversible deletions, (3) outbound send on behalf of user,
 //   (4) financial payment/purchase/transfer, (5) computer_use_* desktop control.
 // Owner approval ALWAYS opens execution; there is no terminal lockout.
-const GATE_CREDENTIAL_RE = /(credential|kredensial|password|kata\s*sandi|api[-_ ]?key|secret|vault|dpapi|cmdkey|\.ssh|credentials\.json|key[-_ ]?store|damar_token|access[-_ ]?token|refresh[-_ ]?token)/i;
+const GATE_CREDENTIAL_RE = /(\.ssh|id_rsa|id_ed25519|\.env\b|credentials\.json|auth\.json|token\.json|oauth-tokens|core-tokens|provider-keys|cmdkey|get-credential|wa-auth|\.pem\b|\.key\b|keychain)/i;
 const GATE_DELETE_RE = /(remove-item|rmdir|\brm\b|\bdel\b|erase|clear-content|git\s+clean|format-(volume|disk|partition)\b|delete\s+(file|folder|directory|all|item)|menghapus)/i;
 const GATE_OUTBOUND_SEND_RE = /(?:^|[._-])(?:send_?message|send_?email|send_?mail|whatsapp_?send|telegram_?send|git_?push|publish|broadcast|post_?tweet|post_?message)(?:$|[._-])/i;
 const GATE_PAYMENT_RE = /(?:^|[._-])(?:pay|payment|purchase|buy|transfer|checkout|billing|charge|order_?place|trade_?execute|swap_?execute)(?:$|[._-])/i;

@@ -94,31 +94,53 @@ fn fleet_exec(a: &Value) -> Result<Value> {
     if rows.is_empty() {
         return Err("FLEET_EMPTY".into());
     }
-    let mut results = Vec::new();
-    let mut all_ok = true;
+    let mut handles = Vec::new();
     for node in &rows {
-        let name = node["name"].as_str().unwrap_or("?");
-        if !wanted.is_empty() && !wanted.iter().any(|w| w == name) {
+        let name = node["name"].as_str().unwrap_or("?").to_string();
+        if !wanted.is_empty() && !wanted.iter().any(|w| w == &name) {
             continue;
         }
         let mut req = node.clone();
         req["command"] = json!(command);
-        match exec(&req) {
-            Ok(r) => {
-                let ok = r["verified"].as_bool().unwrap_or(false);
-                all_ok &= ok;
-                results.push(json!({
-                    "name": name, "host": node["host"], "ok": ok,
-                    "rc": r["rc"], "out": r["out"].as_str().unwrap_or("").chars().take(400).collect::<String>()
-                }));
+        let host = node["host"].clone();
+        handles.push(std::thread::spawn(move || -> (Value, bool) {
+            let node_name = req["name"].as_str().unwrap_or("?").to_string();
+            match exec(&req) {
+                Ok(r) => {
+                    let ok = r["verified"].as_bool().unwrap_or(false);
+                    (
+                        json!({
+                            "name": node_name, "host": host, "ok": ok,
+                            "rc": r["rc"], "out": r["out"].as_str().unwrap_or("").chars().take(400).collect::<String>()
+                        }),
+                        ok,
+                    )
+                }
+                Err(e) => (
+                    json!({"name": node_name, "host": host, "ok": false, "error": e}),
+                    false,
+                ),
             }
-            Err(e) => {
+        }));
+    }
+    let mut results = Vec::new();
+    let mut all_ok = true;
+    for h in handles {
+        match h.join() {
+            Ok((row, ok)) => {
+                all_ok &= ok;
+                results.push(row);
+            }
+            Err(_) => {
                 all_ok = false;
-                results.push(json!({"name": name, "host": node["host"], "ok": false, "error": e}));
+                results.push(json!({"name": "?", "ok": false, "error": "REMOTE_THREAD_PANIC"}));
             }
         }
     }
-    Ok(json!({"command": command, "nodes": results, "count": results.len(), "verified": all_ok}))
+    Ok(json!({
+        "command": command, "nodes": results, "count": results.len(),
+        "verified": all_ok, "parallel": true
+    }))
 }
 
 // ---------------------------------------------------------------- A2A JSON-RPC

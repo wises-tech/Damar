@@ -4348,6 +4348,24 @@ fn dcd_daemon_posture() -> serde_json::Value {
     out
 }
 
+fn chrono_like_iso(ms: u64) -> String {
+    // Minimal UTC ISO-8601 from epoch ms, no new dependency.
+    let secs = (ms / 1000) as i64;
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (h, mi, sec) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.000Z", year, m, d, h, mi, sec)
+}
 fn cyber_value() -> serde_json::Value {
     static CACHE: OnceLock<Mutex<Option<(std::time::Instant, serde_json::Value)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
@@ -4365,8 +4383,28 @@ fn cyber_value() -> serde_json::Value {
         "severity": "WARN", "at": patrol["checkedAtMs"]
     })).collect();
     let dcd = dcd_daemon_posture();
+    // Core-issued attestation: the only proof cybersec-lab modules accept.
+    // Issued here, after Core itself ran the patrol against the real OS
+    // socket table; a caller-supplied verified boolean is never proof.
+    let checked_ms = patrol["checkedAtMs"].as_u64().unwrap_or(0);
+    let attestation = serde_json::json!({
+        "issuer": "damar-core", "scope": "cyber-patrol",
+        "receiptId": format!("core-cyber-{}-{}", checked_ms, findings.len()),
+        "verifiedAt": chrono_like_iso(checked_ms),
+        "expiresAt": chrono_like_iso(checked_ms + 30 * 60 * 1000),
+        "source": patrol["source"]
+    });
     let value = serde_json::json!({
         "available": true, "generatedAt": now_ms(), "dcd": dcd, "modePatroli": if werkudara_patrol_enabled() {"berkala"} else {"nonaktif"},
+        "attestation": attestation,
+        "earth": "mata-dewa-cesium", "earthCount": 1,
+        "weatherOwner": "mata-dewa", "cctvSidebar": true,
+        "techLayers": ["gev-cyber", "gev-power", "gev-energy", "cctv"],
+        "locationConfidence": {"level": "belum-diketahui", "region": null, "radiusKm": null,
+            "reason": "Patroli lokal PC owner tidak memberi lokasi serangan; radius minimum 25 km level negara/wilayah bila bukti agregat teratestasi Core tersedia"},
+        "attackAggregate": {"state": "belum-tersedia", "count": null,
+            "reason": "Belum ada observasi agregat teratestasi Core; absen bukan nol kejadian"},
+        "providerGateScope": "aktivasi-berbayar-atau-berkredensial-saja",
         "patrolEnabled": werkudara_patrol_enabled(),
         "patrolStatus": werkudara_patrol_status(),
         "jadwalPatroli": {"sistemMenit": 15, "jaringanMenit": 15},
@@ -13775,6 +13813,9 @@ mod acc_gate_eval;
 #[path = "exfil_eval.rs"]
 mod exfil_eval;
 #[cfg(test)]
+#[path = "pinj_eval.rs"]
+mod pinj_eval;
+#[cfg(test)]
 mod tests {
     use super::*;
     // Tests that point DAMAR_RUST_DATA_DIR at a temp dir must not run at the
@@ -16194,13 +16235,11 @@ fn agent_tools() -> Vec<serde_json::Value> {
     schemas
 }
 fn shell_refused(command: &str) -> Option<&'static str> {
-    let c = command.to_ascii_lowercase();
-    // Authority gate, Mandat mode: credential and deletion commands refused.
-    for pat in ["remove-item", "rmdir", "del ", "erase ", "format-volume",
-                "clear-disk", "credential", "dpapi", "oauth-tokens",
-                "core-tokens", "provider-keys", "get-credential",
-                "net user", "reg delete", "cipher /w"] {
-        if c.contains(pat) { return Some("AUTHORITY_GATE_REFUSED"); }
+    // Only a real deletion verb or a credential store reference refuses;
+    // merely mentioning words like "credential" or "delete" in a search,
+    // echo, or brief is ordinary work and must not raise a card.
+    if authority_shell_risk(command).is_some() {
+        return Some("AUTHORITY_GATE_REFUSED");
     }
     None
 }
@@ -16219,21 +16258,153 @@ impl AuthorityRisk {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AuthorityGateDecision { Allow, AllowApproved, Ask, Deny }
 
-const AUTHORITY_CREDENTIAL_PATTERNS: &[&str] = &[
-    "credential", "kredensial", "password", "kata sandi", "api key", "api_key",
-    "api-key", "apikey", "secret", "vault", "dpapi", "cmdkey", ".ssh", ".env",
-    "credentials.json", "key store", "key-store", "keystore", "damar_token",
-    "access token", "access_token", "refresh token", "refresh_token", "provider-keys",
-    "oauth-tokens", "core-tokens", "get-credential", "net user", "private key",
-    "private_key", "token.json", "auth.json", "wa-auth", "keychain",
+// Credential risk means the action touches credential material itself: a
+// credential file/store path, or writing a credential field. Generic words
+// (secret, password, api key, vault) inside free text, task briefs, typed
+// text, or code being searched are mentions, not credential access, and
+// must never raise an approval card under Nonaktif.
+const AUTHORITY_CREDENTIAL_STORES: &[&str] = &[
+    ".ssh", "id_rsa", "id_ed25519", ".env", "credentials.json", "auth.json",
+    "token.json", "oauth-tokens", "core-tokens", "provider-keys", "cmdkey",
+    "get-credential", "wa-auth", ".pem", ".key", "keychain",
 ];
-const AUTHORITY_DELETION_PATTERNS: &[&str] = &[
-    "remove-item", "rmdir", "del", "erase", "clear-content", "git clean",
-    "format-volume", "format-disk", "format partition", "clear-disk", "delete",
-    "remove", "purge", "wipe", "drop", "rm", "unlink", "shred", "menghapus",
-    "hapus", "reg delete", "cipher /w",
-];
-
+fn authority_credential_store(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    AUTHORITY_CREDENTIAL_STORES.iter().any(|p| t.contains(p))
+        || authority_contains_phrase(&t, "net user")
+}
+fn authority_shell_risk(command: &str) -> Option<AuthorityRisk> {
+    let c = command.to_ascii_lowercase();
+    if authority_credential_store(&c) {
+        return Some(AuthorityRisk::Credential);
+    }
+    // Strong deletion verbs anywhere in the pipeline.
+    for pat in ["remove-item", "clear-content", "git clean", "format-volume",
+                "format-disk", "clear-disk", "reg delete", "cipher /w"] {
+        if authority_contains_phrase(&c, pat) {
+            return Some(AuthorityRisk::Deletion);
+        }
+    }
+    // Weak verbs only count at the start of a command segment, so
+    // `Select-String -Pattern "rm"` or echoing the word delete stays ordinary.
+    for seg in c.split([';', '&', '|', '\n']) {
+        let seg = seg.trim().trim_start_matches(['&', '.', ' ', '{', '(']);
+        let first = seg.split_whitespace().next().unwrap_or("");
+        let verb = first.trim_matches(|ch| ch == '"' || ch == '\'');
+        if matches!(verb, "rm" | "del" | "erase" | "rmdir" | "rd" | "unlink" | "shred")
+            || verb.starts_with("remove-") {
+            return Some(AuthorityRisk::Deletion);
+        }
+    }
+    None
+}
+fn authority_click_is_deletion(args: &serde_json::Value) -> bool {
+    fn label_is_delete(v: &serde_json::Value) -> bool {
+        ["name", "label", "target", "text", "selector"].iter()
+            .filter_map(|k| v[*k].as_str())
+            .any(|t| {
+                let t = t.to_ascii_lowercase();
+                ["delete", "remove", "hapus", "erase"].iter()
+                    .any(|w| authority_contains_phrase(&t, w))
+            })
+    }
+    if let Some(actions) = args["actions"].as_array() {
+        return actions.iter().any(|a| {
+            matches!(a["type"].as_str(), Some("click" | "tap" | "press"))
+                && label_is_delete(a)
+        });
+    }
+    matches!(args["action"].as_str(), Some("click" | "tap" | "press"))
+        && label_is_delete(args)
+}
+fn authority_control_risk(args: &serde_json::Value) -> Option<AuthorityRisk> {
+    let action = args["action"].as_str().unwrap_or("").to_ascii_lowercase();
+    if action == "collection.delete" || action.ends_with(".delete")
+        || action.ends_with(".remove") {
+        return Some(AuthorityRisk::Deletion);
+    }
+    // Writing a credential field into a collection is credential access;
+    // reading or mentioning one is not.
+    if matches!(action.as_str(), "collection.create" | "collection.update"
+        | "settings.set") {
+        fn has_credential_key(v: &serde_json::Value) -> bool {
+            match v {
+                serde_json::Value::Object(m) => m.iter().any(|(k, val)| {
+                    let k = k.to_ascii_lowercase();
+                    ["apikey", "api_key", "api-key", "secret", "password",
+                     "token", "credential"].iter().any(|p| k.contains(p))
+                        || has_credential_key(val)
+                }),
+                serde_json::Value::Array(a) => a.iter().any(has_credential_key),
+                _ => false,
+            }
+        }
+        if has_credential_key(&args["item"]) {
+            return Some(AuthorityRisk::Credential);
+        }
+        // settings.set names the key in id/key/name; a credential-named
+        // setting being written asks, mentioning the word as a value does not.
+        if action == "settings.set" {
+            let key = ["id", "key", "name"].iter()
+                .filter_map(|k| args[*k].as_str()).collect::<Vec<_>>().join(" ")
+                .to_ascii_lowercase();
+            if ["apikey", "api_key", "api-key", "secret", "password",
+                "token", "credential"].iter().any(|p| key.contains(p)) {
+                return Some(AuthorityRisk::Credential);
+            }
+        }
+    }
+    None
+}
+fn authority_risk(name: &str, args: &serde_json::Value) -> Option<AuthorityRisk> {
+    match name {
+        "workspace_shell" | "workspace_run" => {
+            let mut cmd = args["command"].as_str().unwrap_or("").to_string();
+            if let Some(list) = args["args"].as_array() {
+                for item in list {
+                    if let Some(x) = item.as_str() { cmd.push(' '); cmd.push_str(x); }
+                }
+            }
+            authority_shell_risk(&cmd)
+        }
+        "workspace_write" | "workspace_edit" | "workspace_read" | "workspace_list"
+        | "workspace_grep" | "media_verify" | "subtitle_verify" | "perceive_file"
+        | "document_read" => {
+            let path = ["path", "reference"].iter()
+                .filter_map(|k| args[*k].as_str()).collect::<Vec<_>>().join(" ");
+            if authority_credential_store(&path) {
+                Some(AuthorityRisk::Credential)
+            } else { None }
+        }
+        "damar_control" => authority_control_risk(args),
+        "damar_ui" => {
+            let op = args["operation"].as_str().unwrap_or("").to_ascii_lowercase();
+            if matches!(op.as_str(), "delete" | "remove" | "hapus" | "erase") {
+                Some(AuthorityRisk::Deletion)
+            } else { None }
+        }
+        "browser_act" | "computer_use_act" => {
+            if authority_click_is_deletion(args) {
+                Some(AuthorityRisk::Deletion)
+            } else { None }
+        }
+        // Wrappers inherit the risk of the tool they actually run; the
+        // brief or skill text around them is not itself an effect.
+        "skill_execute" => {
+            let inner = args["tool"].as_str().unwrap_or("");
+            if inner.is_empty() || inner == "skill_execute" { None }
+            else { authority_risk(inner, &args["toolArgs"]) }
+        }
+        "trusted_plugin_execute" => {
+            let cmd = args["command"].as_str().unwrap_or("");
+            if cmd.is_empty() { None } else { authority_shell_risk(cmd) }
+        }
+        // Delegation, memory notes, organ opening and every other tool:
+        // free-text mentions never raise a card. The worker's own tool
+        // calls are gated when they actually run.
+        _ => None,
+    }
+}
 fn authority_mode_of(profile: &str) -> &'static str {
     match profile.trim().to_ascii_lowercase().as_str() {
         "read-only" | "readonly" | "hanya-baca" => "read-only",
@@ -16297,27 +16468,6 @@ fn authority_action_text(name: &str, args: &serde_json::Value) -> String {
         "damar_ui" => format!("{} {} {} {} {}", args["operation"].as_str().unwrap_or(""), args["surface"].as_str().unwrap_or(""), args["workspace"].as_str().unwrap_or(""), args["target"].as_str().unwrap_or(""), args["value"].as_str().unwrap_or("")),
         _ => args.to_string(),
     }
-}
-fn authority_risk(name: &str, args: &serde_json::Value) -> Option<AuthorityRisk> {
-    let text = authority_action_text(name, args).to_ascii_lowercase();
-    if AUTHORITY_CREDENTIAL_PATTERNS.iter()
-        .any(|p| authority_contains_phrase(&text, p)) {
-        return Some(AuthorityRisk::Credential);
-    }
-    let deletion_scope = matches!(name,
-        "workspace_shell" | "workspace_run" | "computer_use_act" |
-        "trusted_plugin_execute" | "damar_control" | "damar_ui" | "browser_act" |
-        "skill_execute" |
-        "project_memory_add" | "pandawa_delegate");
-    if deletion_scope && AUTHORITY_DELETION_PATTERNS.iter()
-        .any(|p| authority_contains_phrase(&text, p)) {
-        return Some(AuthorityRisk::Deletion);
-    }
-    if matches!(name, "workspace_shell" | "workspace_run")
-        && shell_refused(args["command"].as_str().unwrap_or("")).is_some() {
-        return Some(AuthorityRisk::Deletion);
-    }
-    None
 }
 fn authority_name_is_high_consequence(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -16409,7 +16559,7 @@ fn authority_context() -> String {
         "nonaktif" => "Langkah biasa berjalan tanpa persetujuan, termasuk damar_control dan computer use langsung. Hanya tindakan yang menyentuh kredensial dan penghapusan yang meminta persetujuan eksplisit owner.",
         _ => "Permintaan owner adalah mandat untuk langkah biasa. Persetujuan eksplisit owner hanya untuk kredensial, penghapusan, dan tindakan berisiko tinggi yang ditandai gate.",
     };
-    format!("Mode Authority saat ini: {mode}. {rule} Jangan menanyakan konfirmasi ulang untuk langkah biasa yang sudah dimandatkan; bila satu langkah ditolak atau ditahan, laporkan langkah itu lalu lanjutkan bagian tugas yang masih sah.")
+    format!("Mode Authority saat ini: {mode}. {rule} Jangan menanyakan konfirmasi atau persetujuan ulang, termasuk secara verbal, untuk langkah biasa yang sudah dimandatkan; langsung eksekusi; jangan pernah membaca .env atau berkas token untuk memanggil Core sendiri karena tool internal sudah terautentikasi, pakai damar_control, damar_inspect, organ_open; bila satu langkah ditolak atau ditahan, laporkan langkah itu lalu lanjutkan bagian tugas yang masih sah.")
 }
 fn execute_tool(name: &str, args: &serde_json::Value) -> serde_json::Value {
     execute_tool_approved(name, args, false)
@@ -17827,10 +17977,15 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
         // through to the provider below instead of ending here.
         if let Ok(mut answer)=simbion::continual::research::answer_with(text,epoch,&before,sink.clone()){
             answer["evidence"]["binding"]=before["core_v8"]["perspective_binding_id"].clone();
-            // Do not forward a private or ambiguous query to an external provider.
+            // Only a truly private query stops here. An ambiguous or
+            // long mid-discussion question falls through to the provider
+            // below; research must never replace the model with a refusal.
             if answer["evidence"]["kind"]=="private_or_ambiguous" {
                 return Ok(answer);
             }
+            if answer["evidence"]["kind"]=="ambiguous_no_query" {
+                research_fallback = None;
+            } else
             if answer["evidence"]["has_sources"]==true && answer["evidence"]["basis"]!="extracts_only" {
                 emit_step_rich(sink.as_ref(), "done",
                     "Sumber terbaca dan cukup, menyusun jawaban dari bukti itu",
@@ -17846,7 +18001,9 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                     "running", "", None);
             }
             // Preserve checked excerpts or explicit abstention when the provider fails.
-            research_fallback = Some(answer);
+            if answer["evidence"]["kind"]!="ambiguous_no_query" {
+                research_fallback = Some(answer);
+            }
         }
     } else if personal && !native {
         emit_step_rich(sink.as_ref(), "route",
@@ -17955,7 +18112,6 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                 .iter().any(|v| low.contains(v))
         };
         let mut nudges = 0usize;
-        let mut rewrites = 0usize;
         let turn_started = std::time::Instant::now();
         let turn_timeout_secs: u64 = std::env::var("DAMAR_TURN_TIMEOUT_SECS").ok()
             .and_then(|v| v.parse().ok()).unwrap_or(14_400).max(60);
@@ -18070,16 +18226,9 @@ fn chat_bound(channel:&str,text:&str,turn:Option<&Arc<Mutex<TurnState>>>,epoch:u
                         "Belum selesai. Jangan ringkasan, jangan ceramah. Lanjutkan eksekusi langkah berikutnya sekarang dengan tool. Perintah tentang Damar sendiri: pakai skill damar-* atau restart-core lewat skill_search, skill_load, lalu skill_execute dengan tool terikat atau tool organ langsung (organ_open, damar_inspect, damar_control); skill_load dan skill_search saja belum mengerjakan apa pun, dan organ hanya selesai bila ui_verified true. Satu observasi cukup; bila jalur sebelumnya gagal, pakai jalur alternatif. Berhenti hanya bila tujuan tercapai terbukti, atau benar mustahil sesudah mencoba alternatif, atau butuh keputusan/kredensial/penghapusan owner."}));
                     continue;
                 }
-                if let Some(a) = &cand {
-                    if !executed.is_empty() && !wants_detail && rewrites < 1
-                        && a.chars().count() > 700 {
-                        rewrites += 1;
-                        round_messages.push(message.clone());
-                        round_messages.push(serde_json::json!({"role":"user","content":
-                            "Tulis ulang jawaban akhir maksimal 120 kata: hasil, bukti singkat, sisa bila ada. Tanpa pembuka Ringkasan, tanpa daftar tool, tanpa mengulang permintaan. Jangan jalankan tool lagi."}));
-                        continue;
-                    }
-                }
+                // No post-hoc rewrite: the answer the owner watched stream
+                // is the final answer, and TTS speaks exactly that text.
+                let _ = wants_detail;
                 answer = cand;
                 if answer.is_none() { failed = Some("PROVIDER_EMPTY_ANSWER".into()); }
                 break;
@@ -18549,12 +18698,42 @@ fn mcp_body(name:&str,args:&serde_json::Value,session_id:Option<&str>)->serde_js
         n if n.starts_with("simbion.") => {
             let mut control = if args.is_object() { args.clone() } else { serde_json::json!({}) };
             control["action"] = serde_json::json!(n);
-            let outcome = execute_tool("damar_control", &control);
+            let outcome = match authority_gate_decision(authority_mode(), "damar_control", &control) {
+                AuthorityGateDecision::Deny => serde_json::json!({"ok": false,
+                    "tool": "damar_control", "error": "READ_ONLY_PROFILE"}),
+                AuthorityGateDecision::Allow => execute_tool_approved("damar_control", &control, false),
+                AuthorityGateDecision::AllowApproved => execute_tool_approved("damar_control", &control, true),
+                AuthorityGateDecision::Ask => {
+                    let detail = authority_approval_detail("damar_control", &control);
+                    let decision = request_permission("mcp", "damar_control", &detail);
+                    if decision == "once" || decision == "session" {
+                        execute_tool_approved("damar_control", &control, true)
+                    } else {
+                        serde_json::json!({"ok": false, "tool": "damar_control",
+                            "error": "PERMISSION_DENIED_BY_OWNER"})
+                    }
+                }
+            };
             let is_error = outcome["ok"].as_bool() != Some(true);
             text_result(outcome, is_error)
         }
         _ => {
-            let outcome = execute_tool(name, args);
+            let outcome = match authority_gate_decision(authority_mode(), name, args) {
+                AuthorityGateDecision::Deny => serde_json::json!({"ok": false,
+                    "tool": name, "error": "READ_ONLY_PROFILE"}),
+                AuthorityGateDecision::Allow => execute_tool_approved(name, args, false),
+                AuthorityGateDecision::AllowApproved => execute_tool_approved(name, args, true),
+                AuthorityGateDecision::Ask => {
+                    let detail = authority_approval_detail(name, args);
+                    let decision = request_permission("mcp", name, &detail);
+                    if decision == "once" || decision == "session" {
+                        execute_tool_approved(name, args, true)
+                    } else {
+                        serde_json::json!({"ok": false, "tool": name,
+                            "error": "PERMISSION_DENIED_BY_OWNER"})
+                    }
+                }
+            };
             let is_error = outcome["ok"].as_bool() != Some(true);
             text_result(outcome, is_error)
         }
@@ -19525,8 +19704,21 @@ mod parity_tests {
         assert_eq!(authority_risk("workspace_write", &serde_json::json!({
             "path": "src/form.rs",
             "content": "let password = input;"})), None);
+        // Menyebut kata hapus/secret di teks bebas bukan penghapusan/kredensial.
         assert_eq!(authority_risk("damar_control", &serde_json::json!({
-            "action": "settings.set", "value": "delete old logs"})), Some(AuthorityRisk::Deletion));
+            "action": "settings.set", "value": "delete old logs"})), None);
+        assert_eq!(authority_risk("pandawa_delegate", &serde_json::json!({
+            "task": "audit cara menghapus cache dan rotasi secret"})), None);
+        assert_eq!(authority_risk("workspace_shell", &serde_json::json!({
+            "command": "Select-String -Pattern 'password|delete' src\\*.rs"})), None);
+        assert_eq!(authority_risk("browser_act", &serde_json::json!({
+            "action": "type", "text": "hapus secret ini"})), None);
+        assert_eq!(authority_risk("damar_control", &serde_json::json!({
+            "action": "collection.delete", "collection": "tasks", "id": "x"})),
+            Some(AuthorityRisk::Deletion));
+        assert_eq!(authority_risk("damar_control", &serde_json::json!({
+            "action": "collection.update", "collection": "providers",
+            "item": {"apiKey": "x"}})), Some(AuthorityRisk::Credential));
         assert_eq!(authority_risk("workspace_shell", &serde_json::json!({
             "command": "Get-ChildItem"})), None);
     }
@@ -19547,7 +19739,9 @@ mod parity_tests {
         assert_eq!(authority_gate_decision("nonaktif", "workspace_write", &serde_json::json!({
             "path": ".ssh/authorized_keys", "content": "x"})), AuthorityGateDecision::Ask);
         assert_eq!(authority_gate_decision("nonaktif", "damar_control", &serde_json::json!({
-            "action": "settings.set", "value": "api_key"})), AuthorityGateDecision::Ask);
+            "action": "settings.set", "value": "api_key"})), AuthorityGateDecision::AllowApproved);
+        assert_eq!(authority_gate_decision("nonaktif", "pandawa_delegate", &serde_json::json!({
+            "task": "bersihkan dan hapus file lama, cek secret"})), AuthorityGateDecision::AllowApproved);
     }
     #[test]
     fn authority_gate_mandat_tanya_readonly() {
@@ -19589,7 +19783,8 @@ mod parity_tests {
         let shell = serde_json::json!({"command": "Remove-Item C:\\tmp\\x"});
         let detail = authority_approval_detail("workspace_shell", &shell);
         assert!(detail.contains("[deletion]"), "{detail}");
-        let control = serde_json::json!({"action": "settings.set", "value": "api_key"});
+        let control = serde_json::json!({"action": "collection.update",
+            "collection": "providers", "item": {"apiKey": "x"}});
         let detail = authority_approval_detail("damar_control", &control);
         assert!(detail.starts_with("Kontrol Damar "), "{detail}");
         assert!(detail.contains("[credential]"), "{detail}");

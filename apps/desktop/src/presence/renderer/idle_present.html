@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./orb-call.css?v=desktop-bar-1">
+  <script defer src="./orb-phonemes.js"></script>
+  <script defer src="./orb-call.js?v=desktop-bar-1"></script>
   <title>DAMAR Super AI Agent</title>
   <style>
     :root {
@@ -1666,7 +1669,10 @@
         const dashboardVisible = window.innerWidth > 999 &&
           !body.classList.contains('orb-shell-collapsed') &&
           visible(document.getElementById('centerMainWindow'));
-        if (body.classList.contains('startup-pending')) {
+        if (body.dataset.orbCall === 'active') {
+          addPolygon(document.querySelector('.oc-bar'), 32);
+          shapes.push(...(window.DamarOrbCall?.regions||[]));
+        } else if (body.classList.contains('startup-pending')) {
           addEllipse(document.querySelector('.orb-wrapper'), 0.18);
         } else if (dashboardVisible) {
           document.querySelectorAll('.interactive-card').forEach(el => addPolygon(el, 12));
@@ -1709,6 +1715,7 @@
         window.damarDesktop.setHitRegions(shapes);
       };
       window.addEventListener('load', collect);
+      window.addEventListener('damar-orb-position',collect);
       window.damarDesktop?.on?.('damar-hit-regions-reset', () => { lastSent = ''; collect(); });
       window.addEventListener('resize', () => requestAnimationFrame(collect));
       // Coalesce the many card properties that settle on the same frame.
@@ -1806,7 +1813,7 @@
     // 1. WEBGL SHADER KHUSUS ORB IDLE / STANDBY (BOLA GOLD EMBER HOLOGRAFIK MODERN - TANPA PENDARAN DI LUAR BOLA)
     // ============================================================================
     const siriCanvas = document.getElementById('siriGlCanvas');
-    let siriGl = null, siriProg = null, sTimeLoc, sSpecPhaseLoc, sVoiceLoc, sBandsLoc, sStateLoc;
+    let siriGl = null, siriProg = null, sTimeLoc, sSpecPhaseLoc, sVoiceLoc, sBandsLoc, sStateLoc, sProjectionLoc;
     try { siriGl = siriCanvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false }); } catch (e) {}
 
     function initSiriGl() {
@@ -1820,6 +1827,7 @@
         uniform float u_v;
         uniform vec4 u_bands;
         uniform float u_state;
+        uniform float u_projection;
 
         const float ORB_R = 0.74;
         mat2 rot(float a){ float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
@@ -1992,6 +2000,13 @@
           float lum = dot(col, vec3(0.35, 0.53, 0.12));
           col = col / (1.0 + lum * 0.32);
           float alpha = edgeAlpha * clamp(0.95 + holoAcc * 0.05, 0.0, 1.0);
+          if(u_projection>=0.){
+            float up=smoothstep(-.24,.83,sUv.y);
+            float stream=sUv.x-.14*sin(u_projection-.9*sUv.y);
+            float glow=exp(-2.8*stream*stream);
+            col+=vec3(1.05,.62,.13)*glow*up;
+            alpha*=1.-.42*up*glow;
+          }
           gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(0.92)), alpha);
         }
       `;
@@ -2016,6 +2031,7 @@
         sVoiceLoc = siriGl.getUniformLocation(siriProg, 'u_v');
         sBandsLoc = siriGl.getUniformLocation(siriProg, 'u_bands');
         sStateLoc = siriGl.getUniformLocation(siriProg, 'u_state');
+        sProjectionLoc = siriGl.getUniformLocation(siriProg,'u_projection');
       }
     }
     initSiriGl();
@@ -2104,6 +2120,7 @@
       siriGl.uniform1f(sVoiceLoc, siriSpectrumAmp);
       siriGl.uniform4f(sBandsLoc, sBands[0], sBands[1], sBands[2], sBands[3]);
       if (sStateLoc !== undefined && sStateLoc !== null) siriGl.uniform1f(sStateLoc, stateUniform);
+      siriGl.uniform1f(sProjectionLoc,window.DamarOrbCall?.phase ?? -1);
       siriGl.drawArrays(siriGl.TRIANGLES, 0, 6);
     }
 
@@ -2143,29 +2160,90 @@
     }
 
     const siriOrbDock = document.getElementById('siriOrbDock');
-    // Orb gesture map (Owner spec 2026-11-28 & BRIEF-MODES): klik kiri = mode suara Damar;
-    // klik kanan 1x = Idle Presence; klik kanan 2x = Notch. Klik kanan tunggal
-    // menunggu jendela disambiguasi 430 ms agar klik kanan ganda manusia tidak salah menembak wakeFromMiniOrb.
+    // Left gestures navigate. A right double-click starts or ends a projected call.
+    let orbLeftTimer = null, orbRightAt = null;
+    function orbNotice(text) {
+      document.getElementById('orbCallNotice')?.remove();
+      const note = document.createElement('div');
+      note.id = 'orbCallNotice';
+      note.setAttribute('role', 'status');
+      note.textContent = text;
+      document.body.append(note);
+      setTimeout(() => note.remove(), 4200);
+    }
+    function endOrbCall() {
+      if (document.body.dataset.orbCall !== 'active') return;
+      requestEndCall('orb-hangup');
+      window.DamarOrbCall?.close();
+    }
+    function toggleOrbCall() {
+      if (document.body.dataset.orbCall === 'active') { endOrbCall(); return; }
+      if (uiSurfaceMode !== 'STANDBY_ORB' || isShuttingDown) return;
+      if (!voiceEnabledConfig) { orbNotice('Aktifkan Suara Presence di Control untuk menelepon.'); return; }
+      if (!window.DamarOrbCall || !window.DamarVoiceCapture?.startCapture || !window.DamarCallMode) {
+        orbNotice('Panggilan suara belum siap.'); return;
+      }
+      const joining = callModeActive;
+      if (!joining && (voicePipelineBusy() || wakeOpeningTurn)) {
+        orbNotice('Tunggu sampai Damar selesai.'); return;
+      }
+      document.getElementById('orbCallNotice')?.remove();
+      if (!joining) {
+        if (!startCallMode('orb-call')) return;
+        stopWakeWordRecognition({ pauseForTurn: true });
+        prewarmLocalVoice();
+        callSpeaker = window.DamarVoiceCapture.createCallSpeaker?.(null, false, true);
+        playAcoustic('chime');
+      }
+      callIslandMode('voiceStart', { source: 'orb-call', to: 'orb' });
+      const session = window.DamarOrbCall.open(() => ({
+        phase: damarIsSpeaking ? 'speaking' : document.body.dataset.callMode,
+        amp: Math.max(0, Number(voiceAmp) || 0, Number(targetVoiceAmp) || 0),
+      }), endOrbCall, setOrbCallMuted);
+      if (joining) return;
+      Promise.race([session.ready, new Promise(resolve => setTimeout(resolve, 3500))]).then(() => {
+        if (session.abort.signal.aborted || !callModeActive || callModeEnding) return;
+        callModeController.markSpeaking();
+        callModeSpeak('Halo, aku Damar. Aku dengar kamu.', 'orb-greeting').catch(() => {
+          if (!session.abort.signal.aborted) orbNotice('Suara Damar belum tersedia.');
+        }).finally(() => {
+          if (!session.abort.signal.aborted && callModeActive) callModeController.markSpeakingDone();
+        });
+      });
+    }
+    function resetOrbGestures() {
+      clearTimeout(orbLeftTimer);
+      orbLeftTimer = null;
+      orbRightAt = null;
+    }
     siriOrbDock.addEventListener('click', (e) => {
       e.stopPropagation();
       if (uiSurfaceMode === 'COMPUTER_USE') { stopComputerUseAndExpand(); return; }
-      toggleLiveVoicePresence();
+      if (uiSurfaceMode !== 'STANDBY_ORB' || e.button !== 0) return;
+      orbRightAt = null;
+      if (orbLeftTimer !== null) {
+        resetOrbGestures();
+        endOrbCall();
+        if (callModeActive) requestEndCall('orb-navigation');
+        callIslandMode('reveal', { source: 'orb-double-left-click', to: 'notch' });
+        return;
+      }
+      orbLeftTimer = setTimeout(() => {
+        orbLeftTimer = null;
+        if (uiSurfaceMode === 'STANDBY_ORB' && !document.body.dataset.islandNotch) wakeFromMiniOrb();
+      }, 430);
     });
-    let orbRightClickTimer = null;
     siriOrbDock.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (orbRightClickTimer) {
-        clearTimeout(orbRightClickTimer);
-        orbRightClickTimer = null;
-        if ((liveMicActive || activeVoiceCapture) && !activeVoiceCapture?.heard && !voiceTranscribing && !turnInFlight && !damarIsSpeaking) {
-          stopLiveVoicePresence({ skipRearm: true });
-        }
-        callIslandMode('reveal', { source: 'orb-double-right-click', to: 'notch' });
-        return;
-      }
-      orbRightClickTimer = setTimeout(() => { orbRightClickTimer = null; wakeFromMiniOrb(); }, 500);
+      if (uiSurfaceMode !== 'STANDBY_ORB' || e.button !== 2) return;
+      const last = orbRightAt;
+      resetOrbGestures();
+      const now = performance.now();
+      if (last !== null && now - last <= 500) toggleOrbCall();
+      else orbRightAt = now;
     });
+    window.addEventListener('pagehide', () => { resetOrbGestures(); endOrbCall(); });
 
     // ============================================================================
     // 2. IDLE ORB WAKE WORD ("DAMAR", "HALO DAMAR", "DAM", "MAR") + SLAP 2X (BRIEF-VOICE)
@@ -2181,6 +2259,21 @@
     // Live call mode (owner 2026-12-25): one wake word starts a persistent call; turns loop without another wake word.
     let callModeController = null;
     let callModeActive = false;
+    let orbCallMuted = false;
+    function setOrbCallMuted(muted) {
+      orbCallMuted = muted;
+      if (!muted) {
+        if (damarIsSpeaking) startCallBargeMonitor();
+        else resumeCallListening(0);
+        return;
+      }
+      clearTimeout(resumeCallTimer);
+      stopCallBargeMonitor();
+      if (!voiceTranscribing) ++liveVoiceEpoch;
+      const capture = activeVoiceCapture;
+      activeVoiceCapture = null;
+      try { capture?.cancel(); } finally { releaseVoiceUi(true); }
+    }
     let callSpeaker = null;
     let voiceRequestSeq = 0, currentVoiceRequest = null;
     function cancelPendingVoice() {
@@ -2237,6 +2330,7 @@
       const state = snap?.state || 'idle';
       const active = snap?.active === true;
       document.body.dataset.callMode = active ? state : 'idle';
+      if (!active) { orbCallMuted = false; window.DamarOrbCall?.close(); }
       document.body.classList.toggle('call-mode-active', active);
       const labels = {
         listening: ['call-listening', 'Mode panggilan · mendengarkan...'],
@@ -2311,6 +2405,7 @@
       const wasActive = callModeActive;
       callModeEnding = true;
       callModeActive = false;
+      orbCallMuted = false;
       clearTimeout(resumeCallTimer); resumeCallTimer = null;
       stopCallBargeMonitor();
       document.body.classList.remove('call-mode-active');
@@ -2333,6 +2428,7 @@
       if (!callModeActive && !callModeController?.isActive?.()) return;
       try { callModeController?.cancel?.(reason); } catch {}
       callModeActive = false;
+      orbCallMuted = false;
       clearTimeout(resumeCallTimer); resumeCallTimer = null;
       stopCallBargeMonitor();
       document.body.classList.remove('call-mode-active');
@@ -2363,6 +2459,7 @@
     }
 
     function resumeCallListening(delayMs = 140) {
+      if (orbCallMuted) return;
       if (!callModeActive || callModeEnding || isShuttingDown) return;
       clearTimeout(resumeCallTimer);
       resumeCallTimer = setTimeout(() => {
@@ -2380,6 +2477,7 @@
     }
 
     function startCallBargeMonitor(attempt = 0) {
+      if (orbCallMuted) return;
       if (!callModeActive || callModeEnding || callModeBargeMonitor) return;
       const mod = window.DamarVoiceCapture;
       if (!mod || typeof mod.startBargeMonitor !== 'function') return;
@@ -3077,6 +3175,8 @@
     }
 
     function wakeFromMiniOrb() {
+      resetOrbGestures();
+      endOrbCall();
       if (isShuttingDown) return;
       lastIgnoreState = false;
       if (startupState !== 'DASHBOARD') {
@@ -4482,6 +4582,11 @@
             });
             return;
           }
+          if(window.DamarOrbCall?.command?.(text)){
+            callModeController.markListening('entity-action');
+            resumeCallListening(160);
+            return;
+          }
           callModeController.markTurnStart();
         }
         const mdOpts = window.__matadewaVoiceOpts || null; window.__matadewaVoiceOpts = null;
@@ -4507,6 +4612,7 @@
     }
     let liveVoiceEpoch = 0;
     async function toggleLiveVoicePresence(opts) {
+      if (orbCallMuted) return;
       if (voiceTranscribing) return;
       prewarmLocalVoice();
       if (liveMicActive) {
@@ -4585,7 +4691,9 @@
           if (backoffMs > 0) await new Promise(r => setTimeout(r, backoffMs));
           if (myEpoch !== liveVoiceEpoch) return;
           try {
-            activeVoiceCapture = await openCapture();
+            const opened = await openCapture();
+            if (myEpoch !== liveVoiceEpoch || orbCallMuted) { opened.cancel(); return; }
+            activeVoiceCapture = opened;
             lastOpenErr = null;
             break;
           } catch (openErr) {
@@ -4600,6 +4708,7 @@
         window.__DAMAR_MIC_LAST__ = { ok: false, phase: 'capture', code, detail: err?.detail || null, surface, message: msg, at: Date.now() };
         stopLiveVoicePresence({ skipRearm: true });
         reportWakeUnavailable(code, false);
+        if (onStandbyOrb && opts?.trigger === 'call-mode') orbNotice('Mikrofon tidak tersedia. Periksa izin dan perangkat.');
         showVoiceStatus(msg, onStandbyOrb);
         if (code === 'MIC_OPEN_FAILED') scheduleWakeWordRearm(450);
         return;

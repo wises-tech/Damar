@@ -30,6 +30,7 @@
     #damarIsland[data-state="expanded"][data-view="drop"] { height:176px; }
     #damarIsland[data-state="expanded"][data-view="prompt"] { height:240px; }
     #damarIsland[data-state="expanded"][data-view="question"] { height:200px; }
+    #damarIsland[data-state="expanded"][data-view="permission"] { height:min(300px,calc(100vh - 24px)); width:min(720px,calc(100vw - 88px)); }
 
     /* Head row: compact resting strip vs expanded 34px IslandHeader */
     #damarIsland .di-head { grid-area:head; position:relative; height:32px; display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; }
@@ -224,13 +225,14 @@
     #damarIsland .di-empty-sub { font-size:13px; color:#9398a1; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
     /* ApprovalView (IslandViewContent.swift:409-486) */
-    #damarIsland .di-view-approval .di-card { width:100%; height:100%; padding:6px 16px 6px 116px; display:flex; flex-direction:column; justify-content:center; gap:5px; }
+    #damarIsland .di-view-approval .di-card { width:100%; height:100%; padding:8px 16px 10px 116px; display:flex; flex-direction:column; justify-content:flex-start; gap:6px; box-sizing:border-box; }
     #damarIsland .di-who { display:flex; align-items:center; gap:7px; font-size:12px; color:#8e939c; }
     #damarIsland .di-who-dot { width:8px; height:8px; border-radius:50%; background:#f5a524; flex:none; }
     #damarIsland .di-who-name { font-weight:600; color:#f5f6f8; }
     #damarIsland .di-who-qcnt { font-weight:600; color:#8e939c; font-variant-numeric:tabular-nums; }
-    #damarIsland .di-status { margin:0; font:500 12px/16px Consolas,'SF Mono','Cascadia Mono',monospace; padding:5px 10px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.06); border-radius:10px; color:#e8e9ec; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    #damarIsland .di-controls { display:flex; align-items:center; gap:8px; }
+    #damarIsland .di-status { margin:0; font:500 12px/16px Consolas,'SF Mono','Cascadia Mono',monospace; padding:6px 10px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.06); border-radius:10px; color:#e8e9ec; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; overflow-y:auto; flex:1 1 auto; min-height:0; scrollbar-width:thin; scrollbar-color:rgba(212,175,55,.45) rgba(8,8,11,.55); }
+    #damarIsland .di-status::-webkit-scrollbar { width:5px; } #damarIsland .di-status::-webkit-scrollbar-track { background:rgba(8,8,11,.55); } #damarIsland .di-status::-webkit-scrollbar-thumb { background:rgba(212,175,55,.45); border-radius:4px; } #damarIsland .di-status::-webkit-scrollbar-button { display:none; width:0; height:0; }
+    #damarIsland .di-controls { display:flex; align-items:center; gap:8px; flex:none; flex-wrap:wrap; }
     #damarIsland .di-controls button { padding:5px 12px; font-size:12px; }
 
     /* UploadView & ChooseView (IslandViewContent.swift:1032-1205) */
@@ -631,6 +633,10 @@
     return { ok: true, state: fsm.state, voiceActive };
   }
   function voiceEnd() {
+    // A TTS turn can finish while the call is still listening.
+    if (document.body.dataset.orbCall === 'active' && !['ending', 'idle'].includes(document.body.dataset.callMode)) {
+      return { ok: true, noop: true, state: fsm.state, voiceActive };
+    }
     if (!voiceActive) return { ok: true, noop: true, state: fsm.state, voiceActive };
     voiceActive = false;
     if (fsm.state === 'orb' && notchEnabled) fsm.scheduleOrbMorph();
@@ -766,7 +772,7 @@
     const mode = computeSurfaceWindowMode();
     desktop()?.setWindowState?.({
       mode,
-      notchState: fsm.state,
+      notchState: mode === 'standby-orb' && document.body.dataset.orbCall === 'active' ? 'orb-call' : fsm.state,
       focusHeld: Boolean(promptFocusHeld),
     });
   }
@@ -1729,6 +1735,7 @@
       el.textContent = (p.file && (p.tool === 'workspace_write' || p.tool === 'workspace_edit'))
         ? (p.tool === 'workspace_edit' ? T('permEdit', p.file, p.added, p.removed) : T('permWrite', p.file, p.added, p.removed))
         : (p.detail ? T('permAsk', T('tool', p.tool), p.detail) : T('permOther', T('tool', p.tool)));
+      el.title = el.textContent;
     }
   }
 

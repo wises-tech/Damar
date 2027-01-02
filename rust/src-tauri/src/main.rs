@@ -208,6 +208,10 @@ struct Geometry {
 }
 
 fn compute_geometry(mode: SurfaceMode, wa: RectF) -> Geometry {
+    surface_geometry(mode, wa, false)
+}
+
+fn surface_geometry(mode: SurfaceMode, wa: RectF, orb_call: bool) -> Geometry {
     let wa = RectF {
         x: wa.x.round(),
         y: wa.y.round(),
@@ -231,8 +235,8 @@ fn compute_geometry(mode: SurfaceMode, wa: RectF) -> Geometry {
             }
         }
         SurfaceMode::StandbyOrb => {
-            let width = wa.width.min(480.0);
-            let height = wa.height.min(180.0);
+            let width = if orb_call { wa.width } else { wa.width.min(480.0) };
+            let height = if orb_call { wa.height } else { wa.height.min(180.0) };
             Geometry {
                 bounds: RectF {
                     x: (wa.x + (wa.width - width) / 2.0).round(),
@@ -1156,8 +1160,9 @@ fn sync_surface(
     focus_held: Option<bool>,
 ) {
     let Some(win) = presence_win(app) else { return };
-    let (focus_held, outro_hidden, changed) = with_state(|s| {
-        let changed = s.mode != mode;
+    let (focus_held, outro_hidden, changed, orb_call) = with_state(|s| {
+        let changed = s.mode != mode || (mode == SurfaceMode::StandbyOrb &&
+            notch_state.as_deref().is_some_and(|ns| (ns == "orb-call") != (s.notch_state == "orb-call")));
         if changed { s.hit_shapes = Arc::new(Vec::new()); }
         s.mode = mode;
         if let Some(ns) = notch_state {
@@ -1166,12 +1171,13 @@ fn sync_surface(
         if let Some(f) = focus_held {
             s.focus_held = f;
         }
-        (s.focus_held, s.outro_hidden, changed)
+        (s.focus_held, s.outro_hidden, changed, s.notch_state == "orb-call")
     });
     if changed {
         emit_presence(app, "damar-hit-regions-reset", serde_json::Value::Null);
     }
-    let geom = compute_geometry(mode, work_area_logical(&win));
+    let wa = work_area_logical(&win);
+    let geom = if orb_call { surface_geometry(mode, wa, true) } else { compute_geometry(mode, wa) };
     {
         let scale = scale_of(&win);
         let b = geom.bounds;
@@ -3950,6 +3956,10 @@ mod tests {
         assert!(!collapsed.always_on_top && !collapsed.standby && collapsed.focusable);
 
         let standby = compute_geometry(SurfaceMode::StandbyOrb, wa());
+        let call = surface_geometry(SurfaceMode::StandbyOrb, wa(), true);
+        assert_eq!(call.bounds, wa());
+        assert_eq!(call.bounds.y + call.bounds.height, standby.bounds.y + standby.bounds.height);
+        assert!(call.always_on_top && !call.focusable);
         assert_eq!(
             standby.bounds,
             RectF { x: 1040.0, y: 1212.0, width: 480.0, height: 180.0 }

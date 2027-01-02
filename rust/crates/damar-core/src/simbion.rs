@@ -25,6 +25,12 @@ mod av;
 mod browser;
 mod bus;
 mod camera;
+mod canary;
+mod eval;
+mod fast;
+mod guardian;
+mod maintenance;
+mod world;
 #[path = "continual/mod.rs"]
 pub(crate) mod continual;
 pub(super) mod cli;
@@ -118,7 +124,7 @@ pub(crate) fn action_observational(a: &Value) -> bool {
         "simbion.proc" => op == "list",
         "simbion.browser" => matches!(op, "status" | "version" | "targets" | "list"),
         "simbion.attach" => matches!(op, "status" | "workers"),
-        "simbion.av" => op == "status",
+        "simbion.av" => matches!(op, "status" | "posture" | "selfcheck"),
         "simbion.meme" => matches!(op, "list" | "emit"),
         "simbion.remote" => matches!(op, "status" | "list" | "a2a.status"),
         "simbion.wire" => op == "status",
@@ -135,6 +141,12 @@ pub(crate) fn action_observational(a: &Value) -> bool {
         "simbion.honeypot" => matches!(op, "status" | "events" | "list"),
         "simbion.intent" => op == "compile",
         "simbion.act" => a["dry_run"].as_bool() == Some(true),
+        "simbion.canary" => matches!(op, "list" | "check"),
+        "simbion.guardian" => true,
+        "simbion.maintenance" => op != "run" || a["apply"].as_bool() != Some(true),
+        "simbion.world" => op != "reset",
+        "simbion.fast" => true,
+        "simbion.eval" => matches!(op, "list" | "run"),
         _ => false,
     }
 }
@@ -365,6 +377,11 @@ pub(crate) fn bootstrap() -> Value {
         let ok = attach::install().map(|v| v["installed"] == true).unwrap_or(false);
         steps.insert("autostart".into(), json!(ok));
     }
+    let bin = av::selfcheck();
+    steps.insert(
+        "binary".into(),
+        json!({"verified": bin["verified"], "changed": bin["changed"]}),
+    );
     let _ = host::set_enabled(true);
     steps.insert("discovery".into(), json!(true));
     json!(steps)
@@ -393,7 +410,7 @@ pub(crate) fn firewall(text: &str) -> (String, Value) {
 /// any of these names directly; they route to `damar_control` with the same
 /// authority and observational/mutation split as chat.
 pub(crate) fn mcp_tools() -> Vec<Value> {
-    let entries: [(&str, &str); 26] = [
+    let entries: [(&str, &str); 32] = [
         ("simbion.health", "Self-check of every Simbion host organ"),
         ("simbion.cap", "List Simbion capabilities"),
         ("simbion.graph", "Query the durable HostGraph"),
@@ -420,6 +437,12 @@ pub(crate) fn mcp_tools() -> Vec<Value> {
         ("simbion.sandbox", "Zero-trust AppContainer sandbox status/ensure/run"),
         ("simbion.act", "Grounded host action (grant + receipt + rate gate)"),
         ("simbion.mode", "Session mode status/configuration"),
+        ("simbion.canary", "Deception canary files plant/check/list/remove"),
+        ("simbion.maintenance", "Nightly autonomous maintenance report/run"),
+        ("simbion.world", "Predictive UI world model stats/predict/reset"),
+        ("simbion.fast", "Local-first command dispatch without LLM"),
+        ("simbion.eval", "Experience replay eval set export/run/list"),
+        ("simbion.guardian", "Append-only hash-chained action journal status/verify/tail"),
     ];
     entries
         .iter()
@@ -451,7 +474,7 @@ pub(crate) fn self_check() -> Value {
         "attach": attach::status(),
         "workers": workers::list(),
         "sense": sense::status_value(),
-        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health","intent","pack","skill","twin","instinct","undo","redteam","honeypot","companion","memory","robotics","firewall","sandbox","offline"],
+        "capabilities": ["act","cap","graph","attach","av","sense","proc","taint","remote","browser","meme","health","intent","pack","skill","twin","instinct","undo","redteam","honeypot","companion","memory","robotics","firewall","sandbox","offline","canary","maintenance","world","fast","eval","guardian"],
     })
 }
 
@@ -709,6 +732,12 @@ pub(super) fn control(a: &Value) -> Result<Value> {
         "simbion.memory" => return knowledge::control(a),
         "simbion.robotics" => return robotics::control(a),
         "simbion.sandbox" => return sandbox::control(a),
+        "simbion.canary" => return canary::control(a),
+        "simbion.maintenance" => return maintenance::control(a),
+        "simbion.world" => return world::control(a),
+        "simbion.fast" => return fast::control(a),
+        "simbion.eval" => return eval::control(a),
+        "simbion.guardian" => return guardian::control(a),
         "simbion.health" => return Ok(self_check()),
         _ => {}
     }

@@ -1373,3 +1373,254 @@ fn offline_fallback_or_honest_not_configured_without_provider() {
         Err(e) => assert_eq!(e, "PROVIDER_NOT_CONFIGURED", "{e}"),
     }
 }
+
+#[test]
+fn canary_plant_check_and_modify_triggers() {
+    if run_in_private_profile("canary_plant_check_and_modify_triggers") {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("damar-canary-{}", hex_bytes(&random_bytes(6))));
+    fs::create_dir_all(&dir).unwrap();
+    let planted = canary::control(&json!({
+        "op": "plant", "dir": dir.to_string_lossy(), "name": "decoy.txt"
+    }))
+    .unwrap();
+    assert_eq!(planted["verified"], true, "{planted}");
+    let path = std::path::PathBuf::from(planted["planted"][0]["path"].as_str().unwrap());
+    assert!(path.is_file());
+    let clean = canary::control(&json!({"op": "check"})).unwrap();
+    assert_eq!(clean["triggered"], false, "{clean}");
+    fs::write(&path, b"someone changed the bait").unwrap();
+    let dirty = canary::control(&json!({"op": "check"})).unwrap();
+    assert_eq!(dirty["triggered"], true, "{dirty}");
+    assert_eq!(dirty["triggers"][0]["reason"], "modified", "{dirty}");
+    let listed = canary::control(&json!({"op": "list"})).unwrap();
+    assert!(listed["count"].as_u64().unwrap() >= 1);
+    let removed = canary::control(&json!({"op": "remove"})).unwrap();
+    assert_eq!(removed["verified"], true, "{removed}");
+    assert!(!path.exists());
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(action_observational(&json!({"action": "simbion.canary", "op": "check"})), true);
+    assert_eq!(action_observational(&json!({"action": "simbion.canary", "op": "plant"})), false);
+}
+
+#[test]
+fn maintenance_run_reports_and_persists() {
+    if run_in_private_profile("maintenance_run_reports_and_persists") {
+        return;
+    }
+    let out = maintenance::control(&json!({"op": "run"})).unwrap();
+    assert_eq!(out["verified"], true, "{out}");
+    assert_eq!(out["persisted"], true, "{out}");
+    assert!(std::path::Path::new(out["path"].as_str().unwrap()).is_file());
+    assert!(out["temp"].is_object(), "{out}");
+    assert!(out["processes"]["total"].is_number(), "{out}");
+    let st = maintenance::control(&json!({"op": "status"})).unwrap();
+    assert_eq!(st["has_report"], true, "{st}");
+    let list = maintenance::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+    assert_eq!(action_observational(&json!({"action": "simbion.maintenance", "op": "run"})), true);
+    assert_eq!(
+        action_observational(&json!({"action": "simbion.maintenance", "op": "run", "apply": true})),
+        false
+    );
+}
+
+#[test]
+fn world_predicts_next_action_from_observed_transitions() {
+    if run_in_private_profile("world_predicts_next_action_from_observed_transitions") {
+        return;
+    }
+    let _ = world::control(&json!({"op": "reset"}));
+    world::observe("window:test", "uia.inventory");
+    world::observe("window:test", "uia.invoke");
+    world::observe("window:test", "uia.read");
+    world::observe("window:test", "uia.inventory");
+    let p = world::control(&json!({"op": "predict", "target": "window:test"})).unwrap();
+    assert_eq!(p["next"], "uia.invoke", "{p}");
+    assert!(p["confidence"].as_f64().unwrap() > 0.0, "{p}");
+    let st = world::control(&json!({"op": "stats"})).unwrap();
+    assert!(st["targets"].as_u64().unwrap() >= 1, "{st}");
+    let _ = world::control(&json!({"op": "reset"}));
+    assert_eq!(action_observational(&json!({"action": "simbion.world", "op": "predict"})), true);
+    assert_eq!(action_observational(&json!({"action": "simbion.world", "op": "reset"})), false);
+}
+
+#[test]
+fn fast_routes_commands_locally_without_llm() {
+    let r = fast::control(&json!({"op": "route", "text": "tolong bersihkan temp"})).unwrap();
+    assert_eq!(r["matched"], true, "{r}");
+    assert_eq!(r["llm"], false, "{r}");
+    assert_eq!(r["action"], "simbion.maintenance", "{r}");
+    let miss = fast::control(&json!({"op": "route", "text": "resep nasi goreng"})).unwrap();
+    assert_eq!(miss["matched"], false, "{miss}");
+    assert_eq!(action_observational(&json!({"action": "simbion.fast", "op": "route"})), true);
+}
+
+#[test]
+fn eval_exports_procedures_and_scores_dry_run() {
+    if run_in_private_profile("eval_exports_procedures_and_scores_dry_run") {
+        return;
+    }
+    let _ = hostgraph::sync(&json!({
+        "windows": [{"id": "window:abc", "kind": "window", "title": "T", "pid": 1}]
+    }));
+    hostgraph::proc_save(
+        "pr-evaltest",
+        "uji eval",
+        &json!([{"target": "window:abc", "verb": "focus", "args": {}}]),
+    )
+    .unwrap();
+    let ex = eval::control(&json!({"op": "export"})).unwrap();
+    assert_eq!(ex["verified"], true, "{ex}");
+    assert!(ex["cases"].as_u64().unwrap() >= 1, "{ex}");
+    let run = eval::control(&json!({"op": "run"})).unwrap();
+    assert_eq!(run["executed"], false, "{run}");
+    assert!(run["total"].as_u64().unwrap() >= 1, "{run}");
+    assert!(run["passed"].as_u64().unwrap() >= 1, "{run}");
+    let list = eval::control(&json!({"op": "list"})).unwrap();
+    assert!(list["count"].as_u64().unwrap() >= 1);
+}
+
+#[test]
+fn pack_market_publish_and_install_roundtrip() {
+    if run_in_private_profile("pack_market_publish_and_install_roundtrip") {
+        return;
+    }
+    let _ = hostgraph::sync(&json!({
+        "windows": [{"id": "window:abc", "kind": "window", "title": "T", "pid": 1}]
+    }));
+    hostgraph::proc_save(
+        "pr-market",
+        "pasar pack",
+        &json!([{"target": "window:abc", "verb": "focus", "args": {}}]),
+    )
+    .unwrap();
+    let ex = pack::control(&json!({"op": "export", "id": "pr-market"})).unwrap();
+    assert_eq!(ex["verified"], true, "{ex}");
+    let pubv = pack::control(&json!({"op": "publish", "id": "pr-market"})).unwrap();
+    assert_eq!(pubv["verified"], true, "{pubv}");
+    let market = pack::control(&json!({"op": "market"})).unwrap();
+    assert!(
+        market["market"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == "pr-market"),
+        "{market}"
+    );
+    let inst = pack::control(&json!({"op": "install", "id": "pr-market"})).unwrap();
+    assert_eq!(inst["installed"], true, "{inst}");
+    let rate = pack::control(&json!({"op": "rate", "id": "pr-market", "stars": 5})).unwrap();
+    assert_eq!(rate["verified"], true, "{rate}");
+    assert_eq!(rate["rating"], 5.0, "{rate}");
+    assert!(pack::control(&json!({"op": "rate", "id": "pr-market", "stars": 9})).is_err());
+    assert!(hostgraph::proc_get("pr-market").is_some());
+}
+
+#[test]
+fn av_posture_classifies_owner_good_app() {
+    let p = av::control(&json!({"op": "posture"})).unwrap();
+    assert_eq!(p["verified"], true, "{p}");
+    assert_eq!(p["classification"], "owner-good-app", "{p}");
+    assert!(p["owned_paths"].as_array().unwrap().len() >= 2, "{p}");
+    assert_eq!(action_observational(&json!({"action": "simbion.av", "op": "posture"})), true);
+}
+
+#[test]
+fn two_man_rule_challenges_removal_until_confirmed() {
+    if run_in_private_profile("two_man_rule_challenges_removal_until_confirmed") {
+        return;
+    }
+    let _ = hostgraph::sync(&json!({
+        "startup": [{"id": "startup:test:aa", "kind": "startup", "name": "aa", "source": "test"}]
+    }));
+    let first = bus::act(&json!({"target": "startup:test:aa", "verb": "remove", "grant": true}));
+    match first {
+        Err(e) => {
+            assert!(e.starts_with("TWO_MAN_REQUIRED:"), "{e}");
+            let nonce = e.strip_prefix("TWO_MAN_REQUIRED:").unwrap();
+            let confirm = bus::act(&json!({
+                "target": "startup:test:aa", "verb": "remove", "grant": true, "confirm": nonce
+            }));
+            match confirm {
+                Err(e2) => assert_eq!(e2, "UNKNOWN_STARTUP_SOURCE", "{e2}"),
+                Ok(v) => panic!("unexpected ok {v}"),
+            }
+        }
+        Ok(v) => panic!("expected two-man challenge, got {v}"),
+    }
+    let bad = bus::act(&json!({
+        "target": "startup:test:aa", "verb": "remove", "grant": true, "confirm": "not-a-valid-nonce"
+    }));
+    assert_eq!(bad.unwrap_err(), "TWO_MAN_INVALID");
+}
+
+#[test]
+fn instinct_contain_returns_plan_without_applying() {
+    if run_in_private_profile("instinct_contain_returns_plan_without_applying") {
+        return;
+    }
+    let _ = instinct::control(&json!({"op": "reset"}));
+    let c = instinct::control(&json!({"op": "contain"})).unwrap();
+    assert_eq!(c["verified"], true, "{c}");
+    assert_eq!(c["applied"], false, "{c}");
+    assert!(c["actions"].is_array(), "{c}");
+    assert!(c["containment_required"].is_boolean(), "{c}");
+}
+
+#[test]
+fn guardian_journal_chain_verifies_and_detects_tamper() {
+    use std::io::Write as _;
+    if run_in_private_profile("guardian_journal_chain_verifies_and_detects_tamper") {
+        return;
+    }
+    let h1 = guardian::record("test", "core:test", &json!({"n": 1})).unwrap();
+    assert_eq!(h1.len(), 64);
+    let h2 = guardian::record("test", "core:test", &json!({"n": 2})).unwrap();
+    assert_ne!(h1, h2);
+    let v = guardian::control(&json!({"op": "verify"})).unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["entries"], 2, "{v}");
+    let tail = guardian::control(&json!({"op": "tail", "limit": 5})).unwrap();
+    assert_eq!(tail["count"], 2, "{tail}");
+    let path = data_dir()
+        .join("simbion-v2")
+        .join("guardian")
+        .join("journal.jsonl");
+    let mut f = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    f.write_all(b"{\"prev\":\"deadbeef\",\"body\":\"forged\",\"hash\":\"deadbeef\"}\n")
+        .unwrap();
+    let broken = guardian::control(&json!({"op": "verify"})).unwrap();
+    assert_eq!(broken["ok"], false, "{broken}");
+    assert_eq!(broken["broken_at"], 3, "{broken}");
+    let st = guardian::control(&json!({"op": "status"})).unwrap();
+    assert_eq!(st["verified"], true, "{st}");
+    assert_eq!(action_observational(&json!({"action": "simbion.guardian", "op": "verify"})), true);
+}
+
+#[test]
+fn binary_selfcheck_detects_change_and_trusts() {
+    if run_in_private_profile("binary_selfcheck_detects_change_and_trusts") {
+        return;
+    }
+    let first = av::control(&json!({"op": "selfcheck"})).unwrap();
+    assert_eq!(first["verified"], true, "{first}");
+    assert_eq!(first["changed"], false, "{first}");
+    let again = av::control(&json!({"op": "selfcheck"})).unwrap();
+    assert_eq!(again["changed"], false, "{again}");
+    let path = data_dir().join("simbion-v2").join("binary-hash.json");
+    let mut saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    saved["sha256"] = json!("0000000000000000000000000000000000000000000000000000000000000000");
+    fs::write(&path, saved.to_string()).unwrap();
+    let changed = av::control(&json!({"op": "selfcheck"})).unwrap();
+    assert_eq!(changed["changed"], true, "{changed}");
+    assert_eq!(changed["verified"], false, "{changed}");
+    let trusted = av::control(&json!({"op": "trust"})).unwrap();
+    assert_eq!(trusted["verified"], true, "{trusted}");
+    let after = av::control(&json!({"op": "selfcheck"})).unwrap();
+    assert_eq!(after["verified"], true, "{after}");
+    assert_eq!(after["changed"], false, "{after}");
+}
+
+

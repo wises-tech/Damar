@@ -8,11 +8,14 @@ const fs = require('node:fs'), path = require('node:path');
 const ROOT = path.join(__dirname, 'renderer');
 const SCHEME = 'damar-presence';
 const ENTRY = `${SCHEME}://app/idle_present`;
-const OWNER_SHA256 = '2a25c1144e2f3d4b2f97875c79a037c345246d4c907276badfc474ddab85481a'; // LF-normalized idle_present.html
+const OWNER_SHA256 = 'fca7d0242eab7fb822ef68ffd5867dc5df2a9b2517865f91328e9a2f8a6b734d'; // LF-normalized idle_present.html
 const INJECT = ['presence-i18n.js', 'modules/module-mappers.js', 'damar-island-fsm.js', 'argon-character-engine.js', 'vendor/three.min.js', 'vendor/GLTFLoader.js', 'vendor/SkeletonUtils.js', 'damar-notch-3d.js', 'damar-notch-behavior.js', 'damar-island.js', 'damar-notch-moci.js', 'damar-notch-video-character.js', 'presence-voice-capture.js', 'presence-call-mode.js', 'presence-adapter.js', 'presence-onboarding.js']
   .map(f => `<script src="/${f}" defer></script>`).join('');
 const FILES = Object.freeze({
   '/damar-island-fsm.js': 'damar-island-fsm.js', '/argon-character-engine.js': 'argon-character-engine.js',
+  '/orb-call.css': 'orb-call.css',
+  '/orb-call.js': 'orb-call.js',
+  '/orb-phonemes.js': 'orb-phonemes.js',
   '/damar-island.js': 'damar-island.js', '/damar-notch-character.js': 'damar-notch-character.js', '/presence-adapter.js': 'presence-adapter.js', '/presence-i18n.js': 'presence-i18n.js', '/damar-notch-behavior.js': 'damar-notch-behavior.js', '/damar-notch-rig-data.js': 'damar-notch-rig-data.js', '/presence-onboarding.js': 'presence-onboarding.js',
   // OE-19 microphone capture (getUserMedia -> 16 kHz PCM16 WAV -> Core whisper.cpp over the IPC bridge).
   '/presence-voice-capture.js': 'presence-voice-capture.js',

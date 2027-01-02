@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {buildLabAnalysis} from './analysis-panel.mjs';
+test('analysis UI data is synthetic, not official or operational',()=>{const a=buildLabAnalysis();assert.equal(a.kind,'simulasi-offline');assert.equal(a.forecast.state,'simulasi');assert.ok(a.forecast.walkForwardMae>0);assert.equal(a.routing.delta,5);assert.equal(a.replay.state,'simulasi-offline');assert.equal(a.official.count,null);assert.equal(a.official.state,'belum-tersedia');assert.equal(a.breach.state,'belum-terverifikasi');});

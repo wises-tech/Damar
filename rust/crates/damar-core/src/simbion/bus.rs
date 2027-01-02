@@ -582,6 +582,77 @@ fn rate_gate(target: &str, verb: &str) -> Result<()> {
     Ok(())
 }
 
+/// Hardening: two-man rule for the most dangerous actions. The first call on
+/// a dangerous verb (kill, remove, or a destructive shell) returns a nonce
+/// challenge `TWO_MAN_REQUIRED`; a second call with `confirm: <nonce>` within
+/// two minutes executes it. Only the owner who sees the first result can
+/// confirm, so a single mis-issued command cannot complete alone.
+fn two_man_gate(a: &Value, target: &str, verb: &str, args: &Value) -> Result<()> {
+    let critical = || -> bool {
+        let Some(node) = hostgraph::find(target) else {
+            return false;
+        };
+        let exe = node["data"]["exe"]
+            .as_str()
+            .or_else(|| node["label"].as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        ["lsass.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe",
+         "smss.exe", "explorer.exe", "damar.exe", "svchost.exe", "system"]
+            .iter()
+            .any(|c| exe == *c || exe.ends_with(&format!("\\{c}")))
+    };
+    let dangerous = verb == "remove"
+        || (verb == "kill" && critical())
+        || (verb == "shell"
+            && args["command"]
+                .as_str()
+                .map(|c| {
+                    let c = c.to_ascii_lowercase();
+                    ["remove-item", "rmdir", "del ", "erase ", "format-volume",
+                     "uninstall", "winget remove", "reg delete"]
+                        .iter()
+                        .any(|p| c.contains(p))
+                })
+                .unwrap_or(false));
+    if !dangerous {
+        return Ok(());
+    }
+    let dir = store().join("twoman");
+    if let Some(confirm) = a["confirm"].as_str() {
+        let ok = confirm.len() == 16
+            && confirm.chars().all(|c| c.is_ascii_hexdigit())
+            && dir.join(format!("{confirm}.json")).is_file();
+        if ok {
+            let _ = fs::remove_file(dir.join(format!("{confirm}.json")));
+            return Ok(());
+        }
+        return Err("TWO_MAN_INVALID".into());
+    }
+    fs::create_dir_all(&dir).map_err(|_| "TWO_MAN_DIR")?;
+    let now = now_ms();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let stale = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| now.saturating_sub(d.as_millis() as u64) > 120_000)
+                .unwrap_or(true);
+            if stale {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    let nonce = hex_bytes(&random_bytes(8));
+    crate::atomic_write(
+        &dir.join(format!("{nonce}.json")),
+        json!({"target": target, "verb": verb, "at_ms": now}).to_string().as_bytes(),
+    )?;
+    Err(format!("TWO_MAN_REQUIRED:{nonce}"))
+}
+
 /// `simbion.act` control surface.
 pub(crate) fn act(a: &Value) -> Result<Value> {
     let requested = a["target"].as_str().ok_or("TARGET_REQUIRED")?;
@@ -603,6 +674,7 @@ pub(crate) fn act(a: &Value) -> Result<Value> {
     let v5 = cognition_v5::guard(&data_dir(), None)?;
     let epoch = state()?.epoch;
     rate_gate(target, verb)?;
+    two_man_gate(a, target, verb, args)?;
     let source = hostgraph::authorize(target, verb, a["grant"].as_bool().unwrap_or(false))?;
     let out = execute(target, verb, args)?;
     if state()?.epoch != epoch {
@@ -623,8 +695,12 @@ pub(crate) fn act(a: &Value) -> Result<Value> {
     let _ = hostgraph::add_event("action", target, &json!({
         "verb": verb, "grant": source, "verified": verified, "receipt": id
     }));
+    let _ = super::guardian::record("action", target, &json!({
+        "verb": verb, "grant": source, "verified": verified, "receipt": id
+    }));
     if verified {
         hostgraph::record_success(target, verb);
+        super::world::observe(target, verb);
     }
     let belief = dnoi::runtime::record(
         &data_dir(),

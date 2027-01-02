@@ -62,6 +62,61 @@ pub(crate) fn control(a: &Value) -> Result<Value> {
             crate::atomic_write(&p, now.to_string().as_bytes())?;
             Ok(json!({"reset": true, "verified": true}))
         }
+        "contain" => {
+            let scored = control(&json!({"op": "score"}))?;
+            let level = scored["level"].as_str().unwrap_or("calm").to_string();
+            let required = level == "alert" || level == "warn";
+            let mut actions: Vec<Value> = Vec::new();
+            if let Some(map) = scored["anomalies"].as_object() {
+                for (cat, info) in map {
+                    let added = info["added"].as_array().cloned().unwrap_or_default();
+                    for item in added {
+                        let item = item.as_str().unwrap_or("").to_string();
+                        let (kind, verb, note) = match cat.as_str() {
+                            "network" => (
+                                "review_listener",
+                                "inspect",
+                                "listener baru: tinjau, lalu blokir port di firewall bila asing",
+                            ),
+                            "startup" => (
+                                "review_startup",
+                                "remove",
+                                "entri startup baru: tinjau, lalu hapus lewat simbion.act bila tak dikenal",
+                            ),
+                            "processes" => (
+                                "review_process",
+                                "inspect",
+                                "proses baru: tinjau exe/path sebelum kill",
+                            ),
+                            "apps" => (
+                                "review_app",
+                                "inspect",
+                                "aplikasi baru: tinjau asal-usulnya",
+                            ),
+                            _ => continue,
+                        };
+                        actions.push(json!({
+                            "kind": kind, "category": cat, "target": item,
+                            "verb": verb, "note": note
+                        }));
+                    }
+                }
+            }
+            if required {
+                let _ = hostgraph::add_event(
+                    "instinct.alert",
+                    "instinct",
+                    &json!({"level": level, "score": scored["score"], "actions": actions.len()}),
+                );
+            }
+            Ok(json!({
+                "level": level, "score": scored["score"],
+                "containment_required": required, "actions": actions,
+                "applied": false, "trial": true,
+                "note": "rencana containment; eksekusi tiap aksi lewat simbion.act setelah grant",
+                "verified": true
+            }))
+        }
         _ => {
             let base = fs::read(path())
                 .ok()

@@ -525,6 +525,10 @@ ipcMain.handle('damar-ensure-core', async event => {
   if (!fromMain(event)) return { ok: false, error: 'NOT_ALLOWED' };
   return ensureCoreRunning('renderer-ipc');
 });
+ipcMain.handle('damar-iron-model', async event => {
+  if (!fromMain(event)) return null;
+  return fs.promises.readFile(path.join(__dirname, 'renderer', 'assets', 'damar-entity.glb')).catch(() => null);
+});
 ipcMain.handle('damar-notch-model', event => {
   if (!fromMain(event)) return null;
   try { return notch3dModelCache || (notch3dModelCache = fs.readFileSync(NOTCH3D_MODEL_PATH)); } catch { return null; }
@@ -1123,7 +1127,7 @@ function syncWindowSurfaceState(payload = {}) {
   if (!win || win.isDestroyed()) return;
   const workArea = targetDisplay().workArea;
   savedBounds = { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height };
-  const geom = policy.computeWindowGeometryForSurface({ mode, workArea });
+  const geom = policy.computeWindowGeometryForSurface({ mode, workArea, orbCall: currentNotchState === 'orb-call' });
   applyWindowZOrder(geom.alwaysOnTop);
   const wantFocusable = geom.focusable || currentFocusHeld;
   try { win.setFocusable(Boolean(wantFocusable)); } catch {}

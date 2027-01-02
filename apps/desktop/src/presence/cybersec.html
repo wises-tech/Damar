@@ -844,6 +844,24 @@
     .globe-float-left:hover { transform: perspective(600px) rotateY(4deg); }
     .globe-float-right:hover { transform: translateY(-2px); }
 
+
+    /* Blueprint Cybersec panel tambahan: overlay di globe-stage,
+       layout dasar tiga zona tidak berubah. */
+    .bp-panel { position:absolute; top:8px; left:8px; z-index:6; width:264px; max-width:calc(100% - 16px);
+      max-height:calc(100% - 64px); overflow-y:auto; scrollbar-width:thin; padding:8px 10px; border-radius:8px;
+      background:rgba(16,19,23,0.78); border:1px solid rgba(var(--accent-rgb),0.34); backdrop-filter:blur(10px);
+      font-size:10.5px; color:var(--text-secondary); }
+    .bp-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+    .bp-title { font-size:10px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:var(--gold-imperial); }
+    .bp-toggle { background:transparent; border:1px solid rgba(var(--accent-rgb),0.4); border-radius:5px;
+      color:var(--text-secondary); font-size:9.5px; padding:1px 6px; cursor:pointer; }
+    .bp-row { display:flex; justify-content:space-between; gap:8px; padding:2.5px 0; border-top:1px solid rgba(255,255,255,0.05); }
+    .bp-row span:first-child { color:var(--text-muted); flex:0 0 auto; }
+    .bp-row span:last-child { text-align:right; color:var(--text-primary); overflow-wrap:anywhere; }
+    .bp-note { padding:3px 0 1px; color:var(--text-muted); line-height:1.45; }
+    .bp-chips { display:flex; flex-wrap:wrap; gap:3px; justify-content:flex-end; }
+    .bp-chip { border:1px solid rgba(var(--accent-rgb),0.4); border-radius:999px; padding:0 6px; font-size:9px; }
+    .bp-panel.bp-collapsed .bp-body { display:none; }
     .theme-dropdown { position: relative; display: inline-block; }
     .theme-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 80; width: 190px; padding: 6px; border-radius: 10px; background: rgba(12,13,16,0.97); border: 1px solid rgba(var(--accent-rgb),0.45); box-shadow: 0 14px 34px rgba(0,0,0,0.55); }
     .theme-menu[hidden] { display: none; }
@@ -2037,6 +2055,12 @@
           </div>
         </aside>
 
+
+        <aside class="bp-panel" id="blueprintPanel" aria-label="Panel Blueprint Cybersec">
+          <div class="bp-head"><span class="bp-title">Blueprint Cybersec</span>
+            <button type="button" class="bp-toggle" id="bpToggle" aria-expanded="true">Sembunyikan</button></div>
+          <div class="bp-body" id="bpBody"><div class="bp-note">Menunggu data Core asli lewat jembatan Presence. Belum diterima bukan berarti offline dan bukan nol kejadian.</div></div>
+        </aside>
         <div class="globe-flow-legend" id="globeFlowLegend" aria-live="polite">Memuat status aliran serangan...</div>
 
         <aside class="globe-point-card" id="globePointCard" role="dialog" aria-label="Rincian Titik Serangan">
@@ -3697,8 +3721,59 @@
         state.live.coreCheckedAt = d.coreCheckedAt || state.live.coreCheckedAt || null;
         state.live.cyberMeta = d.sourceMeta || state.live.cyberMeta || null;
         if (state.dataMode === "LIVE") { syncLiveView(); refreshActionState(false); }
+        renderBlueprintPanel();
       });
 
+
+      // Blueprint Cybersec: panel tambahan di UI existing. Hanya membaca
+      // state.live.core (data Core asli dari postMessage Presence);
+      // status jujur: absen bukan nol, telat bukan live, sintetis
+      // berlabel, konflik count null, lokasi radius kepastian.
+      function renderBlueprintPanel() {
+        const body = document.getElementById("bpBody");
+        if (!body) return;
+        const core = state.live.core;
+        if (!core) {
+          body.innerHTML = '<div class="bp-note">Menunggu data Core asli lewat jembatan Presence. Belum diterima bukan berarti offline dan bukan nol kejadian.</div>';
+          return;
+        }
+        const esc = escHtml;
+        const ageMs = Number.isFinite(core.generatedAt) ? Date.now() - core.generatedAt : null;
+        const fresh = ageMs == null ? "waktu belum diketahui" : ageMs > 5 * 60 * 1000 ? "telat " + Math.round(ageMs / 60000) + " mnt (bukan live)" : "segar " + Math.max(0, Math.round(ageMs / 1000)) + " dtk";
+        const att = core.attestation || null;
+        const attOk = att && att.issuer === "damar-core" && att.receiptId && Date.parse(att.expiresAt) > Date.now();
+        const loc = core.locationConfidence || {};
+        const locText = loc.region ? esc(loc.region) + " (" + esc(loc.level || "wilayah") + ", radius " + (loc.radiusKm >= 25 ? loc.radiusKm : 25) + " km)" : "belum diketahui";
+        const agg = core.attackAggregate || {};
+        const aggText = agg.count == null ? "belum tersedia (absen bukan nol)" : String(agg.count);
+        const layers = Array.isArray(core.techLayers) ? core.techLayers : [];
+        const dcd = core.dcd || {};
+        const row = (k, v) => '<div class="bp-row"><span>' + k + '</span><span>' + v + '</span></div>';
+        body.innerHTML =
+          row("Data Core", esc(fresh)) +
+          row("Atestasi Core", att ? esc(att.issuer || "-") + " / " + esc(att.scope || "-") + (attOk ? " (berlaku)" : " (kedaluwarsa/belum sah)") : "belum ada") +
+          (att && att.receiptId ? row("Receipt", esc(att.receiptId)) : "") +
+          row("Bumi", esc(core.earth || "mata-dewa-cesium") + " x" + (core.earthCount || 1) + ", cuaca " + esc(core.weatherOwner || "mata-dewa")) +
+          '<div class="bp-row"><span>Lapisan teknologi</span><span class="bp-chips">' + (layers.length ? layers.map(l => '<span class="bp-chip">' + esc(l) + '</span>').join("") : "belum diketahui") + '</span></div>' +
+          row("Lokasi serangan", locText) +
+          row("Agregat serangan", esc(aggText)) +
+          row("DCD daemon", dcd.daemonReachable ? "terjangkau, insiden terbuka " + (dcd.openIncidents ?? "-") : "belum terjangkau/belum diketahui") +
+          row("Alert patroli", Array.isArray(core.alerts) ? core.alerts.length + " alert, " + (core.listenerCount ?? "-") + " listener" : "belum diketahui") +
+          row("Verdict", esc(core.verdict || "belum diketahui")) +
+          row("Gerbang provider", "hanya aktivasi berbayar/berkredensial") +
+          row("Authority baca", "Nonaktif, tanpa kartu persetujuan") +
+          row("Control / skill", "segmen cyber (damar_control), skill cybersec-dcd") +
+          (loc.reason ? '<div class="bp-note">' + esc(loc.reason) + '</div>' : "") +
+          '<div class="bp-note">Lokasi titik threat-intel: perkiraan wilayah radius 50 km dari geolokasi IP agregat, bukan lokasi fisik penyerang.</div>';
+      }
+
+      document.getElementById("bpToggle")?.addEventListener("click", (ev) => {
+        const panel = document.getElementById("blueprintPanel");
+        const collapsed = panel.classList.toggle("bp-collapsed");
+        ev.currentTarget.textContent = collapsed ? "Tampilkan" : "Sembunyikan";
+        ev.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+      });
+      setInterval(renderBlueprintPanel, 5000);
       window.DAMAR_CYBERSEC = {
         get state() { return state; },
         refreshActionState,

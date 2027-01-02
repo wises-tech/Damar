@@ -1600,6 +1600,12 @@ pub(super) fn synthesize_voice_router(payload: &Value) -> Result<Value, VoiceErr
     if eff.mode == "local" {
         return local_synth(payload, "local", None);
     }
+    // Auto with no explicitly chosen voice provider means the owner's
+    // saved local preset speaks from the first chunk. Never borrow the
+    // active chat provider (alloy-style voice) and fall back mid-answer.
+    if eff.mode == "auto" && eff.provider_id.is_empty() && eff.adapter.is_empty() {
+        return local_synth(payload, "auto", None);
+    }
     let target = resolve_target(&cfg, "tts", &eff);
     if let Some(reason) = target_reason(&target) {
         if eff.fallback {
@@ -1665,6 +1671,12 @@ pub(super) fn transcribe_voice_router(payload: &Value) -> Result<Value, VoiceErr
     let cfg = voice_settings_value_internal();
     let overrides = canonical_overrides("stt", payload);
     let eff = effective_service_config(&cfg, "stt", &overrides);
+    if eff.mode == "auto" && eff.provider_id.is_empty() && eff.adapter.is_empty() {
+        let mut out = local_transcribe(payload)?;
+        out["mode"] = json!("auto");
+        out["source"] = json!("local");
+        return Ok(out);
+    }
     if eff.mode == "local" {
         let mut out = local_transcribe(payload)?;
         out["mode"] = json!("local");

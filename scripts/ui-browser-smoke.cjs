@@ -86,11 +86,13 @@ async function main() {
       'no notch while the standby orb is active');
     const orb = await evaluate("(() => { const r=document.getElementById('siriOrbDock').getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()");
     await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: orb.x, y: orb.y });
-    await command('Input.dispatchMouseEvent', { type: 'mousePressed', x: orb.x, y: orb.y, button: 'left', clickCount: 1 });
-    await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: orb.x, y: orb.y, button: 'left', clickCount: 1 });
+    for (const clickCount of [1, 2]) {
+      await command('Input.dispatchMouseEvent', { type: 'mousePressed', x: orb.x, y: orb.y, button: 'left', clickCount });
+      await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: orb.x, y: orb.y, button: 'left', clickCount });
+    }
     await delay(60);
     assert.equal(await evaluate('window.__DAMAR_ISLAND__.getState()'), 'morph',
-      'orb click begins the orb -> notch morph transition');
+      'orb double click begins the orb -> notch morph transition');
     await delay(800);
     assert.equal(await evaluate('window.__DAMAR_ISLAND__.getState()'), 'compact', 'morph lands on compact notch');
     // Owner invariant: notch aktif => orb standby hilang (morph-out), tidak pernah bersamaan.

@@ -764,6 +764,7 @@ pub(crate) fn spawn() {
                 if tick % 600 == 0 {
                     super::twin::scheduled_snapshot();
                     let _ = super::knowledge::scheduled_dream();
+                    let _ = super::maintenance::scheduled();
                 }
                 if tick % 300 == 0 {
                     super::twin::scheduled_drift();

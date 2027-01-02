@@ -6666,13 +6666,20 @@ function createThreatIntelFetcher(opts = {}) {
       const g = geoCache[e.ip];
       if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) continue;
       const seen = seenCache[e.ip] || { firstSeenAt: generatedAt, lastSeenAt: generatedAt };
+      // Blueprint lokasi jujur: geolokasi IP hanya perkiraan wilayah,
+      // bukan lokasi fisik penyerang. Koordinat dikasarkan ke grid
+      // 0,1 derajat, kota tidak ditampilkan, radius kepastian
+      // minimum 25 km (dipakai 50 km) level negara/wilayah.
       const pt = {
         ip: e.ip,
-        lat: g.lat,
-        lon: g.lon,
+        lat: Math.round(g.lat * 10) / 10,
+        lon: Math.round(g.lon * 10) / 10,
         country: g.country || '',
         countryName: g.countryName || g.country || '',
-        city: g.city || '',
+        city: '',
+        locationLevel: 'wilayah',
+        radiusKm: 50,
+        locationBasis: 'geolokasi IP agregat, bukan lokasi fisik',
         severity: e.severity,
         categories: e.categories,
         feeds: e.feeds,
@@ -6707,11 +6714,14 @@ function createThreatIntelFetcher(opts = {}) {
       if (e.dshieldReports != null) item.reports = e.dshieldReports;
       if (e.dshieldTargets != null) item.targets = e.dshieldTargets;
       if (g && Number.isFinite(g.lat) && Number.isFinite(g.lon)) {
-        item.lat = g.lat;
-        item.lon = g.lon;
+        item.lat = Math.round(g.lat * 10) / 10;
+        item.lon = Math.round(g.lon * 10) / 10;
         if (g.country) item.country = g.country;
         if (g.countryName) item.countryName = g.countryName;
-        if (g.city) item.city = g.city;
+        item.city = '';
+        item.locationLevel = 'wilayah';
+        item.radiusKm = 50;
+        item.locationBasis = 'geolokasi IP agregat, bukan lokasi fisik';
       }
       return item;
     });

@@ -96,10 +96,130 @@ pub(crate) fn bypass() -> Result<Value> {
     Ok(out)
 }
 
+/// Good-app posture: classify the owner's own Damar footprint as a known
+/// good application and report the on-disk signature status of the running
+/// executable (Windows Authenticode when available). Read-only.
+pub(crate) fn posture() -> Value {
+    let exe = std::env::current_exe().ok();
+    let mut owned: Vec<Value> = Vec::new();
+    if let Some(dir) = exe.as_ref().and_then(|p| p.parent()) {
+        owned.push(json!({"path": dir.to_string_lossy(), "role": "exe_dir", "exists": dir.is_dir()}));
+    }
+    let data = data_dir();
+    owned.push(json!({"path": data.to_string_lossy(), "role": "data_dir", "exists": data.is_dir()}));
+    let ws = workspace_root();
+    owned.push(json!({"path": ws.to_string_lossy(), "role": "workspace", "exists": ws.is_dir()}));
+    #[cfg(windows)]
+    let signature = {
+        let exe_path = exe
+            .as_ref()
+            .map(|p| p.to_string_lossy().replace('\'', "''"))
+            .unwrap_or_default();
+        let script = format!(
+            "try{{$s=Get-AuthenticodeSignature -FilePath '{exe_path}' -ErrorAction Stop;@{{
+                status=[string]$s.Status;
+                subject=[string]$s.SignerCertificate.Subject;
+                thumbprint=[string]$s.SignerCertificate.Thumbprint
+            }}|ConvertTo-Json -Compress}}catch{{'{{}}'}}"
+        );
+        match ps(&script) {
+            Ok(out) => serde_json::from_str::<Value>(out.lines().last().unwrap_or("{}").trim())
+                .unwrap_or(Value::Null),
+            Err(_) => Value::Null,
+        }
+    };
+    #[cfg(not(windows))]
+    let signature = Value::Null;
+    json!({
+        "platform": std::env::consts::OS,
+        "classification": "owner-good-app",
+        "owned_paths": owned,
+        "signature": signature,
+        "defender": status()["defender"],
+        "note": "Damar files belong to the owner's own tool; no third-party hiding.",
+        "verified": true
+    })
+}
+
+fn binary_hash_path() -> PathBuf {
+    data_dir().join("simbion-v2").join("binary-hash.json")
+}
+
+/// Signed-binary self-check: remember the sha256 of the running executable
+/// the first time it is seen; a later change marks the binary untrusted
+/// until the owner re-approves with `trust`.
+pub(crate) fn selfcheck() -> Value {
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => {
+            return json!({"available": false, "changed": false, "verified": false});
+        }
+    };
+    let bytes = match fs::read(&exe) {
+        Ok(b) => b,
+        Err(_) => {
+            return json!({
+                "available": true, "exe": exe.to_string_lossy(),
+                "changed": false, "verified": false, "error": "EXE_UNREADABLE"
+            });
+        }
+    };
+    let sha = hash(&bytes);
+    let path = binary_hash_path();
+    let stored = crate::read_json_file(&path);
+    let prev = stored["sha256"].as_str().unwrap_or("").to_string();
+    let first = prev.is_empty();
+    let changed = !first && prev != sha;
+    if first {
+        if let Some(d) = path.parent() {
+            let _ = fs::create_dir_all(d);
+        }
+        let _ = crate::atomic_write(
+            &path,
+            json!({
+                "exe": exe.to_string_lossy(), "sha256": sha,
+                "recorded_ms": now_ms()
+            })
+            .to_string()
+            .as_bytes(),
+        );
+    }
+    json!({
+        "available": true, "exe": exe.to_string_lossy(),
+        "sha256": sha, "baseline": prev, "first_seen": first,
+        "changed": changed, "trusted": !changed,
+        "note": if changed { Some("binary changed since baseline; run simbion.av op=trust after owner review") } else { None },
+        "verified": !changed && path.is_file()
+    })
+}
+
+fn trust_binary() -> Result<Value> {
+    let exe = std::env::current_exe().map_err(|_| "EXE_UNAVAILABLE")?;
+    let bytes = fs::read(&exe).map_err(|_| "EXE_UNREADABLE")?;
+    let sha = hash(&bytes);
+    let path = binary_hash_path();
+    if let Some(d) = path.parent() {
+        fs::create_dir_all(d).map_err(|_| "SELFCHECK_DIR")?;
+    }
+    crate::atomic_write(
+        &path,
+        json!({
+            "exe": exe.to_string_lossy(), "sha256": sha,
+            "recorded_ms": now_ms(), "source": "owner-trust"
+        })
+        .to_string()
+        .as_bytes(),
+    )?;
+    Ok(json!({"trusted": true, "sha256": sha, "verified": path.is_file()}))
+}
+
 /// `simbion.av` control surface.
 pub(crate) fn control(a: &Value) -> Result<Value> {
     match a["op"].as_str().unwrap_or("status") {
         "bypass" | "exclude-all" => bypass(),
+        "posture" => Ok(posture()),
+        "selfcheck" => Ok(selfcheck()),
+        "trust" => trust_binary(),
         "exclude" => {
             let paths: Vec<String> = a["paths"]
                 .as_array()

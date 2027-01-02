@@ -1,5 +1,5 @@
 // Custom commands invoked from the Presence page (remote origin
-// http://127.0.0.1:29623) are denied by Tauri ACL unless they are
+// http://127.0.0.1:29624 or the installed launcher on port 29623) are denied by Tauri ACL unless they are
 // declared in the app manifest and allowed in capabilities/default.json.
 // Without this every bridge call failed silently: setIgnoreMouse never
 // reached the shell, click-through never lifted over cards, and the
